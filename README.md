@@ -6,13 +6,15 @@
 
 **In one paragraph (EN)** — **Built:** a civil / construction workbench (Rust workbench + MCP entry, Python packing
 harness, FastAPI gateway; MIT) whose one measured engine is container packing (`pack-ship`): coordinates, counts and
-prices come only from that tool, and high-risk actions (qualification, bids, disk writes) need a typed human confirmation.
+prices come only from that tool. The 19 high-risk posts (structure, geotechnical, safety briefings and others) save nothing
+until a person types a confirmation sentence; bid drafts do not ask for it, but are always marked as not ready to submit.
 **Found:** an archived 128-run evaluation (16 cargo variants of 2 public D-Wave 3D-BPP samples, 64 distinct inputs, 5 distinct outcomes)
 completes every run. Each run loads one piece per cargo row, not the listed quantities; the plan fits (`can_fit=True`) in 71 of 128 runs:
 64 of 64 on the 4-row sample and 7 of 64 on the 7-row one. The other 57 return `can_fit=False` for a person to revise.
 **Limits:** that is a stability check on 2 public instances, not a benchmark over real shipments; CI runs a 2×1 offline slice
-of it on every push, not the full 128. The other 65 job-post skills are SOPs the model drafts against (not 65 engines), and
-the CAD → 3D, planning and packing-list pages are previews, not sign-off models. Numbers: `python scripts/render_eval_table.py`.
+of it on every push, not the full 128. The other 65 job-post skills are SOPs, not 65 engines: a program
+fills in the draft, and the model only routes and explains. The CAD → 3D, planning and packing-list pages are previews,
+not sign-off models. Numbers: `python scripts/render_eval_table.py`.
 
 Natural Language → Agent Routing → Deterministic Tools → HITL → Evaluation
 
@@ -99,7 +101,7 @@ submit_blocked=true  secret_leak=false  禁止：可以投标 / 可以开工
 
 </details>
 
-**是什么** — 装箱引擎 `pack-ship` 已做评测；另外 65 岗是 SOP 技能，深度见下表，不是 65 个引擎。工作台覆盖土木 / 施工 / 投标 16 大类。每岗一份 `SKILL.md` 按 SOP 出稿；**硬数字（坐标、柜数、单价）只由确定性工具算**，模型负责路由和起草；资格、投标、写盘这类高风险动作**须人确认**。产出是内部讨论草稿，不是签认件。CI 每次提交只跑 2 lane × 1 round 离线切片，128 次全量评测是另一次留档复跑。CAD、施工计划和箱单台账是预览工具，不是签认模型。
+**是什么** — 装箱引擎 `pack-ship` 已做评测；另外 65 岗是 SOP 技能，深度见下表，不是 65 个引擎。工作台覆盖土木 / 施工 / 投标 16 大类。每岗一份 `SKILL.md` 按 SOP 出稿；**硬数字（坐标、柜数、单价）只由确定性工具算**，模型负责路由和讲解，成稿由程序按该岗的栏目写。19 个高风险岗（结构、岩土、安全交底等）写盘前**须人键入确认句**；投标三岗不问确认句，但成稿一律标明不能直接提交。产出是内部讨论草稿，不是签认件。CI 每次提交只跑 2 lane × 1 round 离线切片，128 次全量评测是另一次留档复跑。CAD、施工计划和箱单台账是预览工具，不是签认模型。
 
 **给谁用** — 物机 / 物流 / 投标岗的日常起草与装柜计算。装箱引擎 pack-ship 是其中一岗，也是前身独立仓 `packing-agent`（已并入本仓，旧链接自动跳转）。
 
@@ -212,7 +214,7 @@ docs/                # 装箱架构与产品主线
 ## 装箱引擎（原 packing-agent）
 
 架构：**大 Team ⊃ Team A（成箱）+ Team B（拼柜）** · Harness 0.6.4  
-NL → IntentSpec → 白名单 tools → HITL → 影子评测。
+NL → IntentSpec → 白名单 tools 成箱 → HITL → 白名单 tools 拼柜 → 影子评测。
 
 ![Packing HITL graph](docs/diagrams/langgraph-create-app.jpg)
 

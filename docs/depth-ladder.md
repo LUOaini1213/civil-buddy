@@ -9,7 +9,7 @@
 |----|------|------|----------------|
 | **L1 KB 草稿岗** | 每岗四件套：faq≥5 + README 字段表 + outline 缺数栏 + `search_kb` 命中本岗（且不见兄弟岗私库） | **66/66** | `python scripts/test_kb_k4_depth.py` → `PASS kb_k4_depth experts=66 faq5=66 fields=66 gaps=66 search_hit=66` |
 | **L2 工具写盘岗** | 该岗有自己的成稿栏位/写盘函数（非通用 `_draft_markdown` 骨架句） | **66/66** | `python scripts/test_expert_turn.py` → `PASS expert_turn n=66 chat=66 run=66`（66 岗各跑一次写盘回合；`npm run check` 的 expert-drafts 组，CI 每次提交跑）；设计 20 岗另有四组回归 `scripts/test_design_{basic,services,specialties,infrastructure}_drafts.py`，共 105 项（37 + 20 + 28 + 20） |
-| **L3 引擎岗** | 硬数字走本仓引擎：NL→IntentSpec→白名单 tools→HITL→影子评测 | **1**（pack-ship） | `python scripts/demo_one_shot.py` → ALL_PASS；`python scripts/run_phase0_baseline.py --quick` 之后再跑 `python scripts/eval_competition_scorecard.py --skip-phase0` → 综合分 **8.85**（本地校准评分卡，见下） |
+| **L3 引擎岗** | 硬数字走本仓引擎：NL→IntentSpec→白名单 tools 成箱→HITL→白名单 tools 拼柜→影子评测 | **1**（pack-ship） | `python scripts/demo_one_shot.py` → ALL_PASS；`python scripts/run_phase0_baseline.py --quick` 之后再跑 `python scripts/eval_competition_scorecard.py --skip-phase0` → 综合分 **8.85**（本地校准评分卡，见下） |
 
 **L3 pack-ship 证据链（净仓能复跑的是长框架样例）：**
 
