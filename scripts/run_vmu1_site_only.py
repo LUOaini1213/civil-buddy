@@ -93,7 +93,7 @@ def is_vmu1(row: Dict[str, Any]) -> bool:
     batch = _s(row.get("施工批次")) + " " + _s(row.get("项目描述")) + " " + _s(
         row.get("訂貨單/加工圖號")
     )
-    return "VMU-0001" in batch or "REDACTED-CODE" in batch.upper() or "VMU1" in batch.upper()
+    return "VMU-0001" in batch or "VMU1" in batch.upper()
 
 
 def shipped_por_keys() -> set:
@@ -102,7 +102,7 @@ def shipped_por_keys() -> set:
         return keys
     for p in SHIPPED_DIR.rglob("*"):
         name = p.name.upper()
-        if "VMU" not in name and "REDACTED-CODE" not in name:
+        if "VMU" not in name:
             continue
         # 提取 POR 号片段（三个字母 + 四位数字）
         import re
