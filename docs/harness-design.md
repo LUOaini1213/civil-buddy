@@ -56,8 +56,8 @@ Do **not** lead with carton utilization percentages in Agent Infra interviews.
 | Tool loop, gates, traces, shadow eval | Prefix/KV cache kernel, PD separation clusters |
 | Open-source maintainable prototype | Training co-evolution with foundation models |
 
-Inference literacy (Prefill/Decode, KV cache, batching) is complementary—see  
-`求职/12_Agent_四周补强/notes/llm-inference-for-agents.md`.
+Inference literacy (Prefill/Decode, KV cache, batching) is complementary and is not part
+of this repository.
 
 ---
 
