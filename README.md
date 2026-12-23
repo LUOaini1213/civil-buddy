@@ -8,7 +8,8 @@
 harness, FastAPI gateway; MIT) whose one measured engine is container packing (`pack-ship`): coordinates, counts and
 prices come only from that tool, and high-risk actions (qualification, bids, disk writes) need a typed human confirmation.
 **Found:** an archived 128-run evaluation (16 cargo variants of 2 public D-Wave 3D-BPP samples, 64 distinct inputs, 5 distinct outcomes)
-completes every run, and the plan fits (`can_fit=True`) in 71 of 128 runs; the other 57 return `can_fit=False` for a person to revise.
+completes every run. Each run loads one piece per cargo row, not the listed quantities; the plan fits (`can_fit=True`) in 71 of 128 runs:
+64 of 64 on the 4-row sample and 7 of 64 on the 7-row one. The other 57 return `can_fit=False` for a person to revise.
 **Limits:** that is a stability check on 2 public instances, not a benchmark over real shipments; CI runs a 2×1 offline slice
 of it on every push, not the full 128. The other 65 job-post skills are SOPs the model drafts against (not 65 engines), and
 the CAD → 3D, planning and packing-list pages are previews, not sign-off models. Numbers: `python scripts/render_eval_table.py`.
@@ -107,7 +108,7 @@ submit_blocked=true  secret_leak=false  禁止：可以投标 / 可以开工
 | 证据 | 数字 | 复跑 |
 |---|---|---|
 | 66 岗诚实分级 | L1 知识库 66/66 · L2 工具写盘 66/66 · L3 引擎岗 1 | [docs/depth-ladder.md](docs/depth-ladder.md)（每级挂验收命令） |
-| 自动化装箱评测 | **128** 次（16 并发 × 8 轮），2026-09-02 复跑 **128/128 PASS**。输入来自 **2** 个公开 D-Wave 3D-BPP 样本，派生 **16** 个货物变体，再按轮次改数量与长度，共 **64** 种不同输入（每 lane 8 轮里 4 种，其余是同一输入重跑，作稳定性检查，不是 128 个独立案例）；留档里共 **5** 种结果（箱数、`can_fit`、柜数的组合）。PASS 只表示流水线跑完并返回了柜数与 `can_fit`，不表示都装得下：其中 `can_fit=True` **71/128**，其余 57 次 `can_fit=False` 交回人改方案 | [留档](docs/eval/fanout16x8-2026-09-02/rollup.md)（128 条逐次记录）· `python scripts/fanout16x8_online_cargo.py`（联网抓公开货样约 4 分钟；`--skip-fetch` 用仓内 `data/external/fanout16x8/` 缓存可离线跑）· 本表数字由 `python scripts/render_eval_table.py --check README.md` 对留档核对（CI）· CI 每次提交跑 2 lane × 1 round 离线切片 |
+| 自动化装箱评测 | **128** 次（16 并发 × 8 轮），2026-09-02 复跑 **128/128 PASS**。输入来自 **2** 个公开 D-Wave 3D-BPP 样本，派生 **16** 个货物变体，再按轮次改长度与装箱选项，共 **64** 种不同输入（每 lane 8 轮里 4 种，其余是同一输入重跑，作稳定性检查，不是 128 个独立案例）；留档里共 **5** 种结果（箱数、`can_fit`、柜数的组合）。PASS 只表示流水线跑完并返回了柜数与 `can_fit`，不表示都装得下：其中 `can_fit=True` **71/128**，其余 57 次 `can_fit=False` 交回人改方案。**每行货只装 1 件，不是清单上的件数**（每次 2–7 箱）；按样本分：64/64 次装得下（4 行的样本）、7/64 次装得下（7 行的样本）。终态 `need_revision` 84 次，其中 27 次方案装得下。按清单件数的 128 次评测还没有跑过 | [留档](docs/eval/fanout16x8-2026-09-02/rollup.md)（128 条逐次记录）· `python scripts/fanout16x8_online_cargo.py`（联网抓公开货样约 4 分钟；`--skip-fetch` 用仓内 `data/external/fanout16x8/` 缓存可离线跑）· 本表数字由 `python scripts/render_eval_table.py --check README.md` 对留档核对（CI）· CI 每次提交跑 2 lane × 1 round 离线切片 |
 | steps 主路径 vs LLM 自主调工具 | 影子评测（steps 臂 vs `llm_toolcall` 臂），CI 每次提交都跑 tiny 一例 | `python scripts/eval_workteams_cli.py --tiny-only`。**CI 里没有 Key**：llm 臂的工具选择走 `policy_fallback`（`harness._path_honesty` 会标出），CI 证明的是链路与两臂一致性检查，不是真模型的表现 |
 | Agent 中间件四拍剧本 | 正常放行 → 越权被拒 → 工具故障重试降级 → 成本超限熔断 | `python scripts/demo_agent_middleware.py`（无需 Key）· 断言版 `python scripts/test_agent_middleware.py` 与 `npm run check` 在 CI 每次提交都跑 |
 | 端到端金线 | 本表不报数：R13 时点手工跑过一次，过程记在 [ux-design-spec](docs/ux/ux-design-spec.md) K.7，没有留档运行日志；需 playwright，未进 CI | `python scripts/r13_golden_path_e2e.py` |
