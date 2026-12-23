@@ -407,7 +407,7 @@ DOM 结构（追加到 `document.body`，打印时独占文档流）：
 | `deny_cross_expert` | 拒绝：岗 A 不能调 T（exclusive 属于 B） | 岗 A 越权调了 B 的专属工具 T，已拦截 | [召唤 @B]预填「@B 」；指引：或改写成 B 岗的活 |
 | `circuit_open` | 熔断：工具 T 连续失败 n 次 | 工具 T 连着失败 n 次，先熔断止损 | [重试]重放同 payload；指引：稍后再试/换个说法 |
 | `deny_budget` | 熔断：session 成本超限 steps s/ms tokens t/mt | 本轮预算用完（steps s/ms · tokens t/mt），已停下 | [缩短输入重跑]预填；[新开会话]（:8765）；指引 |
-| `deny_production` | 拒绝：目标 P 视为生产数据 | 目标 P 是生产数据区，写入被拒 | 指引：输出只落本次运行输出目录，禁 D:\layout / prod |
+| `deny_production` | 拒绝：目标 P 视为生产数据 | 目标 P 是生产数据区，写入被拒 | 指引：输出只落本次运行输出目录；不要指向受保护目录（`CIVIL_PROTECTED_ROOTS`）或 prod |
 | `deny_secret` | 拒绝：…secret/.env | 目标碰到密钥/敏感文件，写入被拒，文件未落地 | 指引：密钥永不写盘，走环境变量/密钥管理 |
 | `deny_sandbox` | 拒绝：…沙箱/越界 | 操作超出本次运行的沙箱范围，被拦下 | 指引：读写限于本次会话工作区 |
 | `deny_cancelled` / `deny_unknown` | 已取消 / 未知工具 X | 任务已取消未执行 / 调用了未注册工具 X | 指引（检查工具名/已取消） |
@@ -991,7 +991,7 @@ skills，**没有 `packing_assistant/`、没有 `data/civilbuddy.db`** → proje
 | 输入 | 箱数 | 利用率 |
 |---|---|---|
 | 仓库内相对路径 `test/sim_materials/small_one_container/materials.xlsx` | 8 | 0.0014（真读了，与表逐项吻合） |
-| 绝对路径 `C:\Users\LW\Desktop\我的表.xlsx` | 15 | 0.675 |
+| 绝对路径 `C:\Users\你\Desktop\我的表.xlsx` | 15 | 0.675 |
 | **什么都不给**，只说「帮我装箱」 | 15 | 0.675 |
 
 后两行**数字完全一样** —— 绝对路径被丢弃后回落到了演示预设物料，**不报错、照样给

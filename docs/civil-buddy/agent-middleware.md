@@ -29,7 +29,7 @@
               │                               │
               v                               v
          ALLOW 才执行工具              数字永不编造
-         密钥路径 / D:\layout 拒       can_fit=UNSPECIFIED
+         密钥路径 / 受保护目录 拒      can_fit=UNSPECIFIED
          exclusive 跨岗拒             circuit 步数/token 熔断
 ```
 
