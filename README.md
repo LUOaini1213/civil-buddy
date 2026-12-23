@@ -5,16 +5,20 @@
 **Agentic AI Workspace for Engineering** — 土木版 Codex
 
 **In one paragraph (EN)** — **Built:** a civil / construction workbench (Rust workbench + MCP entry, Python packing
-harness, FastAPI gateway; MIT) whose one measured engine is container packing (`pack-ship`): coordinates, counts and
-prices come only from that tool. The 19 high-risk posts (structure, geotechnical, safety briefings and others) save nothing
-until a person types a confirmation sentence; bid drafts do not ask for it, but are always marked as not ready to submit.
+harness, FastAPI gateway; MIT) whose one measured engine is container packing (`pack-ship`): coordinates and container
+counts come only from that tool; unit prices are not computed, a draft copies a quoted one or leaves it open. Of its 66
+job posts, the 19 high-risk ones (structure, geotechnical, safety briefings and others) save nothing until a person
+types a confirmation sentence (one exception: the operator's own `civil exec --confirm` switch). Bid drafts do not need
+it; each one says at the top that it is for internal discussion.
 **Found:** an archived 128-run evaluation (16 cargo variants of 2 public D-Wave 3D-BPP samples, 64 distinct inputs, 5 distinct outcomes)
 completes every run. Each run loads one piece per cargo row, not the listed quantities; the plan fits (`can_fit=True`) in 71 of 128 runs:
 64 of 64 on the 4-row sample and 7 of 64 on the 7-row one. The other 57 return `can_fit=False` for a person to revise.
 **Limits:** that is a stability check on 2 public instances, not a benchmark over real shipments; CI runs a 2×1 offline slice
-of it on every push, not the full 128. The other 65 job-post skills are SOPs, not 65 engines: a program
-fills in the draft, and the model only routes and explains. The CAD → 3D, planning and packing-list pages are previews,
-not sign-off models. Numbers: `python scripts/render_eval_table.py`.
+of it on every push, not the full 128. The other 65 job posts follow written procedures (SOPs), not engines: a program
+fills in the draft, and the model routes and explains. The model's own words reach a document in two places, both labelled
+as the model's: a sheet of remarks in the tender check, and changes proposed in a copy of a document on the Rust
+workbench's Agent page. The CAD → 3D, planning and packing-list pages are previews, not sign-off models. Numbers:
+`python scripts/render_eval_table.py`.
 
 Natural Language → Agent Routing → Deterministic Tools → HITL → Evaluation
 
@@ -101,7 +105,7 @@ submit_blocked=true  secret_leak=false  禁止：可以投标 / 可以开工
 
 </details>
 
-**是什么** — 装箱引擎 `pack-ship` 已做评测；另外 65 岗是 SOP 技能，深度见下表，不是 65 个引擎。工作台覆盖土木 / 施工 / 投标 16 大类。每岗一份 `SKILL.md` 按 SOP 出稿；**硬数字（坐标、柜数、单价）只由确定性工具算**，模型负责路由和讲解，成稿由程序按该岗的栏目写。19 个高风险岗（结构、岩土、安全交底等）写盘前**须人键入确认句**；投标三岗不问确认句，但成稿一律标明不能直接提交。产出是内部讨论草稿，不是签认件。CI 每次提交只跑 2 lane × 1 round 离线切片，128 次全量评测是另一次留档复跑。CAD、施工计划和箱单台账是预览工具，不是签认模型。
+**是什么** — 装箱引擎 `pack-ship` 已做评测；另外 65 岗是 SOP 技能，深度见下表，不是 65 个引擎。工作台覆盖土木 / 施工 / 投标 16 大类。每岗一份 `SKILL.md` 按 SOP 出稿；**坐标和柜数只由确定性工具算**；单价不算，只抄用户给的报价，没有就写 TBD 或 UNSPECIFIED。模型负责路由和讲解，成稿由程序按该岗的栏目写；这些岗里，模型自己写的字只进两种文档，都标明出自模型：招标核对里的「模型意见」附页，和 Rust 工作台 Agent 页上它对文档副本提出的修改。19 个高风险岗（结构、岩土、安全交底等）写盘前**须人键入确认句**（例外：终端里操作者自己的 `civil exec --confirm` 开关）；投标三岗不需要确认句，每份成稿开头都写明只供内部讨论。产出是内部讨论草稿，不是签认件。CI 每次提交只跑 2 lane × 1 round 离线切片，128 次全量评测是另一次留档复跑。CAD、施工计划和箱单台账是预览工具，不是签认模型。
 
 **给谁用** — 物机 / 物流 / 投标岗的日常起草与装柜计算。装箱引擎 pack-ship 是其中一岗，也是前身独立仓 `packing-agent`（已并入本仓，旧链接自动跳转）。
 
@@ -121,7 +125,7 @@ submit_blocked=true  secret_leak=false  禁止：可以投标 / 可以开工
 **提交署名说明** — 仓内约 40% 的提交署名为 `Packing Assistant`：agent 起草并落盘的改动独立署名，经人审后合入 `main`。这是 HITL 流程的一部分，不是第二位作者。
 
 > 内部讨论草稿，不是法定专项方案、不是签认件。
-> 高风险写盘前确认句：`我明白，将由持证人员签认`（英文等价句 / English: `I understand; a licensed person will sign this off.`）。两句都须单独原样键入：网页的确认框、终端的 `approve>` 或桌面弹窗；写在任务里、夹在招标原文里都不算。每次同意只管本轮（网页、网关、`civil serve`、终端与桌面都一样）；终端的 `/confirm` 和 `civil exec --confirm` 是本机操作者自己的开关，不输入确认句。
+> 高风险写盘前确认句：`我明白，将由持证人员签认`（英文等价句 / English: `I understand; a licensed person will sign this off.`）。两句都须单独原样键入：网页的确认框、终端的 `approve>` 或桌面弹窗；写在任务里、夹在招标原文里都不算。每次同意只管本轮（网页、网关、`civil serve`、终端与桌面都一样）；终端的 `/confirm` 后面也要跟确认句原文，只重试当前待确认的那个任务；`civil exec --confirm` 是本机操作者自己的开关，不输入确认句。Rust 工作台只认中文句，它的 Agent 页上，任务里单独成句的确认句也算数。
 >
 > Security model, what is tested and how to report a problem: [SECURITY.md](SECURITY.md).
 
@@ -233,7 +237,7 @@ python scripts/eval_workteams_cli.py --tiny-only      # steps vs llm 影子评�
 
 | 变量 | 说明 |
 |------|------|
-| `CIVIL_API_KEY` / `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` | 成稿用的 Chat Completions Key（自选；DeepSeek 可选） |
+| `CIVIL_API_KEY` / `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` | 模型问答、模型模式和 Agent 页用的 Chat Completions Key（自选；DeepSeek 可选）；岗位出稿不需要 Key |
 | `CIVIL_API_BASE` / `OPENAI_BASE_URL` | 兼容网关，例 `https://api.openai.com/v1` |
 | `CIVIL_MODEL` / `LLM_MODEL` | 模型名，须与网关一致 |
 | `CIVIL_JOB_ROOT` | 授权作业文件夹（不能落在 `CIVIL_PROTECTED_ROOTS` 所列目录里） |

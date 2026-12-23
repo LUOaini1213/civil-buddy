@@ -42,7 +42,8 @@ maintained.
    nothing, on the workbench, the terminal and the desktop app alike; neither does a copy in a model reply. A boolean
    such as `confirm_ok` or `p0_confirmed` is refused (HTTP 422 on the gateway). Every approval covers that turn only:
    the next high-risk turn asks again, on the workbench, the gateway, `civil serve`, the terminal and the desktop app.
-   `/confirm` in the terminal and `civil exec --confirm` are the local operator's own switch and take no sentence.
+   `/confirm <sentence>` in the terminal needs the sentence too and only retries the task that is waiting for approval;
+   `civil exec --confirm` is the local operator's own switch and takes no sentence.
 4. **Token-gated server.** `packing_assistant/access_guard.py` sits in front of the gateway and the workbench,
    WebSockets included. With `CIVIL_TOKEN` set, every request needs the token (loopback too; compared with
    `hmac.compare_digest`). With no token, only a genuinely local request passes, and `demo/serve.py`, a `uvicorn --host`
@@ -84,12 +85,9 @@ model would obey. The plants are our own synthetic development cases, not an ind
 
 Stated in the technical document (`docs/submission/nus-iss-technical.md`, §4.4) and still true:
 
-- **Stored thread approvals.** A terminal or desktop thread saved with `confirm` set (by `/confirm`, or by an
-  approval given before the per-turn change of PR #75) still approves when it is resumed. `/confirm` and
-  `civil exec --confirm` are the local operator's own switch, not a typed sentence.
-- **Rust tools.** The undeployed Rust `civil-mcp` binary and the Rust workbench still accept `confirm_ok`
-  (`workbench/src/mcp.rs`, `workbench/src/api.rs`). Neither is part of the deployed surface, although old
-  Rust-workbench trial builds are on GitHub Releases.
+- **Old trial builds.** The Rust workbench refuses `confirm_ok` with HTTP 422 since 2026-09-27 (`workbench/src/api.rs`)
+  and `civil-mcp` refuses every approval argument since 2026-12-24 (`workbench/src/mcp.rs`). The trial builds on GitHub
+  Releases are from August 2026 and still accept the flag.
 - **Pack-ship circuit on the steps path.** Three needs-human packing lists in a row open a process-wide circuit for
   `pack-ship__plan`. It refuses calls for 45 s, then lets one trial call through: a list that plans closes it, a
   failing one reopens it for another 45 s. No restart is needed.

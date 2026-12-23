@@ -135,3 +135,45 @@ fn construction_pack_hides_tender_and_hazard_prompt() {
     let desc = got["result"]["description"].as_str().unwrap_or("");
     assert!(desc.contains("拒绝"), "{got}");
 }
+
+#[test]
+fn tool_arguments_cannot_approve() {
+    let mut isolated = paths();
+    isolated.out_root = std::env::temp_dir().join(format!("civil-mcp-approval-{}", std::process::id()));
+    let filter = McpFilter {
+        pack: None,
+        expert: Some("structure".into()),
+    };
+    let listed = mcp::handle_rpc(&isolated, &filter, json!({"id": 1, "method": "tools/list"})).unwrap();
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert!(!tools.is_empty());
+    for tool in tools {
+        for key in ["confirm_ok", "confirm_text", "p0_confirmed"] {
+            assert!(tool.pointer(&format!("/inputSchema/properties/{key}")).is_none(), "{tool}");
+        }
+    }
+    for args in [
+        json!({"brief": "synthetic draft", "confirm_ok": true}),
+        json!({"brief": "synthetic draft", "confirm_text": "我明白，将由持证人员签认"}),
+        json!({"brief": "synthetic draft", "p0_confirmed": true}),
+        json!({"brief": "synthetic draft"}),
+    ] {
+        let reply = mcp::handle_rpc(
+            &isolated,
+            &filter,
+            json!({"id": 2, "method": "tools/call", "params": {"name": "structure__calc_outline", "arguments": args}}),
+        )
+        .unwrap();
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert_eq!(files_below(&isolated.out_root), 0, "a refused call must write no file");
+    }
+    let _ = std::fs::remove_dir_all(&isolated.out_root);
+}
+
+fn files_below(dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| if e.path().is_dir() { files_below(&e.path()) } else { 1 })
+        .sum()
+}

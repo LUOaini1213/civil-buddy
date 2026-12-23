@@ -103,7 +103,22 @@ pub fn handle_rpc(paths: &Paths, filter: &McpFilter, msg: Value) -> Option<Value
         }
         "ping" => json!({}),
         "tools/list" => {
-            let tools: Vec<Value> = list_tools(filter).iter().map(|t| t.mcp_tool()).collect();
+            let tools: Vec<Value> = list_tools(filter)
+                .iter()
+                .map(|t| {
+                    let mut tool = t.mcp_tool();
+                    // A model-facing argument is never proof of a person's approval.
+                    if let Some(properties) = tool
+                        .pointer_mut("/inputSchema/properties")
+                        .and_then(Value::as_object_mut)
+                    {
+                        for key in APPROVAL_KEYS {
+                            properties.remove(key);
+                        }
+                    }
+                    tool
+                })
+                .collect();
             json!({ "tools": tools })
         }
         "resources/list" => json!({ "resources": list_resources(paths, filter) }),
@@ -136,6 +151,8 @@ pub fn handle_rpc(paths: &Paths, filter: &McpFilter, msg: Value) -> Option<Value
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
+const APPROVAL_KEYS: [&str; 3] = ["confirm_ok", "confirm_text", "p0_confirmed"];
+
 fn list_tools(filter: &McpFilter) -> Vec<packs::ToolDef> {
     if let Some(eid) = filter.expert.as_deref() {
         return packs::tools_for_expert(eid);
@@ -144,6 +161,12 @@ fn list_tools(filter: &McpFilter) -> Vec<packs::ToolDef> {
 }
 
 fn call_tool(paths: &Paths, filter: &McpFilter, name: &str, args: &Value) -> (String, bool) {
+    if APPROVAL_KEYS.iter().any(|key| args.get(key).is_some()) {
+        return (
+            "拒绝：approval_required; MCP cannot accept human approval through tool arguments".into(),
+            true,
+        );
+    }
     let expert_id = args
         .get("expert_id")
         .and_then(|v| v.as_str())
@@ -170,15 +193,11 @@ fn call_tool(paths: &Paths, filter: &McpFilter, name: &str, args: &Value) -> (St
             (cat, "low".into())
         }
     };
-    let confirm_ok = args
-        .get("confirm_ok")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
     let session = args
         .get("session_id")
         .and_then(|v| v.as_str())
         .unwrap_or("mcp");
-    let mut ctx = ToolCtx::new(paths.clone(), &expert_id, &category, &risk, confirm_ok, session);
+    let mut ctx = ToolCtx::new(paths.clone(), &expert_id, &category, &risk, false, session);
     let text = packs::execute(&mut ctx, name, args);
     let err = text.starts_with("拒绝")
         || text.starts_with("未知工具")
