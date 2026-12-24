@@ -161,6 +161,30 @@ class Stillages(unittest.TestCase):
                         (row("a", 1200, 1200, 1000, 1), False), (row("a", 6000, 200, 50, 1), False)):
             self.assertIs(stillage.is_flat_panel(m), flat, m)
 
+    def test_the_name_decides_where_the_shape_does_not(self):
+        def flat(name, long, wide, high):
+            return stillage.is_flat_panel({"name": name, "外尺寸_mm": {"长": long, "宽": wide, "高": high}})
+
+        for name in ("Corner unitised panel, L-shaped 1500 + 600", "转角单元板块"):
+            self.assertTrue(flat(name, 4200, 1500, 600), name)              # stood upright like the others: the clause asks for it
+        for name in ("Bracket crate", "Carton of sealant", "Pallet, anchor channels", "支座箱", "铝型材"):
+            self.assertFalse(flat(name, 1200, 800, 400), name)              # the shape of a panel, and never tipped on its edge
+        self.assertTrue(flat("P-01", 4200, 1500, 250))                      # a mark alone: the shape decides
+        self.assertFalse(flat("P-01", 4200, 1500, 600))
+        self.assertFalse(flat("Brackets for panels, boxed", 1200, 800, 400))
+        self.assertTrue(flat("Panel with fixing brackets", 4200, 1500, 250))
+
+    def test_every_row_is_found_in_a_container(self):
+        # a crate that comes ready on the list was counted and not named: "container 4: (no rows)"
+        got = run_plan(file_path=str(ROOT / "examples/facade-demo/facade_panels_mixed.xlsx"), packing_options=option())
+        self.assertEqual((got["containers_used"], got["packaging_model"]["units"], got["packaging_model"]["crates"]), (4, 12, 2))
+        rows = {}
+        for one in got["per_container"]:
+            self.assertTrue(one["rows"], one)
+            for mark, pieces in one["rows"].items():
+                rows[mark] = rows.get(mark, 0) + pieces
+        self.assertEqual((len(rows), sum(rows.values()), rows["BRK-01"]), (9 + 1, 34, 2))
+
     def test_without_the_option_nothing_changes(self):
         for none in ({}, {"panel_stillage": None}, {"panel_stillage": False}):
             out = _solve_boxes(panels(24), packing_options=none)

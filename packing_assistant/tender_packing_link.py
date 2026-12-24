@@ -1563,6 +1563,14 @@ def _kg(value: Any) -> str:
     return f"{number:,.1f}".rstrip("0").rstrip(".") if number != int(number) else f"{int(number):,}"
 
 
+def _packed(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """The number of stillages and, apart from them, of crates: a list with brackets has both."""
+    model = plan.get("packaging_model") or {}
+    if model.get("kind") == "stillage" and model.get("units"):
+        return {"stillages": model["units"], **({"crates": model["crates"]} if model.get("crates") else {})}
+    return {"crates": plan.get("n_boxes")}
+
+
 def _rows_per_container(plan: Dict[str, Any], limit: int = 12) -> str:
     parts = []
     per = plan.get("per_container") or []
@@ -1726,7 +1734,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         search = plan.get("search") or {}
         types = sorted({t for item in plan.get("per_container") or [] for t in (item.get("box_types") or {})})
         figures = {"containers_used": n, "container_type": ctype, "pieces": cons.get("pieces_in"),
-                   "cargo_net_kg": cons.get("kg_in"), "panel_list": panel_list, unit + "s": plan.get("n_boxes"),
+                   "cargo_net_kg": cons.get("kg_in"), "panel_list": panel_list, **_packed(plan),
                    "can_fit": plan.get("can_fit")}
         if model.get("panels_per_unit"):
             figures["panels_per_unit"] = model["panels_per_unit"]
@@ -1877,7 +1885,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         limits = clause.get("package_limits_kg") or []
         subject = " / ".join(dict.fromkeys(_noun(w) for w in clause.get("package_subjects") or [])) or "package"
         figures = {"limit_kg": limits[0] if len(limits) == 1 else limits, "limit_per": subject,
-                   unit + "s": plan.get("n_boxes") if solved else None,
+                   **(_packed(plan) if solved else {unit + "s": None}),
                    # what the limit is about: when a panel or a packed unit gets heavier, this statement must be read again
                    "heaviest_panel_kg": panel_kg, "heaviest_unit_kg": unit_kg}
         pairs = clause.get("package_pairs") or [(subject, x) for x in limits]

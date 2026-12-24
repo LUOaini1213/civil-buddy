@@ -686,6 +686,13 @@ class FirstUsers(Link):
             self.assertIn("More containers do not help: choose a larger container type", text)
             self.assertNotIn("shorter list", text)          # advice that does not help here
 
+    def test_stillages_and_crates_are_counted_apart(self):
+        shutil.copy(ROOT / "examples/facade-demo/facade_panels_mixed.xlsx", self.job / "facade_panels_mixed.xlsx")
+        count = self.by_kind(self.link("facade_itt_doc.md", "facade_panels_mixed.xlsx"))["containers_used"]
+        self.assertEqual({k: count["figures"][k] for k in ("containers_used", "stillages", "crates")}, {"containers_used": 4, "stillages": 12, "crates": 2})
+        self.assertIn("32 panels in 12 upright stillages", count["text"])
+        self.assertIn("2 pieces of the list are not flat panels and are planned in 2 crates", count["text"])
+
     def test_contract_1_what_was_not_read_is_in_the_count(self):
         def reading(plan):
             plan["parse"]["reading"].update(rows_not_used=[{"row": 5, "mark": "P04", "why": "no weight and no size"}],

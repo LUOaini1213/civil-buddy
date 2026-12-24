@@ -26,6 +26,7 @@ the smallest openings ISO 1496-1 allows; most containers are a little higher and
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 DOOR_OPENING_MM: Dict[str, Tuple[int, int]] = {
@@ -55,6 +56,15 @@ STILLAGE_TAG = "upright_stillage"
 _PANEL_MIN_HEIGHT_MM = 300.0
 _PANEL_MAX_THICK_MM = 500.0
 _PANEL_MIN_RATIO = 2.0
+#: A row that calls itself a panel may be as thick as a frame takes: an L-shaped corner panel is 1500 x 600 and stands too.
+_NAMED_PANEL_MAX_THICK_MM = float(FRAME_WIDTH_MM - 2 * FRAME_SIDE_MM - 2 * PANEL_GAP_MM)
+_PANEL_WORDS = re.compile(r"(?<![a-z])(?:panels?|unitised|unitized|curtain\s+wall|glass|glazing|IGUs?|DGUs?|windows?|spandrels?|cladding)(?![a-z])"
+                          r"|板块|单元板|面板|玻璃|幕墙|窗", re.I)
+#: Goods that keep their own way up. A crate of brackets of 1200 x 800 x 400 has the shape of a panel and is none.
+_GOODS_WORDS = re.compile(r"(?<![a-z])(?:crates?|cartons?|cases?|box(?:es)?|pallets?|bundles?|drums?|rolls?|brackets?|anchors?|channels?|bolts?|"
+                          r"screws?|fixings?|fasteners?|mullions?|transoms?|profiles?|extrusions?|gaskets?|sealants?|accessories|hardware|"
+                          r"tools?)(?![a-z])|箱|托盘|支座|支架|埋件|螺栓|螺丝|型材|立柱|横梁|胶条|密封胶|配件|五金|工具", re.I)
+_GOODS_MIN_RATIO = 3.0
 
 
 def stillage_options(packing_options: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -94,8 +104,15 @@ def _sides(m: Dict[str, Any]) -> Tuple[float, float, float]:
 
 
 def is_flat_panel(m: Dict[str, Any]) -> bool:
+    """By its shape, and by what the row calls it: a "bracket crate" is never tipped on its edge, a corner panel with a
+    600 mm return is stood up like the others. "Panel brackets" names both, so it must be as thin as a panel."""
     _long, high, thick = _sides(m)
-    return high >= _PANEL_MIN_HEIGHT_MM and 0 < thick <= _PANEL_MAX_THICK_MM and high >= _PANEL_MIN_RATIO * thick
+    said = f"{m.get('name') or ''} {m.get('id') or ''}"
+    panel, goods = bool(_PANEL_WORDS.search(said)), bool(_GOODS_WORDS.search(said))
+    if goods and not panel:
+        return False
+    thickest = _NAMED_PANEL_MAX_THICK_MM if panel and not goods else _PANEL_MAX_THICK_MM
+    return high >= _PANEL_MIN_HEIGHT_MM and 0 < thick <= thickest and high >= (_GOODS_MIN_RATIO if goods else _PANEL_MIN_RATIO) * thick
 
 
 def frame_tare_kg(length_mm: float) -> float:

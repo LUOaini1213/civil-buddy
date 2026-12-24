@@ -681,7 +681,8 @@ def per_container_figures(plan: Dict[str, Any], boxes: Sequence[Dict[str, Any]])
         kind = str(box.get("box_type") or "")
         kinds[kind] = kinds.get(kind, 0) + 1
         bucket = rows.setdefault(number, {})
-        for item in box.get("contents") or []:
+        # a crate that comes ready on the list has its goods under "content"
+        for item in box.get("contents") or box.get("content") or []:
             row = str(item.get("source_material_id") or item.get("material_id") or "")
             if row:
                 bucket[row] = bucket.get(row, 0) + int(item.get("quantity") or 1)
