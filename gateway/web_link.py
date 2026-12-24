@@ -312,8 +312,11 @@ def _check_bytes(data: bytes, kind: str, label: str, shown: str = "") -> None:
         try:
             data.decode("utf-8-sig")
         except UnicodeDecodeError:
-            # the reader (tools/table_mapper.py) decodes a GB18030 list and says so in its reading
-            if which == "panel_list" and _chinese_windows_text(data):
+            # the reader (tools/table_mapper.py) decodes a GB18030 list, and one in Windows-1252 ("Area (m²)" from an English
+            # Excel), and says so in its reading
+            from packing_assistant.tools.table_mapper import western_windows_text
+
+            if which == "panel_list" and (_chinese_windows_text(data) or western_windows_text(data)):
                 return
             raise Refusal(415, "type_mismatch", f"the {label} is not UTF-8 text; save it as UTF-8 and try again",
                           "encoding_panel" if which == "panel_list" else "encoding_tender", **words) from None

@@ -3802,17 +3802,35 @@ def _stop_check() -> None:
     cancel_check()
 
 
+def western_windows_text(raw: bytes) -> bool:
+    """A list saved by an English Excel as plain "CSV" is Windows-1252: "Area (m²)", "1200 × 2400", "Level 5 – North" and
+    "Façade" each put one byte above 127 between plain letters. Three of them in a row, or many, is another alphabet or no
+    text at all; and when most of the pairs are everyday Chinese characters, a Chinese Excel wrote the file."""
+    high = re.findall(rb"[\x80-\xff]+", raw)
+    if not high or max(map(len, high)) > 2 or sum(map(len, high)) > 0.25 * len(raw):
+        return False
+    try:
+        raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return False
+    try:
+        letters = [c for c in raw.decode("gb18030") if ord(c) > 127]
+    except UnicodeDecodeError:
+        return True
+    return sum(1 for c in letters if len(c.encode("gb2312", "ignore")) == 2) < 0.7 * len(letters)
+
+
 def _decode_table(raw: bytes, encoding: str) -> Tuple[Optional[str], str]:
-    """(the text of a CSV file, the encoding used). UTF-8 first; then GB18030, what a Chinese Excel writes for "CSV";
-    a file whose bytes above 127 always stand alone is Western text ("Façade"), which GB18030 would turn into rare
-    Chinese characters."""
+    """(the text of a CSV file, the encoding used). UTF-8 first; then GB18030, what a Chinese Excel writes for "CSV", or
+    Windows-1252, what an English one writes (western_windows_text): GB18030 would turn "Façade" into rare Chinese
+    characters."""
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         encoding = "utf-16"
     try:
         return raw.decode(encoding), encoding
     except (UnicodeDecodeError, UnicodeError):
         pass
-    order = ("gb18030", "cp1252") if re.search(rb"[\x80-\xff]{2}", raw) else ("cp1252", "gb18030")
+    order = ("cp1252", "gb18030") if western_windows_text(raw) or not re.search(rb"[\x80-\xff]{2}", raw) else ("gb18030", "cp1252")
     for name in order:
         try:
             return raw.decode(name), name
