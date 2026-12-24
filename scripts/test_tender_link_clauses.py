@@ -15,6 +15,9 @@
   Word numbers   a DOCX whose clause numbers come from Word numbering with a start override reads 4.7-4.11, not 1.7-1.11;
                  an ordered list exported from Markdown (starting at 3) reads back as 3., 4.
   demo           examples/facade-demo/facade_itt_doc.md still gives 5 logistics clauses (4.7-4.11) and 7 statements
+  second round   what the next testers met: refused types, forbidden hours, the holder of a limit, tare in or out, turned
+                 handling rules, floor loads and ratings, exceptions, lead-in lines, offices - each with other wordings of
+                 the same fault and with clauses that must read as before
   dev set        test/benchmarks/tender_link/dev.json (DEV, used while building): nothing silently lost, no false
                  container limit, no invalid cite, no false "covered"; the recall floors hold
 No model and no network.
@@ -647,6 +650,648 @@ class FirstUsers(unittest.TestCase):
             with self.subTest(name):
                 start = time.process_time()
                 clauses(text, "big.md")
+                self.assertLess(time.process_time() - start, 5.0)
+
+
+class SecondRound(unittest.TestCase):
+    """What the second round of testers met (24 Dec 2026); the numbers are those of their report, A to E came after it. The
+    rule behind all of them: the program may say less than the clause, never something else. Every finding stands here with
+    other wordings of the same fault, English and Chinese, and with clauses that must read as before ("as before")."""
+
+    HEAD = "4 Packing, transport and delivery\n"
+    KEYS = ("allowed", "sizes", "refused", "unclear", "by_leave", "limits_kg", "package_pairs", "vehicle_limits_kg", "unmodelled",
+            "access_terms", "notice_terms")
+
+    def read(self, text, head=None):
+        """All clauses of a text in one: the lists under their names, basis, kinds, and what is quoted for a person."""
+        found = clauses((self.HEAD if head is None else head) + text)
+        got = {key: [x for c in found for x in c.get(key) or []] for key in self.KEYS}
+        got["package_pairs"] = sorted(got["package_pairs"])
+        got["basis"] = sorted({c["basis"] for c in found if c.get("limits_kg")})
+        got["kinds"] = sorted({k for c in found for k in c["kinds"]})
+        got["cites"] = [c["cite"] for c in found]
+        got["quoted"] = " ".join([c["unplaced_text"] for c in found if c.get("unplaced_text")]
+                                 + [t for key in ("unmodelled", "access_terms", "notice_terms") for t in got[key] if t.startswith('"')])
+        return got
+
+    def same(self, key, cases):
+        """{clause: what it must give under this key}; a key "limits basis" reads both."""
+        for text, want in cases.items():
+            with self.subTest(text=text):
+                got = self.read(text)
+                self.assertEqual([got[k] for k in key.split()] if " " in key else got[key], want)
+
+    def to_a_person(self, *texts, never=("limits_kg", "package_pairs", "vehicle_limits_kg")):
+        """The sentence itself is quoted, and no number and no type is taken from it."""
+        for text in texts:
+            with self.subTest(text=text):
+                got = self.read(text)
+                self.assertIn(re.sub(r"^[\d.]+\s+", "", text.split("\n")[-1]).split("...")[0].strip(), got["quoted"])
+                self.assertEqual([got[k] for k in never], [[] for _ in never])
+
+    # 1: a refused container type was offered and marked covered
+    def test_1_a_refused_type_is_never_offered(self):
+        from packing_assistant.tender_packing_link import container_decision
+
+        self.same("allowed refused", {
+            "4.1 40HQ containers cannot be accepted at the site.": [[], ["40HQ"]],
+            "4.1 Neither 20GP nor 40GP containers may be used.": [[], ["20GP", "40GP"]],
+            "4.1 20GP containers are unacceptable; panels shall be shipped in 40HQ containers.": [["40HQ"], ["20GP"]],
+            "4.1 Containers of 40GP type will be rejected.": [[], ["40GP"]],
+            "4.1 Avoid the use of 40GP containers.": [[], ["40GP"]],
+            "4.1 The site gate cannot take 40HQ containers; 20GP containers shall be used.": [["20GP"], ["40HQ"]],
+            "4.1 40HQ集装箱无法进入工地，应采用20GP。": [["20GP"], ["40HQ"]],
+            "4.1 避免使用40GP。": [[], ["40GP"]],
+            "4.1 The gantry is unable to handle 45HQ containers; use 40HQ containers.": [["40HQ"], ["45HQ"]],
+            "4.1 The use of 40GP containers is banned.": [[], ["40GP"]],
+            "4.1 The loading bay is too low for 40HQ containers, so panels shall be shipped in 40GP containers.": [["40GP"], ["40HQ"]],
+            "4.1 All container types except 45HQ may be used.": [[], ["45HQ"]],
+            "4.1 No containers other than 40HQ will be accepted.": [[], ["40HQ"]],
+            "4.1 Unless otherwise approved, only 40HQ containers may be used.": [["40HQ"], []],          # was: a 40HQ only with approval
+            "4.1 不宜采用45HQ集装箱，建议采用40HQ。": [["40HQ"], ["45HQ"]],
+            "4.1 现场拒收40GP。": [[], ["40GP"]],
+            "4.1 请勿使用20尺平柜。": [[], ["20GP"]]})
+        self.same("allowed refused", {                                                          # as before
+            "4.1 Panels shall be shipped in 40HQ containers.": [["40HQ"], []],
+            "4.1 Panels shall be shipped in 40HQ containers to avoid damage in transit.": [["40HQ"], []],
+            "4.1 The payload of each 40HQ shall not exceed 22 t.": [["40HQ"], []],
+            "4.1 Panels shall be shipped in 40HQ containers unless otherwise agreed in writing.": [["40HQ"], []],
+            "4.1 Containers shall be 40HQ. No. 4 gate shall be used.": [["40HQ"], []],
+            "4.1 板块应采用40HQ装运，不锈钢件另行包装。": [["40HQ"], []],
+            "4.1 12米超长钢梁采用框架柜。": [["FR"], []]})
+        known = ["20GP", "40GP", "40HQ", "45HQ"]
+        refused = clauses(self.HEAD + "4.1 Neither 20GP nor 40GP containers may be used.")
+        self.assertIsNone(container_decision(refused, known)["type"])
+        # a person may still plan in it, but the clause that refuses the type never covers it and the count does not cite it
+        chosen = container_decision(refused, known, "40GP")
+        self.assertEqual((chosen["type"], chosen["clause"]), ("40GP", None))
+        self.assertIn("Clause 4.1 refuses it", chosen["reason"])
+
+    def test_1_a_list_shares_its_refusal(self):
+        # one item the reader does not know, or a few words between commas, must not cut the "not" from the types
+        never = {
+            ("OT", "FR"): ("No soft-top, open-top or flat-rack containers shall be used.", "The Subcontractor shall not use soft-top, open-top or flat-rack containers.",
+                           "There shall be no soft-top, open-top or flat-rack containers on Site.", "Avoid soft-sided, open-top and flat-rack containers.",
+                           "The use of open-top, flat-rack, or any other non-standard container is not permitted.",
+                           "The following types are prohibited: soft-sided, open-top, flat-rack.",
+                           "不得使用软顶柜、开顶柜或框架柜。", "禁止软顶柜、开顶柜、框架柜使用。", "开顶柜，框架柜，一律禁止。", "不得采用拼箱，开顶柜，框架柜。"),
+            ("20GP", "40GP"): ("No 20GP, 40GP or open-top containers shall be used.", "20GP, 40GP, LCL and breakbulk shipments will not be accepted.",
+             "拼箱、20GP、40GP不予接收。",
+                               "None of the following may be used: 20GP, 40GP, open-top containers.",
+                               "Any 20GP, 40GP or reefer container arriving at Site will be returned unopened.",
+                               "20GP, 40GP, etc. may not be used.", "20GP containers are not accepted, 40GP containers will block the road."),
+            ("40GP",): ("The Subcontractor shall not, under any circumstances, use 40GP containers.", "40GP containers shall, in no case, be used.",
+                        "Under no circumstances, 40GP containers shall be used.", "The gate does not, for reasons of height, admit 40GP containers.", "40GP集装箱，不得进入施工现场。",
+                        "40GP containers have caused damage at the gate, their use is prohibited.", "40GP集装箱超出转弯半径，不能进场。",
+                        # words behind "is" and "will" that the program does not know offer nothing
+                        "The road is narrow, hence 40GP containers are out of the question.", "The use of 40GP containers, although cheaper, is ruled out.",
+                        "40GP containers would block the access road.", "40GP containers, although cheaper, would block the access road.",
+                        "For this project 40GP containers are off the menu.", "40GP containers will, at this gate, block the road.",
+                        "We advise against 40GP containers.", "40GP难以进场。", "码头不具备40GP装卸条件。")}
+        for types, texts in never.items():
+            for text in texts:
+                with self.subTest(text=text):
+                    got = self.read("4.1 " + text)
+                    self.assertEqual([t for t in types if t in got["allowed"] or t not in got["refused"]], [])
+        self.same("allowed refused", {
+            "4.1 The Subcontractor shall not use soft-top, open-top or flat-rack containers; only dry 40HQ containers are acceptable.": [["40HQ"], ["FR", "OT"]],
+            "4.1 Use 40HQ containers, not soft-top, open-top or flat-rack containers.": [["40HQ"], ["FR", "OT"]],
+            "4.1 45HQ集装箱超出转弯半径，不能进场，请用40HQ。": [["40HQ"], ["45HQ"]],
+            "4.1 LCL shipments will not be accepted, 40HQ only.": [["40HQ"], []],
+            "4.1 40HQ containers, no LCL.": [["40HQ"], []],
+            "4.1 Panels shall be transported upright, not flat, in 40HQ containers.": [["40HQ"], []],
+            "4.1 Damaged or leaking containers will be rejected, and only 40HQ containers may be used.": [["40HQ"], []]})
+        self.same("allowed refused", {                                                          # as before
+            "4.1 40HQ containers shall be clean, dry and odour-free.": [["40HQ"], []],
+            "4.1 Each 40HQ container shall carry a packing list on the door.": [["40HQ"], []],
+            "4.1 40HQ containers can be brought to the unloading bay by the south gate.": [["40HQ"], []],
+            "4.1 Panels in 40HQ containers shall be wrapped and braced.": [["40HQ"], []],
+            "4.1 Each 40HQ container shall be insured, numbered and photographed.": [["40HQ"], []],
+            "4.1 Each 40HQ container shall be swept before loading.": [["40HQ"], []],
+            "4.1 Empty 40HQ containers shall be returned to the depot.": [["40HQ"], []],
+            "4.1 40HQ containers are planned for the tower.": [["40HQ"], []],
+            "4.1 The Subcontractor's price is based on 40HQ containers.": [["40HQ"], []],
+            "4.1 Panels shall, wherever practicable, be shipped in 40HQ containers.": [["40HQ"], []],
+            "4.1 40HQ集装箱应干燥、清洁、无异味。": [["40HQ"], []]})
+
+    def test_1_two_clauses_that_contradict_each_other(self):
+        from packing_assistant.tender_packing_link import container_decision
+
+        known = ["20GP", "40GP", "40HQ", "45HQ"]
+        offer = self.HEAD + "4.1 Panels shall be shipped in 40HQ containers.\n"
+        both = clauses(offer + "4.9 40HQ containers cannot be accepted at Gate 2.")
+        decided = container_decision(both, known)
+        self.assertEqual((decided["type"], decided["clause"]), (None, "4.1, 4.9"))
+        self.assertIn("Clause 4.1 names 40HQ, but Clause 4.9 refuses it", decided["reason"])
+        self.assertIn("Clause 4.9 refuses it", container_decision(both, known, "40HQ")["reason"])
+        for other in ("4.9 The 40HQ containers shall not be stacked on Site.", "4.9 20GP containers are not accepted.",                    # as before
+                      "4.9 Empty 40HQ containers shall be returned to the depot within 7 days."):
+            with self.subTest(other=other):
+                self.assertEqual(container_decision(clauses(offer + other), known)["type"], "40HQ")
+
+    # 2: hours in which deliveries are forbidden were stated as the delivery hours
+    def test_2_forbidden_hours_are_no_delivery_hours(self):
+        self.same("access_terms", {
+            "4.3 No deliveries shall be made between 7.30 am and 9.30 am.": ["no deliveries between 7.30 am and 9.30 am"],
+            "4.3 No deliveries between 0730 hrs and 0930 hrs.": ["no deliveries between 0730 hrs and 0930 hrs"],
+            "4.3 Deliveries are prohibited from 11 pm to 7 am.": ["no deliveries from 11 pm to 7 am"],
+            "4.3 Deliveries will not be accepted between 12 noon and 1 pm.": ["no deliveries between 12 noon and 1 pm"],
+            "4.3 Delivery vehicles shall not enter the site between 07:30 and 09:30.": ["no deliveries between 07:30 and 09:30"],
+            "4.3 Deliveries shall avoid the peak hours 7.30 am to 9.30 am and 5 pm to 8 pm.":
+                ["no deliveries 7.30 am to 9.30 am", "no deliveries 5 pm to 8 pm"],
+            "4.3 早上7:30至9:30不得送货。": ["no deliveries 早上7:30至9:30"],
+            "4.3 送货应避开7:30至9:30高峰时段。": ["no deliveries 7:30至9:30"],
+            "4.3 每日7:00至9:00、17:00至19:00禁止货车进入工地。": ["no deliveries 每日7:00至9:00", "no deliveries 17:00至19:00"],
+            "4.3 No deliveries:\n(a) 7.30 am to 9.30 am;\n(b) 5 pm to 8 pm.": ["no deliveries 7.30 am to 9.30 am", "no deliveries 5 pm to 8 pm"],
+            "4.3 No deliveries shall be made\nbetween 7.30 am and 9.30 am.": ["no deliveries between 7.30 am and 9.30 am"],
+            "4.3 Deliveries are allowed between 9.30 am and 4.30 pm, no deliveries between 12 noon and 1 pm.":
+                ["delivery hours between 9.30 am and 4.30 pm", "no deliveries between 12 noon and 1 pm"],
+            "4.3 No deliveries before 9 am or after 5 pm.": ["no deliveries before 9 am or after 5 pm"],
+            "4.3 Working hours on Site are 8 am to 6 pm.": ["working hours 8 am to 6 pm"]})
+        # where the direction is not plain the sentence stands there itself, without a label
+        for text in ("Deliveries only outside 07:30 to 09:30.", "No deliveries except between 10 am and 4 pm.", "The gate is closed from 7 pm to 7 am.",
+                     "Deliveries are restricted between 7.30 am and 9.30 am.", "Vehicles arriving between 11 pm and 6 am will be turned away.",
+                     "Trucks exceeding 24 t shall only enter between 11 pm and 5 am.", "Noisy work is not allowed between 10 pm and 7 am.",
+                     "除12:00至13:00外，每日8:00至18:00可送货。"):
+            with self.subTest(text=text):
+                self.assertEqual(self.read("4.3 " + text)["access_terms"], [f'"{text}"'])
+        table = "\n| Ref | Requirement |\n|---|---|\n| 5.6 | No deliveries between 7 am and 9 am |"
+        self.assertEqual(self.read(table)["access_terms"], ["no deliveries between 7 am and 9 am"])
+        self.same("access_terms", {                                                             # as before
+            "4.3 Deliveries are allowed between 9.30 am and 4.30 pm on weekdays.": ["delivery hours between 9.30 am and 4.30 pm on weekdays"],
+            "4.3 Deliveries to site are limited to 08:00 to 17:00.": ["delivery hours 08:00 to 17:00"],
+            "4.3 The loading bay is available from 10 am to 4 pm and shall be booked 48 hours in advance.":
+                ["loading bay", "delivery hours from 10 am to 4 pm"],
+            "4.3 Deliveries shall be made between 8 am and 5 pm unless otherwise agreed.": ["delivery hours between 8 am and 5 pm"],
+            "4.3 Vehicles no longer than 12 m may enter between 9 am and 5 pm.": ["vehicle length", "delivery hours between 9 am and 5 pm"],
+            "4.3 送货时间：每日8:00至18:00。": ["delivery hours 每日8:00至18:00"]})
+
+    def test_2_hours_are_delivery_hours_only_when_the_clause_says_so(self):
+        for text in ("Lunch break is from 12 noon to 1 pm.", "The canteen is open between 12 noon and 1 pm.", "Peak hours for deliveries are 7 am to 10 am.",
+                     "Delivery charges apply between 7 am and 10 am.", "Refrain from delivering between 7 am and 10 am.",
+                     "Deliveries between 7 am and 9 am are at the Subcontractor's own risk.", "The loading bay is occupied from 7 am to 10 am.",
+                     "Deliveries are allowed at all times save between 7 am and 9 am.", "Deliveries between 10 pm and 6 am: LTA permit required.",
+                     "7:00至9:00送货加收费用。", "12:00至13:00为午休时间，不收货。", "分包商应在送货前一天9:00至10:00电话确认。", "7:00至9:00、17:00至19:00外可送货。",
+                     # "ope-ratio-nal" is no drawing ratio: these hours were lost
+                     "Site is operational 8 am to 6 pm, no deliveries on Sundays."):
+            with self.subTest(text=text):
+                self.assertEqual(self.read("4.3 " + text)["access_terms"], [f'"{text}"'])
+        self.same("access_terms", {                                                             # as before
+            "4.3 Delivery hours: 0900 hrs to 1600 hrs.": ["delivery hours 0900 hrs to 1600 hrs"],
+            "4.3 Deliveries: Monday to Friday, 9 am to 4 pm.": ["delivery hours Monday to Friday, 9 am to 4 pm"],
+            "4.3 Deliveries are only possible from 9 am to 4 pm.": ["delivery hours from 9 am to 4 pm"],
+            "4.3 货车9:00至16:00进场。": ["delivery hours 9:00至16:00"]})
+        self.same("access_terms", {"4.3 工地大门7:00至19:00开放。": ["delivery hours 7:00至19:00"], "4.3 早高峰7:00至9:00期间不得进入工地。": ["no deliveries 7:00至9:00"],
+                                   "4.3 Site working hours are 8 am to 6 pm on weekdays and 8 am to 1 pm on Saturdays.":
+                                       ["working hours 8 am to 6 pm on weekdays", "working hours 8 am to 1 pm on Saturdays"],
+                                   "4.3 Deliveries are allowed between 9 am and 4 pm: use Gate 2.": ["delivery hours between 9 am and 4 pm"]})       # was: "and 4"
+
+    # 3 and A: the limit of a stillage, a crate or a lift was given to the panels in it
+    def test_3_the_holder_counts_and_not_what_it_holds(self):
+        from packing_assistant.tender_packing_link import stillage_option
+
+        stillage = [("stillage", 2000.0)]
+        self.same("package_pairs", {
+            "4.3 A stillage loaded with panels shall not exceed 2 t.": stillage,
+            "4.3 Each stillage shall hold not more than 6 panels and weigh not more than 2 t.": stillage,
+            "4.3 Each stillage for panels shall not exceed 2 t.": stillage,
+            "4.3 Each crate shall contain panels of one floor only and shall not exceed 1.5 t.": [("crate", 1500.0)],
+            "4.3 Each lift of panels shall not exceed 2 t.": [("lift", 2000.0)],
+            "4.3 每架连板块总重不得超过2吨。": [("frame", 2000.0)],
+            "4.3 No crate containing glass units shall exceed 1,500 kg.": [("crate", 1500.0)],
+            "4.3 The total mass of panels on each stillage shall not exceed 2 t.": stillage,
+            "4.3 Pallets carrying unitised panels must not weigh more than 1.2 t.": [("pallet", 1200.0)],
+            "4.3 Each A-frame and its panels shall not exceed 2.5 tonnes.": [("A-frame", 2500.0)],
+            "4.3 The hoist can carry a maximum of two stillages at a time, not exceeding 5 t in total.": [("lift", 5000.0)],
+            "4.3 每个钢架最多装6块板块，板块单重不超过400公斤，连架总重不超过2.8吨。": [("frame", 2800.0), ("panel", 400.0)],
+            # both could be meant: both are named, the holder first
+            "4.3 Panels packed in crates shall not exceed 2 t.": [("crate", 2000.0), ("panel", 2000.0)]})
+        self.same("vehicle_limits_kg package_pairs", {"4.3 Each truck carrying stillages of panels shall not exceed 26 t.": [[26000.0], []],
+                                                      "4.3 Vehicles carrying stillages shall not exceed 26 t.": [[26000.0], []]})
+        # the planner gets the figure: with "each stillage shall not exceed 2 t" it plans the same stillages
+        given = clauses(self.HEAD + "4.3 A stillage loaded with panels shall not exceed 2 t.")
+        self.assertEqual(stillage_option(given)["max_gross_kg"], 2000.0)
+        self.same("package_pairs", {                                                            # as before
+            "4.3 Each stillage shall not exceed 2 t.": stillage,
+            "4.3 Each panel shall not exceed 800 kg.": [("panel", 800.0)],
+            "4.3 每块板块重量不得超过500公斤。": [("panel", 500.0)],
+            "4.3 采用木箱包装，板块重量不得超过500公斤。": [("panel", 500.0)]})
+
+    def test_a_contents_joined_in_chinese(self):
+        self.same("package_pairs", {
+            "4.5 每个 A 字架连同板块总重不得超过 1200 公斤。": [("A-frame", 1200.0)],
+            "4.5 每个钢架连同板块总重不得超过 1.2 吨。": [("frame", 1200.0)],
+            "4.5 每个 A 字架及板块总重不得超过 1.2 吨。": [("A-frame", 1200.0)],
+            "4.5 每个 A 字架（含板块）总重不得超过 1.2 吨。": [("A-frame", 1200.0)],
+            "4.5 单个木箱包括构件总重不超过2吨。": [("crate", 2000.0)],
+            "4.5 每只铁架连同所装板块重量不得大于1.5吨。": [("frame", 1500.0)],
+            "4.5 任一钢架及其板块总重不应超过1.2吨。": [("frame", 1200.0)],
+            "4.5 每个 A 字架装板后的总重不得超过 1.2 吨。": [("A-frame", 1200.0)]})                # as before
+
+    # 4 and E: a limit that leaves the tare out was read as gross mass
+    def test_4_whether_a_limit_counts_the_empty_container(self):
+        from packing_assistant.tender_packing_link import container_cap
+
+        cargo = [[14000.0], ["cargo"]]
+        self.same("limits_kg basis", {
+            "4.2 每柜重量不超过14吨（不包括柜体自重），用钢架运输。": cargo,
+            "4.4 Container weight limit: 14 t, container tare not included.": cargo,
+            "4.4 Each container shall not exceed 14 t before tare.": cargo,
+            "4.4 每柜重量不超过14吨（未计柜重）。": cargo,
+            "4.4 Each container shall not exceed 14 t excluding the weight of the container itself.": cargo,
+            "4.4 Each container shall not exceed 14 t net of the empty container.": cargo,
+            "4.4 Each container shall not exceed 14 t plus tare.": cargo,
+            "4.4 Each container shall not exceed 14 t, tare excluded.": cargo,
+            "4.4 每个集装箱载重不得超过14吨，柜体自重另计。": cargo,
+            "4.4 每柜限重14吨，箱重除外。": cargo,
+            # a tare word beside a "not" the reader does not know: it does not guess
+            "4.4 Each container shall not exceed 14 t, ignoring the tare.": [[14000.0], ["unstated"]],
+            "4.4 每柜重量不得超过14吨，非含柜重。": [[14000.0], ["unstated"]],
+            "4.4 每柜重量不超过14吨。": [[14000.0], ["unstated"]],                                 # 柜重 of 每柜重量 is no tare
+            # E: the cargo is what is weighed
+            "14.3.2 The cargo in any one container shall not exceed 18 tonnes, inclusive of stillages and dunnage.": [[18000.0], ["cargo"]],
+            "14.3.2 The weight of the goods in each container shall not exceed 18 t.": [[18000.0], ["cargo"]],
+            "14.3.2 柜内货物不得超过18吨。": [[18000.0], ["cargo"]]})
+        self.assertEqual(container_cap(clauses("4.4 Container weight limit: 14 t, container tare not included."), "40HQ")["max_cargo_kg"], 14000.0)
+        gross = [[24000.0], ["gross"]]
+        self.same("limits_kg basis", {                                                          # as before
+            "4.4 No container shall exceed 24 t including tare.": gross,
+            "4.4 The cargo plus tare of each container shall not exceed 24 t gross.": gross,
+            "4.4 Loaded containers shall not exceed 24 t gross, excluding dunnage.": gross,
+            "4.4 每个集装箱总重（含箱体自重）不得超过24吨。": gross,
+            "4.4 Gross mass of each loaded container including tare ≤ 24,000 kg.": gross,
+            "4.4 The total mass of panels in each container shall not exceed 24 t.": [[24000.0], ["unstated"]]})
+
+    # 10: rules on lying, standing and stacking were turned round or made absolute
+    def test_10_a_turned_rule_is_quoted_and_not_labelled(self):
+        for text in ("板块不宜平放。", "板块无需竖直运输。", "Panels need not be transported upright.",
+                     "Containers must not be stacked more than two high.", "Panels shall not be stacked unless separated by timber battens.",
+                     "Panels which arrive laid flat, stacked or without edge protection may be rejected.", "Upright transport is not required.",
+                     "Panels may be laid flat with the approval of the Engineer.", "Crates shall not be stacked higher than 2.4 m.",
+                     "Panels over 3 m high shall be laid flat.", "除非垫有木条，板块不得叠放。", "木箱无需熏蒸。",
+                     "No protective film is needed.", "板块可平放运输。"):
+            with self.subTest(text=text):
+                self.assertEqual(self.read("4.7 " + text)["unmodelled"], [f'"{text}"'])
+        self.same("unmodelled", {
+            "4.4 Stillages shall not be stacked more than two high.": ["stillages", '"Stillages shall not be stacked more than two high."'],
+            "4.4 Stacking of crates is not permitted.": ["no stacking"],
+            "4.4 Under no circumstances shall panels be laid flat.": ["not laid flat"],
+            "4.4 Panels shall not be laid flat or stacked during transport and storage.": ["not laid flat", "no stacking"],
+            "4.4 Panels shall not be dropped, dragged, tilted or laid flat.": ["not laid flat"],
+            "4.4 The following are not permitted:\n(a) panels laid flat.": ['"The following are not permitted: (a) panels laid flat."']})
+        # stillages a clause does without are not planned: the sentence goes to a person
+        from packing_assistant.tender_packing_link import asks_for_stillages
+
+        without = self.read("4.4 Panels need not be packed in stillages.")
+        self.assertEqual((without["unmodelled"], without["quoted"]), ([], "4.4 Panels need not be packed in stillages."))
+        self.assertFalse(asks_for_stillages(['"Panels in stillages may be laid flat."']))
+        self.same("unmodelled", {                                                               # as before
+            "4.7 Panels shall be packed upright and shall not be laid flat.": ["upright transport", "not laid flat"],
+            "4.7 Panels must not be stacked.": ["no stacking"],
+            "4.7 Panels shall under no circumstances be stacked.": ["no stacking"],
+            "4.7 Units shall travel on returnable steel racks, standing on edge, and nothing shall be placed on top of them.":
+                ["returnable steel racks", "upright transport", "no stacking"],
+            "4.7 Crates may be stacked two high in the container.": ["stacking rules"],
+            "4.7 Panels shall be transported upright unless otherwise agreed in writing.": ["upright transport"],
+            "4.7 The protective film shall not be removed before handover.": ["protective film"],
+            "4.7 板块应竖直放置，不得平放、叠放。": ["upright transport", "not laid flat", "no stacking"]})
+
+    def test_10_a_mention_or_a_condition_is_no_duty(self):
+        for text in ("Panels that have been laid flat shall be inspected.", "Panels which are transported upright shall be braced.", "板块竖直运输时应加固。",
+                     "The panels were tested in the upright position.", "If the panels are laid flat, foam shall be used.",
+                     "Upright transport shall be at the Subcontractor's cost.", "Panels shall be laid flat only for the last metre of the lift.",
+                     "It is the Subcontractor's choice whether the panels travel upright or flat.", "Panels shall not be laid flat until the sealant has cured.",
+                     "Units longer than 6 m shall not be transported upright.", "严禁板块在工地平放过夜。", "板块平放运输时，每层加垫泡沫。", "板块竖直运输费用由分包商承担。", "板块竖直或平放运输由分包商自行决定。"):
+            with self.subTest(text=text):
+                got = self.read("4.7 " + text)["unmodelled"]
+                self.assertIn(f'"{text}"', got)
+                self.assertEqual([t for t in got if t in ("upright transport", "laid flat", "not laid flat", "no upright transport")], [])
+        self.same("unmodelled", {                                                               # as before
+            "4.7 Panels are not to be laid flat.": ["not laid flat"], "4.7 Upright transport is mandatory.": ["upright transport"],
+            "4.7 The Subcontractor shall transport the panels upright at its own cost.": ["upright transport"],
+            "4.7 Panels shall be loaded upright against padded A-frames.": ["padded A-frames", "upright transport"],
+            "4.7 Panels shall be laid flat on battens.": ["laid flat"], "4.7 板块必须立放。": ["upright transport"]})
+        self.same("unmodelled", {"4.7 Stacking crates is not acceptable.": ["no stacking"]})
+
+    def test_10_a_rule_that_is_not_asked_for_makes_no_statement(self):
+        for text, kind in (("4.6 Deliveries need not follow the installation sequence.", "delivery_sequence"), ("4.6 无需按安装顺序到货。", "delivery_sequence"),
+                           ("4.6 No packing plan need be submitted.", "logistics_plan_submission"),
+                           ("4.6 Lashing is not required for brackets.", "securing")):
+            with self.subTest(text=text):
+                got = self.read(text)
+                self.assertEqual((kind in got["kinds"], got["quoted"]), (False, text))
+        self.assertIn("delivery_sequence", self.read("4.6 Deliveries shall follow the installation sequence.")["kinds"])      # as before
+
+    # 11: a floor load per m2 was a limit per package and sized the stillages
+    def test_11_a_figure_per_area_is_no_mass_of_a_thing(self):
+        from packing_assistant.tender_packing_link import stillage_option
+
+        self.to_a_person("4.2 Floor loading shall not exceed 500 kg/m2 where stillages are placed.", "4.2 堆场地面荷载不超过2吨/平米，铁架应分散放置。",
+                         "4.2 The storage slab shall not be loaded above 1.5 t per square metre; ...stillages shall be spread out.",
+                         "4.2 The kerb load of crates shall not exceed 300 kg/m.", "4.2 The load per m² under a stillage shall not exceed 500 kg.",
+                         "4.2 每平方米荷载不得超过500公斤，铁架不得集中堆放。", "4.2 The hoist is limited to 20 t per day.",
+                         "4.2 The unloading platform where stillages are placed is limited to 3 t.")
+        floor = clauses(self.HEAD + "4.2 Floor loading shall not exceed 500 kg/m2 where stillages are placed.")
+        self.assertIsNone(stillage_option(floor)["max_gross_kg"])
+        self.same("package_pairs", {"4.2 Each stillage shall not exceed 2 t and the floor load shall not exceed 500 kg/m².": [("stillage", 2000.0)],
+                                    "4.2 Each stillage shall not exceed 2 t.": [("stillage", 2000.0)]})                            # as before
+        self.same("limits_kg", {"4.2 Each 12 m container shall not exceed 24 t.": [24000.0]})                                        # as before
+
+    # 12: the mass of an empty stillage and the rating of a lashing point were limits
+    def test_12_a_figure_needs_a_limit_word_of_its_own(self):
+        for text, pairs in (("4.2 Stillages weigh 250 kg and carry up to 1,500 kg each.", [("stillage", 1500.0)]),
+                            ("4.2 铁架自重200公斤，最大载重1500公斤。", [("frame", 1500.0)]),
+                            ("4.2 Each stillage (tare 250 kg) shall not exceed 2 t.", [("stillage", 2000.0)]),
+                            ("4.2 Each crate shall not exceed 2 t and the pallet weighs 90 kg.", [("crate", 2000.0)]),
+                            ("4.2 每个铁架皮重约250公斤，装板后不得超过2吨。", [("frame", 2000.0)])):
+            with self.subTest(text=text):
+                got = self.read(text)
+                self.assertEqual((got["package_pairs"], got["quoted"]), (pairs, text))              # the empty mass is quoted beside it
+        self.to_a_person("4.2 Each container lashing point is rated 1,000 kg.", "4.2 The lashing rings of each container are rated 2 t.",
+                         "4.2 Each stillage shall have four lifting lugs rated 1 t.", "4.2 The spreader beam used for containers has a capacity of 40 t.",
+                         "4.2 The stillage tare shall not exceed 300 kg.", "4.2 集装箱每个绑扎点额定载荷不超过1吨。",
+                         # the limit word is spent on the count of panels; which figure is whose is not taken apart
+                         "4.2 Each stillage shall hold not more than 6 panels of 300 kg each.",
+                         "4.2 Pallets and crates: maximum gross weight 1,000 kg and 2,000 kg respectively.")
+        self.same("limits_kg package_pairs quoted", {                                           # as before
+            "4.2 Each container shall not exceed 24 t and each crate 1.5 t.": [[24000.0], [("crate", 1500.0)], ""],
+            "4.2 Maximum 20 t per container, including tare, and 2 t per crate.": [[20000.0], [("crate", 2000.0)], ""],
+            "4.2 The tower crane is rated 5 t.": [[], [("lift", 5000.0)], ""],
+            "4.2 Loaded stillages may weigh up to 2.4 t; the site forklift can lift 3 t.": [[], [("lift", 3000.0), ("stillage", 2400.0)], ""],
+            "4.2 The weight marked on each crate shall be accurate to within 50 kg.":
+                [[], [], "4.2 The weight marked on each crate shall be accurate to within 50 kg."],
+            "4.2 The maximum gross mass of each container is 24 t.": [[24000.0], [], ""]})
+
+    def test_12_a_figure_that_is_no_limit_of_one_thing(self):
+        self.to_a_person("4.2 The difference between the declared and the actual weight of a container shall not exceed 1 t.", "4.2 集装箱称重误差不得超过1吨。",
+                         "4.2 No stillage shall be loaded to more than 80 % of its capacity of 2.5 t.", "4.2 每柜装载不得超过26吨的90%。",
+                         "4.2 Each stillage shall be tested with a load of up to 3 t.", "4.2 The combined weight of two 20GP containers on one trailer shall not exceed 30 t.",
+                         "4.2 两只铁架总重不得超过4吨。", "4.2 The panels of one floor shall not exceed 20 t.", "4.2 每层板块总重不超过20吨。",
+                         "4.2 Containers of up to 10 t may be delivered to Gate 2.", "4.2 Crates up to 1 t may be unloaded by hand pallet truck.",
+                         "4.2 起重费：20吨以下的集装箱每柜150元。", "4.2 1吨以下的木箱可人工卸货。", "4.2 Weighing scales with a capacity of 3 t are available for stillages.")
+        self.same("limits_kg package_pairs vehicle_limits_kg", {
+            "4.2 The weight limit is 24 t for containers and 2 t for stillages.": [[24000.0], [("stillage", 2000.0)], []],
+            "4.2 The stillage, with 6 panels of up to 300 kg each, shall not exceed 2 t.": [[], [("panel", 300.0), ("stillage", 2000.0)], []],
+            "4.2 Containers exceeding 24 t gross will be rejected.": [[24000.0], [], []]})
+        self.same("limits_kg package_pairs vehicle_limits_kg", {                                # as before
+            "4.2 The gross weight of all containers shall not exceed 24 t each.": [[24000.0], [], []],
+            "4.2 The gross weight of all containers shall not exceed 24 t.": [[24000.0], [], []],
+            "4.2 All stillages shall not exceed 2 t.": [[], [("stillage", 2000.0)], []],
+            "4.2 The two stillages of type B shall not exceed 2 t each.": [[], [("stillage", 2000.0)], []],
+            "4.2 The gross weight of one stillage must not exceed 2.4 t.": [[], [("stillage", 2400.0)], []],
+            "4.2 Stillages are to be limited to 2 t, crates to 1.2 t and pallets to 800 kg.":
+                [[], [("crate", 1200.0), ("pallet", 800.0), ("stillage", 2000.0)], []]})
+
+    # 13: "t of panels per container" was a limit per package, and the container limit was lost
+    def test_13_the_figure_of_the_goods_belongs_to_what_holds_them(self):
+        from packing_assistant.tender_packing_link import container_cap
+
+        self.same("limits_kg basis package_pairs", {
+            "4.2 Maximum 10 t of panels per container, in steel stillages.": [[10000.0], ["cargo"], []],
+            "4.2 Not more than 12 t of glass units shall be loaded in each container.": [[12000.0], ["cargo"], []],
+            "4.2 Up to 9 t of panels in each container.": [[9000.0], ["cargo"], []],
+            "4.2 每柜最多装10吨板块。": [[10000.0], ["cargo"], []],
+            "4.2 No more than 2 t of panels on each stillage.": [[], [], [("stillage", 2000.0)]],
+            "4.2 Maximum 20 t per container and 2 t per crate.": [[20000.0], ["unstated"], [("crate", 2000.0)]]})                  # as before
+        cap = container_cap(clauses(self.HEAD + "4.2 Maximum 10 t of panels per container, in steel stillages."), "40HQ")
+        self.assertEqual((cap["max_cargo_kg"], cap["cite"]), (10000.0, "Clause 4.2"))
+        self.to_a_person("4.2 Maximum 10 t of panels.")
+
+    # 18: the mass limit of a road was dropped, and so was every figure beside another kind
+    def test_18_vehicle_limits_and_figures_nobody_took(self):
+        self.same("vehicle_limits_kg", {
+            "4.2 The access road is restricted to vehicles of 16 tonnes and below, of steel stillages.": [16000.0],
+            "4.2 The access road is restricted to vehicles of 18 tonnes and below.": [18000.0],
+            "4.2 The slab at the unloading bay is designed for 5 kPa; lorries over 10 t shall not enter.": [10000.0],
+            "4.2 Vehicles above 16 t are not allowed on the ramp.": [16000.0],
+            "4.2 No vehicle over 20 tonnes may enter the site.": [20000.0],
+            "4.2 进场道路仅允许16吨及以下车辆通行。": [16000.0],
+            "4.2 20吨以上车辆禁止通行。": [20000.0],
+            "4.2 Each delivery truck shall not exceed 26 t.": [26000.0]})                       # as before
+        self.to_a_person("4.2 Vehicles below 5 t shall not use the ramp.", "4.2 The road is limited to 10 t per axle for delivery trucks.",
+                         "4.2 Each truck shall carry one container of max. 24 t.",
+                         "4.2 Panels shall be packed upright. ...The heaviest panel is 620 kg.",
+                         "4.2 The site gate is at Synthetic Avenue, site access by Gate 2, where a 7 t roller is parked.")
+        self.assertEqual(self.read("4.22 Each panel weighs approximately 450 kg.")["kinds"], [])          # as before: no kind, no transport
+
+    # 19: everyday limits were not recognised
+    def test_19_everyday_words_for_a_limit(self):
+        self.same("limits_kg", {
+            "4.2 每柜总重上限24吨。": [24000.0], "4.2 每个货柜限装20吨。": [20000.0], "4.2 单柜重量限值24吨。": [24000.0], "4.2 每柜封顶24吨。": [24000.0],
+            "4.2 每柜毛重不超24吨。": [24000.0], "4.2 Keep each container below 14 t gross.": [14000.0],
+            "4.2 Loaded containers must stay under 24 t.": [24000.0], "4.2 Each container shall weigh less than 24 t gross.": [24000.0],
+            "4.2 Gross mass of each container < 24 t.": [24000.0], "4.2 Gross mass of each container: 24 t or less.": [24000.0],
+            "4.2 The 26 t container limit applies to every shipment.": [26000.0],
+            "4.2 Each container shall not exceed 24 t.": [24000.0]})                            # as before
+        self.same("package_pairs", {"4.2 每个木箱重量应小于2吨。": [("crate", 2000.0)], "4.2 Each stillage shall weigh less than 1.8 tonnes.": [("stillage", 1800.0)]})
+        # a lower bound, a class of containers and "under" as a word like others are none
+        self.to_a_person("4.2 每柜总重下限10吨。", "4.2 Containers shall not weigh less than 10 t.", "4.2 No container shall be loaded below 10 t.",
+                         "4.2 Containers below 10 t will be charged at the minimum rate.",
+                         "4.2 Containers under the supervision of the Main Contractor weigh 24 t.")
+
+    # 20: an exception was the limit, and the words of a line ending in ":" did not reach its items
+    def test_20_an_exception_is_no_limit(self):
+        from packing_assistant.tender_packing_link import container_cap
+
+        both = clauses(self.HEAD + "4.2 Keep each container below 14 t gross.\n4.3 The container limit may be raised to 26 t only in writing.")
+        self.assertEqual([(c["cite"], c["kinds"], c.get("limits_kg")) for c in both],
+                         [("Clause 4.2", ["gross_mass"], [14000.0]), ("Clause 4.3", ["unplaced"], None)])
+        self.assertEqual(container_cap(both, "40HQ")["limit_kg"], 14000.0)
+        self.to_a_person("4.3 The container limit may be raised to 26 t only in writing.",
+                         "4.3 The limit per container may be increased to 28 t with the approval of the Engineer.",
+                         "4.3 With the written consent of the Main Contractor, a container may weigh up to 27 t.",
+                         "4.3 In exceptional cases containers up to 26 t may be accepted.", "4.3 Each container shall not exceed 24 t except the last one.",
+                         "4.3 The 24 t limit per container does not apply to open top containers.",
+                         "4.3 特殊情况下，经总包书面同意，每柜可放宽至26吨。", "4.3 除最后一柜外，每柜不得超过24吨。")
+        self.same("limits_kg quoted", {                                 # as before: the rule stands where only leave could lift it
+            "4.3 Each container shall not exceed 24 t gross unless otherwise approved in writing by the Main Contractor.": [[24000.0], ""],
+            "4.3 Containers heavier than 24 t will not be accepted without prior written approval.": [[24000.0], ""],
+            "4.3 未经总包书面同意，每柜毛重不得超过24吨。": [[24000.0], ""],
+            "4.3 The mass of each container shall be declared in writing and shall not exceed 24 t.": [[24000.0], ""]})
+
+    def test_20_the_line_above_a_list_belongs_to_its_items(self):
+        limits = [[24000.0], [("stillage", 2000.0)]]
+        self.same("limits_kg package_pairs", {
+            "2.2 Mass limits:\n(a) each loaded container: 24 t gross;\n(b) each stillage: 2 t.\nThe limit may be raised to 26 t only in writing.": limits,
+            "4.3 The following limits shall not be exceeded:\n(a) each loaded container 24 t gross;\n(b) each stillage 2 t.": limits,
+            "4.3 Maximum weights:\n- loaded container: 24 t gross\n- stillage: 2 t": limits,
+            "4.3 Weight restrictions\n4.3.1 Loaded containers: 24 t gross.\n4.3.2 Stillages: 2 t.": limits,
+            "4.3 限重要求：\n（1）每柜总重24吨；\n（2）每架2吨。": [[24000.0], [("frame", 2000.0)]],
+            # the words end with the list, and a "not" or a "minimum" above it counts as well
+            "4.3 Mass limits:\n(a) each loaded container: 24 t gross;\n4.4 Each stillage weighs 250 kg.": [[24000.0], []],
+            "4.3 Minimum loads:\n(a) each container: 10 t.": [[], []],
+            "4.3 Exceptions:\n(a) containers up to 26 t.": [[], []],
+            "4.9 Limits\n(a) The gross mass of each loaded container shall not exceed 24 t.": [[24000.0], []]})                    # as before
+        self.assertEqual(self.read("4.3 The following containers will not be accepted:\n(a) 20GP;\n(b) 40GP.")["allowed"], [])
+        self.assertEqual(self.read("4.3 Containers shall be one of:\n(a) 20GP;\n(b) 40GP.")["allowed"], ["20GP", "40GP"])         # as before
+        # a table's column does the same as a line above a list
+        table = "\n| Item | Allowed | Not allowed |\n|---|---|---|\n| Containers | 40HQ | 20GP |"
+        got = self.read(table)
+        self.assertEqual((got["allowed"], got["refused"]), (["40HQ"], ["20GP"]))
+
+    # 22: a container clause about something else stopped the plan
+    def test_22_offices_and_sizes_do_not_undo_the_type(self):
+        from packing_assistant.tender_packing_link import container_decision
+
+        known = ["20GP", "40GP", "40HQ", "45HQ"]
+        for other in ("4.2 Site offices shall be 20 ft containers supplied by the Main Contractor.", "4.2 Temporary toilets are 20 ft containers.",
+                      "4.2 Refuse containers (20 ft) shall be emptied weekly.", "4.2 现场办公室采用20尺集装箱。",
+                      "4.2 The Main Contractor provides one 20 ft container as a tool store."):
+            with self.subTest(other=other):
+                found = clauses(self.HEAD + "4.1 Panels shall be shipped in 40HQ containers.\n" + other)
+                self.assertEqual((container_decision(found, known)["type"], [c["cite"] for c in found]), ("40HQ", ["Clause 4.1"]))
+        # a size in another clause has its own row and stops nothing
+        gate = clauses(self.HEAD + "4.1 Panels shall be shipped in 40HQ containers.\n4.2 The site can receive 40-foot containers, but 45-foot "
+                                   "containers are too long for the gate.")
+        self.assertEqual((container_decision(gate, known)["type"], gate[1]["sizes"], gate[1]["refused"]), ("40HQ", ["40 ft"], ["45 ft"]))
+        yard = clauses(self.HEAD + "4.1 Panels shall be shipped in 40HQ containers.\n4.2 The yard has room for two 20-foot containers.")
+        self.assertEqual((container_decision(yard, known)["type"], yard[1]["sizes"]), ("40HQ", ["20 ft"]))
+        for text, kind in (("4.1 Panels shall be shipped in 20' or 40' HC containers.", None),                                    # as before
+                           ("4.1 Panels shall be shipped in 40HQ containers.\n4.2 Brackets shall be shipped in 20GP containers.", None),
+                           ("4.1 20GP containers shall be delivered to the gate at the site office.", "20GP")):
+            with self.subTest(text=text):
+                self.assertEqual(container_decision(clauses(self.HEAD + text), known)["type"], kind)
+
+    # B: a clause with its chapter in front was taken for a heading
+    def test_b_the_chapter_in_front_of_a_clause_number(self):
+        text = "第四章 4.3.2 单元板块应竖直放置于专用钢架，每个钢架连同板块总重不得超过 1800kg，禁止叠放。"
+        padding = "\n\n第九章 其他\n\n" + "\n".join(f"9.{i} 与本项目有关的一般说明文字，编号为{i}。" for i in range(500))
+        for name, tender in (("short text", text), ("document", "第三章 价格\n3.1 单价固定。\n" + text + padding)):
+            with self.subTest(name):
+                got = self.read(tender, head="")
+                self.assertEqual((got["cites"], got["package_pairs"], got["unmodelled"]),
+                                 (["Clause 4.3.2"], [("frame", 1800.0)], ["steel frames (专用钢架)", "upright transport", "no stacking"]))
+        for text, cite in (("第四章 包装运输 4.3 单元板块应竖直放置。", "Clause 4.3"), ("Section 4 4.3.2 The Subcontractor shall ship all panels upright.", "Clause 4.3.2"),
+                           ("Section 4 Packing and Transport 4.3 Panels shall be transported upright.", "Clause 4.3"),
+                           ("Section 4.3.2 Panels shall be transported upright.", "Section 4.3.2"),
+                           ("Part C Clause 12.3(b) Panels shall be transported upright.", "Part C Clause 12.3(b)")):              # as before
+            with self.subTest(text=text):
+                self.assertEqual(self.read(text, head="")["cites"], [cite])
+        # a heading that itself asks for something and that nothing uses is listed; a plain heading is not
+        from packing_assistant.tender_packing_link import logistics_clauses
+
+        for text, listed in (("SECTION 5 DELIVERY - THE SUBCONTRACTOR SHALL KEEP THE GATE CLEAN", 1), ("SECTION 5 DELIVERY", 0)):
+            for tender in (text, "SECTION 1 GENERAL\n" + "General words.\n" * 700 + text):
+                left = []
+                logistics_clauses(tender, "itt.md", not_used=left)
+                self.assertEqual(len(left), listed, text)
+
+    # C: the refusal of one type took every type of the sentence with it
+    def test_c_a_refusal_belongs_to_its_own_part(self):
+        from packing_assistant.tender_packing_link import container_decision
+
+        self.same("allowed refused", {
+            "4.3.1 单元板块一律采用 40 尺高柜（40HQ）装运，不接受开顶柜和框架柜。": [["40HQ"], ["FR", "OT"]],
+            "4.3.1 采用40HQ，不得使用开顶柜。": [["40HQ"], ["OT"]],
+            "4.3.1 一律采用40HQ，开顶柜、框架柜不予接收。": [["40HQ"], ["FR", "OT"]],
+            "4.3.1 本工程不接受拼箱，全部采用40HQ整柜。": [["40HQ"], []],
+            "4.3.1 采用40HQ，不接受其他柜型。": [["40HQ"], []],
+            "4.3.1 严禁使用破损集装箱，柜型为40HQ。": [["40HQ"], []],
+            "4.3.1 优先采用40HQ，条件不允许时可采用40GP。": [["40HQ"], ["40GP"]],
+            "4.3.1 Panels shall not only be shipped in 40HQ containers but also be shrink-wrapped.": [["40HQ"], []],
+            "4.3.1 Either 20GP or 40HQ containers may be used but no open top containers unless the panels cannot be accommodated otherwise.":
+                [["20GP", "40HQ"], ["OT"]],
+            "4.3.1 单元板块采用40HQ装运，竖直放置，不得平放。": [["40HQ"], []],
+            "4.3.1 Panels shall be shipped in 40HQ containers, but open top containers are not accepted.": [["40HQ"], ["OT"]],
+            "4.3.1 Use 40HQ containers, not 20GP or 40GP.": [["40HQ"], ["20GP", "40GP"]],
+            "4.3.1 20GP, 40GP and open top containers are not accepted, use 40HQ.": [["40HQ"], ["20GP", "40GP", "OT"]],
+            "4.3.1 Panels shall be shipped in 40HQ; open top and flat rack containers are not accepted.": [["40HQ"], ["FR", "OT"]]})  # as before
+        # the 40GP is the way out, not a refused type: the clause is quoted as unclear about it, not as refusing it
+        self.same("refused unclear", {"4.3.1 优先采用40HQ，条件不允许时可采用40GP。": [["40GP"], ["40GP"]], "4.3.1 采用40HQ，不得使用40GP。": [["40GP"], []]})
+        # a refusal in the next sentence beats the offer, a "not" about something else does not
+        self.same("allowed refused", {
+            "4.3.1 Panels shall be shipped in 40HQ containers. 40HQ containers, owing to the gate height, cannot be accepted at Gate 2.": [[], ["40HQ"]],
+            "4.3.1 Panels shall be shipped in 40HQ containers. The 40HQ containers shall not be stacked on Site.": [["40HQ"], []],
+            "4.3.1 Panels shall be shipped in 40HQ containers. Stacking of 40HQ containers is prohibited.": [["40HQ"], []]})
+        # where the parts cannot be told apart the whole sentence goes to a person; the clause a person then chooses by is cited
+        known = ["20GP", "40GP", "40HQ", "45HQ"]
+        for text in ("4.8 Panels shall be shipped in 40HQ containers and shall not be stacked.", "4.8 40HQ集装箱，因工地限高，不得使用。",
+                     "4.8 20GP containers may be used instead of 40HQ."):
+            with self.subTest(text=text):
+                found = clauses(self.HEAD + text)
+                self.assertIsNone(container_decision(found, known)["type"])
+                self.assertIn("40HQ", found[0]["unclear"])
+                self.assertEqual(container_decision(found, known, "40HQ")["clause"], "4.8")
+
+    # D: hours and the height of the gate in Chinese, and which floors share a container
+    def test_d_hours_height_and_floors(self):
+        self.same("access_terms", {
+            "4.6 货车只准在 21:00 至次日 05:30 之间进入工地，工地门口道路限高 4.2 米。": ["delivery hours 21:00 至次日 05:30", "限高 4.2 米"],
+            "4.6 Vehicles enter by Gate 2; headroom 4.2 m at the gate.": ["headroom 4.2 m"],
+            "4.6 The headroom at the site gate is 4.2 m.": ["headroom at the site gate is 4.2 m"],
+            "4.6 Vehicles shall not exceed 12 m in length and 4.2 m in height.": ["vehicle height 4.2 m"],
+            "4.6 工地入口净高4.5米。": ["净高4.5米"],
+            "4.6 周六、周日及公众假期不得进场。": ["周六、周日及公众假期不得进场"],
+            "4.6 吊顶净高2.35米。": [],                                                            # a ceiling is no gate
+            "4.6 市区道路白天限行。": ["限行"]})                                                    # as before
+        for text in ("同一柜内不得混装两个以上楼层。", "No container shall hold panels of more than two floors.", "每柜只装同一楼层的板块。",
+                     "Panels for different floors shall not be mixed in one container.", "Each container shall carry panels for one floor only."):
+            with self.subTest(text=text):
+                got = self.read("4.6 " + text)
+                self.assertEqual((got["kinds"], got["notice_terms"]), (["delivery_sequence"], [f'"{text}"']))
+        self.assertEqual(self.read("4.6 Panels shall be delivered floor by floor.")["notice_terms"], [])                       # as before
+
+    # E: "fumigation" for every clause that names ISPM 15
+    def test_e_ispm_15_is_no_fumigation(self):
+        ispm = "ISPM 15 treatment of timber packaging"
+        self.same("unmodelled", {
+            "14.2.5 Timber packaging shall be heat treated to ISPM 15": [ispm], "14.2.5 All timber dunnage shall comply with ISPM No. 15.": [ispm],
+            "14.2.5 木箱应经热处理。": [ispm], "14.2.5 Timber crates shall be fumigated or heat treated to ISPM 15.": [ispm, "fumigation"],
+            "14.2.5 Heat-treated glass panels shall be packed upright.": ["upright transport"],
+            "14.2.5 木箱应经熏蒸处理。": ["fumigation"]})                                            # as before
+
+    def test_a_short_text_and_a_document_read_alike(self):
+        # a long tender goes through the document reader: the same clauses, the same reading
+        padding = "\n\nSECTION 9 GENERAL\n" + "\n".join(f"9.{i} General words about nothing that matters to anybody, item {i}." for i in range(150))
+        head = "SECTION 4 PACKING, TRANSPORT AND DELIVERY\n"
+        for text in ("4.3 Mass limits:\n(a) each loaded container: 24 t gross;\n(b) each stillage: 2 t.\n4.4 Each stillage weighs 250 kg.",
+                     "4.3 No deliveries shall be made\nbetween 7.30 am and 9.30 am.", "4.3 Each loaded container shall not exceed\n24 t gross.",
+                     "4.3 The following containers will not be accepted:\n(a) 20GP;\n(b) 40GP.", "4.3 Stillages weigh 250 kg and carry up to 1,500 kg each.",
+                     "4.3 Panels shall not be stacked unless separated by timber battens."):
+            with self.subTest(text=text):
+                self.assertEqual(self.read(text, head), self.read(text + padding, head))
+
+    def test_no_mass_figure_beside_another_kind_is_silent(self):
+        # words of the trade thrown together at random (fixed seed): whatever comes out, no figure of a clause with a row disappears,
+        # and no type is both offered and refused
+        import random
+
+        from packing_assistant.tender_packing_link import _mass_figures
+
+        words = ("each every no the stillage stillages crates panels container containers 40HQ 20GP open top truck vehicles crane lashing point floor "
+                 "shall must may not exceed be more than less below under over maximum limited to up weigh tare including excluding cargo of per in on with "
+                 "and or but unless except approved in writing accepted rejected refused , ; . : ( ) deliveries upright stacked need 每个 每柜 每架 铁架 板块 连同 "
+                 "总重 自重 不得 不宜 无需 超过 上限 以内 送货").split() + ["2 t", "24 t", "1,500 kg", "500 kg/m2", "10 t of panels", "between 7 am and 9 am", "24吨", "2吨"]
+        rng = random.Random(20261224)
+        for _ in range(1200):
+            text = "4.2 " + " ".join(rng.choice(words) for _ in range(rng.randint(3, 40)))
+            for c in clauses(self.HEAD + text):
+                taken = {round(kg, 1) for key in ("limits_kg", "package_limits_kg", "vehicle_limits_kg") for kg in c.get(key) or []}
+                lost = [kg for kg, _, _ in _mass_figures(c["text"]) if round(kg, 1) not in taken]
+                self.assertTrue(not lost or c.get("unplaced_text") or c.get("dense"), text)
+                self.assertFalse(set(c.get("allowed") or []) & set(c.get("refused") or []), text)
+
+    def test_the_second_round_stays_fast(self):
+        import time
+
+        n = 130_000
+        many = ("Each stillage loaded with panels shall not exceed 2 t and shall be packed upright.", "No deliveries between 7.30 am and 9.30 am, 5 pm to 8 pm.",
+                "Panels shall be shipped in 40HQ containers, open top and flat rack containers are not accepted.",
+                "每个 A 字架连同板块总重不得超过 1200 公斤，板块不得叠放。", "Stillages shall not be stacked more than two high unless approved in writing.")
+        for name, text in (("clauses", "\n".join(f"4.{i} {many[i % 5]}" for i in range(2200))),
+                           ("items", "4.9 Mass limits:\n" + "\n".join(f"({i % 98 + 1}) each loaded container: {i % 20 + 5} t gross;" for i in range(4000))),
+                           ("chapters", "\n".join(f"第四章 包装运输 4.{i} 每个铁架连同板块总重不得超过2吨，不得叠放。" for i in range(1, 2500))),
+                           ("types", "4.8 containers " + "40HQ, 20GP not accepted, " * (n // 25)), ("not", "4.7 containers " + "not no never " * (n // 13)),
+                           ("stacked", "4.7 panels in crates " + "shall not be stacked, " * (n // 22)),
+                           ("hours", "4.6 " + "no deliveries 7 am to 9 am, " * (n // 28)),
+                           ("days", "4.6 Deliveries only " + "Monday, Tuesday, Saturday, " * 12 + "x 9 am to 5 pm."),
+                           ("adverbs", "4.1 40HQ containers are " + "only " * 40 + "odd."),
+                           ("insertions", "4.1 containers shall, not, " * (n // 27)), ("types before a verb",
+                            "4.1 40HQ containers, 20GP, " + "being high, " * (n // 12) + "are no good."), ("without",
+                            "4.7 without " + "timber " * (n // 7) + "stillages")):
+            with self.subTest(name):
+                start = time.process_time()
+                clauses(text[:n], "big.md")
                 self.assertLess(time.process_time() - start, 5.0)
 
 
