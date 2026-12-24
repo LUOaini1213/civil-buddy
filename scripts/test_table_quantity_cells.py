@@ -71,10 +71,10 @@ def _parsed(lines: List[str]) -> Dict[str, Any]:
 
 
 def test_quantity_cell_reader() -> None:
-    ok = {3: 3, 3.0: 3, "3": 3, " 3 ": 3, "3.0": 3, "8件": 8, "10 pcs": 10, "12PCS": 12, "6托": 6,
+    ok = {3: 3, 3.0: 3, "3": 3, " 3 ": 3, "3.0": 3, "8件": 8, "10 pcs": 10, "12PCS": 12, "6 块": 6,
           "1,200": 1200, "1e3": 1000,
           # 修复前这三格因为正则留下字母 e/E、float() 失败，都被装成 1 件
-          "3 EA": 3, "2 sets": 2, "4 pieces": 4}
+          "3 EA": 3, "2 sets": 2, "4 pieces": 4, "4 nos.": 4, "5 panels": 5, "2樘": 2, "3 pc(s)": 3}
     for cell, pieces in ok.items():
         assert _quantity_cell(cell) == ("ok", pieces), (cell, _quantity_cell(cell))
     for cell in (None, "", "   ", "　"):
@@ -85,7 +85,10 @@ def test_quantity_cell_reader() -> None:
     invalid = (2.7, "2.7", -3, "-3", "abc", True, False, math.nan, math.inf, "nan", "-", "—",
                "1,5",      # 欧式小数，曾读成 15 件
                "10/12",    # 曾读成 1012 件
-               "2-3", "约5", "10件/箱", "2026-01-05 00:00:00")
+               "2-3", "约5", "10件/箱", "2026-01-05 00:00:00",
+               # 数字后面不是“件”的单位。"6托" 原先列在上面、读成 6 件，那是错的：6 托是 6 个托盘，几块板表上没写，
+               # 和 "2 pairs" 读成 2 块板（实为 4 块）是同一个错（2026-12-24）
+               "6托", "2 pairs", "3 crates", "2箱", "4对", "3 doz", "4 m2")
     for cell in invalid:
         assert _quantity_cell(cell) == ("invalid", 0), (cell, _quantity_cell(cell))
 

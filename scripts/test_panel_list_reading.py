@@ -134,7 +134,10 @@ class Reading(unittest.TestCase):
         path = self.sheet("pair.xlsx", self.panels(["Panel Ref", "Nos", "W x H (mm)", "Thk (mm)", "Mass (kg)"],
                                                    lambda f: [f"UCW-{f}", 6, "1500 x 4200", 250, 450]))
         r = parse_table_file(path)
-        self.assertEqual(self.dims(r), [(250.0, 1500.0, 4200.0, 450.0, 6)] * 4)
+        # length, width, height. This was (250, 1500, 4200), the thickness as the length, while the same panel in one cell or
+        # under 宽 / 高 / 厚 was 4200 long: a corner panel took 4 containers written one way and 2 the other. The longest side
+        # is the length now, however the list writes it (24 Dec 2026)
+        self.assertEqual(self.dims(r), [(4200.0, 1500.0, 250.0, 450.0, 6)] * 4)
         self.assertEqual([m["name"] for m in r["materials"]], [f"UCW-{f}" for f in FLOORS])
         self.assertEqual(r["reading"]["name_from"], "Panel Ref")
 
@@ -323,7 +326,8 @@ class Reading(unittest.TestCase):
         head = ["Mark", "Qty", "Unit Wt (kg)", "W x H (mm)", "Thk (mm)"]
         path = self.sheet("pair_commas.xlsx", [head, ["V1", 2, 400, "1,500 x 3,900", 220], ["V2", 1, 400, "1,5 x 3", 220]])
         r = parse_table_file(path)
-        self.assertEqual(self.dims(r), [(220.0, 1500.0, 3900.0, 400.0, 2), (220.0, 0.0, 0.0, 400.0, 1)])
+        # the longest side is the length (see test_pair_cell_and_mark_as_name); a row with a size missing is not turned
+        self.assertEqual(self.dims(r), [(3900.0, 1500.0, 220.0, 400.0, 2), (220.0, 0.0, 0.0, 400.0, 1)])
 
     def test_cell_text_in_a_reply_is_quoted_file_content(self):
         from packing_assistant import tender_packing_link as link
