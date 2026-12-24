@@ -1180,6 +1180,8 @@ class ThirdRound(unittest.TestCase):
         self.assertReads(self.weighed(["Total panel weight (kg)"], [412.5], [386], rows=rows), 12, 4844.0)
         self.assertIn("as the weight of one panel, 71 kg/m2; shared among the pieces of the row it would be 9 kg/m2", self.said("total_weight_of_one"))
         self.assertEqual(self.checked(), ["total_weight_of_one"])
+        self.assertReads(self.weighed(["玻璃重(kg)", "板块总重(kg)"], [255.8, 412.5], [239.3, 386], rows=rows), 12, 4844.0)
+        self.assertEqual(self.said("weight_column_used"), "The column '板块总重(kg)' is used as the weight of one piece; '玻璃重(kg)' is not.")
         self.assertAsks(self.weighed(["Total panel weight (kg)"], [412.5], rows=[["CW-01", 2, 1500, 3900, 200]]), "weight_column_unclear", "Row 2 (CW-01)",
                 "412.5 kg the weight of one panel, or of all 2 panels")
 

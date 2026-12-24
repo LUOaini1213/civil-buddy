@@ -2114,6 +2114,9 @@ def _settle_total_of_one(found: Dict[str, List[Tuple[int, str]]], cargo: Sequenc
     if of_one and not of_all:
         found.pop("total_weight_kg")
         found["weight_kg"] = [(order, h)]
+        for item in out.said:
+            if item["code"] == "weight_column_used" and item["used"] == h:
+                item["why"] = ("", "")          # said before the figures were looked at: "the weight of the whole row"
         out.say("total_weight_of_one", h, [], (*figures,), check=True)
     elif of_all and not of_one:
         out.say("total_weight_of_row", h, [], (*figures,), check=True)
