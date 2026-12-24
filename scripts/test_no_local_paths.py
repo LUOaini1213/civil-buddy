@@ -96,6 +96,9 @@ def main() -> int:
         return self_test()
     if self_test():
         return 1
+    if not tracked_files():
+        print("[no-local-paths] FAIL: git listed no files, nothing was scanned")
+        return 1
     problems = scan()
     for p in problems:
         print("LOCAL PATH:", p)

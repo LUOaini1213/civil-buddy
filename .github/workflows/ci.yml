@@ -210,7 +210,9 @@ jobs:
           print("frontend continue OK")
           PY
       - name: Fan-out evaluation archive matches the README numbers (incl. distinct inputs / outcomes)
-        run: python scripts/render_eval_table.py --check README.md
+        run: |
+          python scripts/render_eval_table.py --check README.md --check-quotes docs/eval/fanout16x8-2026-09-02/README.md docs/civil-buddy/prd-pack-ship.md
+          python scripts/test_render_eval_table.py
       - name: Requirements files are ASCII-only (pip reads them in the locale code page on Windows)
         run: |
           python - <<'PY'

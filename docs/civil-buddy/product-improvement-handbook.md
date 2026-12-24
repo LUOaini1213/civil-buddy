@@ -2,7 +2,7 @@
 
 > 版本：2026-08-19  
 > 对象：要把 Civil Buddy 从「垂直场景 harness」抽成 **可讲、可测、可挂业务的 Agent 运行时**，同时不越界成投标机器人或电视 AgentOS 克隆。  
-> 对照：创维智能体平台岗所考的 Scheduler · Bus · ToolEngine · Memory · Auth · Trace。  
+> 对照：通用 Agent 平台的 Scheduler · Bus · ToolEngine · Memory · Auth · Trace。  
 > 领域皮肤：土木工作搭子 + 投标矩阵 + 装箱交付。数字仍只许工具算。
 
 全量产品规划书（总入口）：[product-plan.md](product-plan.md)。
@@ -370,7 +370,7 @@ python scripts/test_agent_loop.py
 
 ---
 
-## 9. 90 天排期（连续实习强度，可压缩）
+## 9. 90 天排期（可压缩）
 
 | 周 | 交付 |
 |----|------|

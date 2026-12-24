@@ -11,9 +11,11 @@
 What the 128 runs cover: of the fetched files only the two D-Wave 3D-BPP
 samples parse as cargo (4 and 7 item types). load_material_bank derives 16
 deterministic lane variants from those 2 instances, and round_materials /
-round_options change each lane's input by round (qty +1 on even rounds,
-lengths x1.06 / x1.12 on rounds 3 / 6, prefer_single_row on odd rounds), so a
-lane's 8 rounds see 4 distinct inputs: 64 distinct inputs in 128 runs.
+round_options change each lane's input by round (lengths x1.06 / x1.12 on
+rounds 3 / 6, prefer_single_row on odd rounds), so a lane's 8 rounds see 4
+distinct inputs: 64 distinct inputs in 128 runs. Every run loads one piece per
+cargo row (`quantity` = 1); the `qty` values, and their +1 on even rounds, are
+carried along but not packed.
 scripts/render_eval_table.py --check README.md recomputes these counts.
 """
 
@@ -209,6 +211,10 @@ def load_material_bank(
             mm["qty"] = max(1, int(mm.get("qty") or 1) + (lane % 3))
             mm["id"] = f"L{lane}_{mm.get('id')}"
             mm["name"] = f"L{lane}-{mm.get('name')}"
+            # One piece per row, whatever `qty` says: the archived run packed it that way (the parser did
+            # not read `qty` then). Stated here so that a re-run and the CI slice measure the same thing;
+            # without this line the listed counts are packed.
+            mm["quantity"] = 1
             variant.append(mm)
         out.append(variant)
     while len(out) < n_lanes:
@@ -245,8 +251,8 @@ def round_options(round_id: int) -> Dict[str, Any]:
 
 def round_materials(materials: List[Dict[str, Any]], round_id: int) -> List[Dict[str, Any]]:
     """The cargo a lane packs in a given round. The input changes by round, so rounds are not repeats:
-    even rounds add 1 to every qty, and rounds divisible by 3 stretch every length by 2 % per round number
-    (x1.06 on round 3, x1.12 on round 6). With round_options this gives each lane 4 distinct inputs in
+    rounds divisible by 3 stretch every length by 2 % per round number (x1.06 on round 3, x1.12 on round 6).
+    Even rounds also add 1 to every qty, which the packer does not use because the row states quantity = 1. With round_options this gives each lane 4 distinct inputs in
     8 rounds (rounds 1/5/7, 2/4/8, 3 and 6)."""
     mats = []
     for m in materials:

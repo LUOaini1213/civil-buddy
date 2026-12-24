@@ -103,7 +103,22 @@ pub fn handle_rpc(paths: &Paths, filter: &McpFilter, msg: Value) -> Option<Value
         }
         "ping" => json!({}),
         "tools/list" => {
-            let tools: Vec<Value> = list_tools(filter).iter().map(|t| t.mcp_tool()).collect();
+            let tools: Vec<Value> = list_tools(filter)
+                .iter()
+                .map(|t| {
+                    let mut tool = t.mcp_tool();
+                    // A model-facing argument is never proof of a person's approval.
+                    if let Some(properties) = tool
+                        .pointer_mut("/inputSchema/properties")
+                        .and_then(Value::as_object_mut)
+                    {
+                        for key in APPROVAL_KEYS {
+                            properties.remove(key);
+                        }
+                    }
+                    tool
+                })
+                .collect();
             json!({ "tools": tools })
         }
         "resources/list" => json!({ "resources": list_resources(paths, filter) }),
@@ -136,6 +151,8 @@ pub fn handle_rpc(paths: &Paths, filter: &McpFilter, msg: Value) -> Option<Value
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
+const APPROVAL_KEYS: [&str; 3] = ["confirm_ok", "confirm_text", "p0_confirmed"];
+
 fn list_tools(filter: &McpFilter) -> Vec<packs::ToolDef> {
     if let Some(eid) = filter.expert.as_deref() {
         return packs::tools_for_expert(eid);
@@ -144,6 +161,12 @@ fn list_tools(filter: &McpFilter) -> Vec<packs::ToolDef> {
 }
 
 fn call_tool(paths: &Paths, filter: &McpFilter, name: &str, args: &Value) -> (String, bool) {
+    if APPROVAL_KEYS.iter().any(|key| args.get(key).is_some()) {
+        return (
+            "拒绝：approval_required; MCP cannot accept human approval through tool arguments".into(),
+            true,
+        );
+    }
     let expert_id = args
         .get("expert_id")
         .and_then(|v| v.as_str())
@@ -151,34 +174,34 @@ fn call_tool(paths: &Paths, filter: &McpFilter, name: &str, args: &Value) -> (St
         .or_else(|| filter.expert.clone())
         .or_else(|| filter.pack.as_deref().map(|p| packs::default_expert(p).to_string()))
         .unwrap_or_else(|| infer_expert(name).to_string());
-    let exp = store::get_expert(paths, &expert_id);
-    let (category, risk) = match &exp {
-        Some(e) => (e.category.clone(), e.risk.clone()),
-        None => {
-            let cat = filter
-                .pack
-                .as_deref()
-                .map(|s| s.to_string())
-                .or_else(|| {
-                    seed()
-                        .experts
-                        .iter()
-                        .find(|e| e.id == expert_id)
-                        .map(|e| e.category.clone())
-                })
-                .unwrap_or_else(|| "construction".into());
-            (cat, "low".into())
-        }
+    // The built-in list decides a built-in post's risk: switching the post off or editing it in the workbench must not
+    // open it here. A post nobody knows is refused, never treated as low-risk.
+    let exp = seed()
+        .experts
+        .iter()
+        .find(|e| e.id == expert_id)
+        .cloned()
+        .or_else(|| store::get_expert(paths, &expert_id));
+    let Some(exp) = exp else {
+        return ("拒绝：unknown expert".into(), true);
     };
-    let confirm_ok = args
-        .get("confirm_ok")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let (category, risk) = (exp.category, exp.risk);
+    if filter.expert.as_deref().is_some_and(|scoped| scoped != expert_id)
+        || filter.pack.as_deref().is_some_and(|scoped| scoped != category)
+    {
+        return ("拒绝：expert is outside this MCP launch scope".into(), true);
+    }
     let session = args
         .get("session_id")
         .and_then(|v| v.as_str())
         .unwrap_or("mcp");
-    let mut ctx = ToolCtx::new(paths.clone(), &expert_id, &category, &risk, confirm_ok, session);
+    if session.is_empty()
+        || session.len() > 128
+        || !session.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return ("拒绝：invalid session_id".into(), true);
+    }
+    let mut ctx = ToolCtx::new(paths.clone(), &expert_id, &category, &risk, false, session);
     let text = packs::execute(&mut ctx, name, args);
     let err = text.starts_with("拒绝")
         || text.starts_with("未知工具")

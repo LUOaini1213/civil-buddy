@@ -56,7 +56,7 @@
    - `%USERPROFILE%\.grok\bundled\skills\pdf\SKILL.md`（pypdf / pdfplumber / reportlab / OCR；**不是** `soffice.py` 的家）
    - **没有** `xlsx` skill
 3. **并行+skeptic 范例已在。** `teams-requirements-audit.rhai` 第 46 行默认 `root = D:/layout`。Civil Buddy **禁止**复制这个默认。
-4. **用户作业已是双辖区。** `D:\layout` 为新加坡 Tuas South Ave 5 / Line-5；会话里同时有国内施工话语。
+4. **用户作业已是双辖区。** 会话里同时有新加坡和国内的施工话语。
 5. **Memory 默认关**（`13-memory.md`；本机 `config.toml` 无 `[memory]`）。项目概况必须落盘。
 
 ### 性能目标（拆开，不作 SLA）
@@ -1121,7 +1121,6 @@ V1 采用其执行模型（inline）。并行后续可选。
 - `%USERPROFILE%\.grok\bundled\skills\pptx\SKILL.md`
 - `%USERPROFILE%\.grok\bundled\skills\pdf\SKILL.md`
 - `%USERPROFILE%\.grok\workflows\teams-requirements-audit.rhai`
-- `D:\layout\LINE5_SITE_README.md`（只读）
 - `%USERPROFILE%\.grok\config.toml`（`permission_mode = "always-approve"`，`default = grok-4.6`；实施只追加 `[skills] paths`）
 - `%USERPROFILE%\.grok\docs\user-guide\07-mcp-servers.md`（V2 只读 MCP 配置面）
 
