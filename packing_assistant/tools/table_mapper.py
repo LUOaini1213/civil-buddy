@@ -1203,10 +1203,20 @@ _LAST_READING: Dict[str, Any] = {}
 # A dash counts only with a space after it ("TOTAL - L9"): "Total-glass panel" and the mark "TOTAL-01" are cargo.
 # And a row that gives a size is cargo whatever its label says (see rows_to_ir): a sum row has no size.
 _SUMMARY_LABEL_RE = re.compile(
-    r"^(?:grand\s*|sub[\s\-]*)?totals?(?:\s*$|\s*[:：(=]|\s*[\-–](?:\s|$)|\s+\d|\s+(?:for|of|on|this|page|sheet|level|lvl|floor|block|"
-    r"elevation|zone|l\d+|weight|wt|mass|qty|quantity|kg|t|pcs|nos|panels|items)\b)",
+    r"^(?:grand\s*|sub[\s\-]*|s\s*/\s*)?totals?(?:\s*$|\s*[:：(=]|\s*[\-–](?:\s|$)|\s+\d|\s+(?:for|of|on|this|page|sheet|level|lvl|floor|block|"
+    r"elevation|zone|l\d+|weight|wt|mass|qty|quantity|kg|t|pcs|pieces|nos?|number|panels?|units?|modules|items|area|amount|gross|nett?|delivery|carried|brought|[cb]\s*/\s*f)\b)",
     re.I,
 )
+#: the same in other words, as the whole label: "Carried forward", "Total / 合计", "合计 Total", "Overall"
+_OTHER_SUM_RE = re.compile(r"(?:total\s+)?(?:carried|brought)\s+(?:forward|to\s+[\w ]{1,30})|[cb]\s*/\s*f|overall(?:\s+total)?|ttl|sum(?:\s+total)?|summary|totals?\s*[/|]?\s*(?:合计|总计|小计|共计)|"
+                           r"(?:合计|总计|小计|共计)\s*[/|]?\s*(?:grand\s*|sub[\s\-]*)?totals?", re.I)
+
+
+def _label_text(v: Any) -> str:
+    """A label as it is compared: 合  计 -> 合计, "T O T A L" -> "TOTAL", full-width signs in ASCII."""
+    text = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(v)[:_LONG_TEXT])).strip()
+    text = re.sub(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])", "", text)
+    return text.replace(" ", "") if re.fullmatch(r"(?:[A-Za-z] ){2,}[A-Za-z]\s*:?", text) else text
 
 
 def last_clean_stats() -> Dict[str, Any]:
@@ -1220,7 +1230,7 @@ def last_reading() -> Dict[str, Any]:
 
 
 def _is_summary_label(v: Any) -> bool:
-    return v is not None and not isinstance(v, (int, float)) and bool(_SUMMARY_LABEL_RE.match(str(v).strip()))
+    return v is not None and not isinstance(v, (int, float)) and bool(_SUMMARY_LABEL_RE.match(_label_text(v)) or _OTHER_SUM_RE.fullmatch(_label_text(v).strip(" :.")))
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1306,14 +1316,42 @@ _HEADING_RE = re.compile(r"^(?:l|lvl|level|floor|flr|zone|block|blk|tower|elevat
                          r"delivery|lot|east|west|north|south)\b[\s\-.:#]*[a-z0-9]{0,5}(?:\s+(?:elevation|side|tower|level|floor))?$|^l?\d{1,3}\s*/?\s*f$|"
                          r"^l\d{1,3}$|^第?[\d一二三四五六七八九十]+\s*(?:层|楼|区|批|段)$|^[东南西北]+(?:立面|侧|区|面)$", re.I)
 _NOTE_RE = re.compile(r"^(?:prepared|checked|approved|reviewed|verified|issued|signed|signature|notes?|remarks?|date|rev(?:ision)?|legend|"
-                      r"end of (?:list|table|schedule))\b|^(?:编制|制表|审核|审批|批准|复核|校对|日期|签字|签名|备注|说明|注)", re.I)
-_CN_SUMMARY_RE = re.compile(r"^(?:本页|本层|本批|本区|总)?(?:合计|小计|总计|汇总|累计|共计)\s*(?:$|[:：(（\d])|^\S{1,8}\s*(?:小计|合计)$")
+                      r"end of (?:list|table|schedule)|page)\b|^(?:编制|制表|审核|审批|批准|复核|校对|日期|签字|签名|备注|说明|注)", re.I)
+_CN_SUMMARY_RE = re.compile(r"^(?:本页|本层|本批|本区|本车|全部|总)?(?:合计|小计|总计|汇总|累计|共计)(?:数量|件数|块数|重量|面积)?\s*(?:$|[:：(（\d])|^\S{1,8}\s*(?:小计|合计)$|"
+                            r"^(?:总数量?|总件数|总块数|总重量?|总和|小结)\s*[:：]?$|^共\s*\d+\s*[件块片樘套张]$")
 
 
 def _reads_as_total(text: Any) -> bool:
     """"TOTAL", "Sub-total L5", "Level 5 total", "合计", "5F小计". Asked only of a row that gives no size."""
     return _is_summary_label(text) or (isinstance(text, str) and bool(
-        _CN_SUMMARY_RE.match(text.strip()) or re.fullmatch(r".{1,30}\s(?:sub[\s\-]*)?total\s*[:.]?", text.strip(), re.I)))
+        _CN_SUMMARY_RE.match(_label_text(text)) or re.fullmatch(r".{1,30}\s(?:sub[\s\-]*)?total\s*[:.]?", _label_text(text), re.I)))
+
+
+#: the first words of a line with names, dates, addresses and lorries under a list: "Prepared by | Tan", 司机 | 赵六
+_SIGNATURE_RE = re.compile(
+    r"^(?:prepared|checked|approved|reviewed|verified|issued|signed|signature|sign|received|accepted|acknowledged|inspected|delivered|loaded|driver|contact|tel|phone|mobile|hp|fax|e-?mail|attn|attention|"
+    r"name|designation|company|stamp|chop|for\s+and\s+on\s+behalf|address|deliver(?:y|ed)?\s+(?:to|address|date|time|order|by)|site\s+address|ship\s+to|consignee|shipper|vehicle|lorry|truck|trailer|"
+    r"container\s+no|seal\s+no|do\s+no|date|time|cc|q\.?c|q\.?a)(?![a-z])|"
+    r"^(?:编制|制表|制单|填表|审核|审批|批准|复核|校对|核对|经办|日期|时间|签字|签名|签收|盖章|公章|发货|收货|送货|提货|承运|司机|驾驶员|车牌|车号|电话|联系|手机|地址|项目经理|负责人|质检|检验|监理|仓管|保管|客户|单位名称)", re.I)
+
+
+#: "No. of A-frames | 7", 回收架 | 7个 under a list
+_EQUIPMENT_LINE_RE = re.compile(r"(?:(?:no|nos|number|qty)\.?\s*(?:of\s+)?)?(?:a[\s-]?frames?|stillages?|racks?|crates?|pallets?)|packing|packaging|(?:回收|周转|运输|[钢铁木])架(?:数量?)?|木箱(?:数量?)?|托盘(?:数量?)?|包装", re.I)
+
+
+def _first_words(row: Dict[str, Any]) -> str:
+    """The first text of a row, from the left; a number before it (the 1 of a numbered note) is passed over."""
+    return next((_label_text(v) for v in row.values() if isinstance(v, str) and _written(v) and re.search(r"[^\W\d_]", v)), "")
+
+
+def _footer_kind(row: Dict[str, Any]) -> str:
+    """"signature" for a line with names, a date or a lorry number, "note" for one that begins as a note or counts the
+    A-frames, "" for any other. The first words of the row say it: they stand where the serial number or the mark of a
+    panel would be."""
+    first = _first_words(row)
+    if _SIGNATURE_RE.match(first):
+        return "signature"
+    return "note" if _NOTE_RE.match(first) or re.fullmatch(r"[^\d]{1,20}[:：]", first) or _EQUIPMENT_LINE_RE.fullmatch(first) else ""
 
 
 def _looks_like_a_mark(text: str, shapes: set, kept_headings: bool) -> bool:
@@ -1410,7 +1448,8 @@ def _cargo_rows(rows: Sequence[Dict[str, Any]], colmap: Dict[str, str]) -> List[
         if not r:
             continue
         named = [r.get(h) for h in marks if _written(r.get(h))]
-        if marks and not named or any(isinstance(v, str) and (_reads_as_total(v) or _NOTE_RE.match(v.strip())) for v in r.values()):
+        if marks and not named or any(isinstance(v, str) and (_reads_as_total(v) or _NOTE_RE.match(v.strip())) for v in r.values()) or (
+                _footer_kind(r) and sum(1 for h in sizes if _written(r.get(h))) < 2):
             continue
         if any(h not in marks and v is not None and re.search(r"\d", str(v)) for h, v in r.items()):
             # "L5 | 17" is the sum of a floor, unless all marks of the list look like that
@@ -2230,6 +2269,55 @@ def _size_problem(problem: Any, i: int, who: str, sizes: Dict[str, float], unrea
                 f"的 {_cell_words(combined)} 是空的。请用 mm 写上尺寸，例如“4200 x 1500 x 250”。")
 
 
+# ---- rows that a person would not count ------------------------------------------------------------------------------
+_NOT_SHIPPED_WHOLE_RE = re.compile(
+    r"(?:status|remarks?|备注|状态)?\s*[:：]?\s*(?:this\s+(?:panel|item|unit)\s+(?:is\s+|has\s+been\s+)?)?(?:void(?:ed)?|delete[d]?|omit(?:ted)?|on\s+hold|hold(?=\s*(?:$|[-–:,.(]))|withdrawn|obsolete|scrapped|rejected|"
+    r"not\s+(?:used|required|reqd|needed|applicable|in\s+(?:this\s+(?:shipment|delivery|batch)|scope))|not\s+to\s+be\s+(?:shipped|packed|delivered|loaded)|do\s+not\s+(?:ship|pack|deliver|load)|"
+    r"(?:already\s+)?(?:delivered|shipped|dispatched|despatched|sent|installed)(?!\s+(?:loose|with|separately|flat|upright|together|by|in\s+one|to\s+site\s+(?:loose|with))))(?![a-z])"
+    r"|\s*(?:by\s+others|n\.?\s?i\.?\s?c\.?)\s*\.?\s*$|\s*(?:已(?:发货?|送货?|到货|交货?|安装|装[柜车]|出货)|暂停|暂缓|不发|不装|不用|停用|报废|删除|甲供)")
+#: these say it wherever they stand in the remark
+_CANCELLED_RE = re.compile(r"(?<![a-z])(?:cancell?ed|superseded|deleted|voided|omitted)(?![a-z])|\(\s*(?:void|cancel|deleted?)\s*\)|作废|取消|报废")
+_NOT_SAID_OF_IT_RE = re.compile(r"(?<![a-z])(?:not|never|un|if|when|once|until|unless|before|replac\w*|supersedes|instead|previous|old)(?![a-z])[^.;]{0,30}$|代替|替代|替换|未$|不$|原$")
+
+
+def _not_shipped(v: Any, own: bool = False) -> bool:
+    """Whether a remark says that the row is not packed: CANCELLED, VOID, "Omitted in Rev C", ON HOLD, "Delivered 12 Nov",
+    已发货. "To be delivered", "Glass by others" and "Replaces cancelled CW-03" do not. ``own``: the cell is the mark or the
+    name, in which only the plain words count."""
+    if not isinstance(v, str) or len(v) > _LONG_TEXT:
+        return False
+    low = _label_text(v).lower()
+    if not own and _NOT_SHIPPED_WHOLE_RE.match(low):
+        return True
+    return any(not _NOT_SAID_OF_IT_RE.search(low[:m.start()]) for m in _CANCELLED_RE.finditer(low))
+
+
+_ITEM_HEADER_RE = re.compile(r"(?:item|s/?n|serial|line|pos(?:ition)?|ref|no|nr|wbs)\.?\s*(?:no|nr|number)?s?\.?|#|序号|编号|项次|项目|行号|column [A-Z]{1,2}, no header")
+
+
+def _parts_under_panels(headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: Sequence[Dict[str, Any]], kept: Sequence[_Kept], colmap: Dict[str, str], row_of: Any) -> Optional[Dict[str, Any]]:
+    """1 Panel CW-01, 1.1 Vision glass, 1.2 Spandrel glass, each with its own weight: the glass is in the panel, and counted
+    again it made 24 pieces and 6,044 kg of 8 panels and 3,300 kg."""
+    for h in headers:
+        if not h or not (_ITEM_HEADER_RE.fullmatch(_plain_header(h)) or _ITEM_HEADER_RE.fullmatch(h)) or colmap.get(h) not in (None, "id", "name", "part_no"):
+            continue
+        numbers = [re.sub(r"\.0$", "", _cell_string(r.get(h))).rstrip(".") if _written(r.get(h)) else "" for r in cargo]
+        place = {x: n for n, x in reversed(list(enumerate(numbers))) if re.fullmatch(r"\d+(?:\.\d+)*", x)}
+        under = [(n, place[x.rpartition(".")[0]]) for n, x in enumerate(numbers) if re.fullmatch(r"\d+(?:\.\d+)+", x) and x.rpartition(".")[0] in place]
+        if not under:
+            continue
+        n, over = under[0]
+        (where, where_zh), (first, first_zh) = (_label(row_of(kept[k].at), numbers[k]) for k in (n, over))
+        named = "; ".join(f"{numbers[k]} {_cell_words(out[k]['name'])}: {out[k]['quantity']:,} x {_plain(float(out[k]['weight_kg']))} kg" for k, _o in under[:3]) + (" ..." if len(under) > 3 else "")
+        rows, rows_zh = _rows_text([row_of(kept[k].at) for k, _o in under])
+        return {**_list_problem(
+            "mark", "parts_under_panel", f"{where} is listed under {first[:1].lower() + first[1:]}. Are these rows parts of the panel over them ({named})? If they are, their weight is in the "
+            f"{_plain(float(out[over]['weight_kg']))} kg of the panel, and they would be packed twice: delete {rows}. If they are goods of their own, give them whole numbers under {_cell_words(h)}.",
+            f"{where_zh}列在{first_zh}下面。这些行是不是上面那块板的零件（{named}）？如果是，它们的重量已经在那块板的 {_plain(float(out[over]['weight_kg']))} kg 里，会重复装一次：请删掉{rows_zh}。"
+            f"如果是单独的货，请在 {_cell_words(h)} 一列给它们写整数编号。", len(under)), "row": row_of(kept[n].at)}
+    return None
+
+
 def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[int, str, str]], std_to_raw: Dict[str, str], sizes_in: Optional[str],
                         out: Sequence[Dict[str, Any]], number_of: Any, problem: Any, factor_of: Dict[str, float]) -> List[Dict[str, Any]]:
     """Every row the reader left out, with the reason. A row that names a piece or holds a quantity, a weight or a size
@@ -2237,6 +2325,9 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
     with quantity 0 are only listed. ``factor_of``: how each figure column was read (to mm or kg)."""
     marks = [str(v) for m in out for v in (m.get("id"), m.get("name")) if v and not re.fullmatch(r"row \d+", str(v))]
     shapes, kept_headings = {_mark_shape(v) for v in marks}, any(_HEADING_RE.match(v.strip()) for v in marks)
+    numbered = [h for h in rows[0] if rows and rows[0] and h not in std_to_raw.values()] if rows else []
+    numbered = [h for h in {**{h: 1 for h in numbered}, **({std_to_raw["id"]: 1} if "id" in std_to_raw else {})} if h and (_norm_header(h) in _SERIAL_KEYS or _norm_header(h).rstrip(".:") in ("s/n", "sn", "item", "s/no"))]
+    in_notes = False                # below "Notes:", "Legend" or a table of revisions, until the next row with figures
     size_columns = [h for std, h in std_to_raw.items() if std in _SIZE_KEYS or std == "__dims__" or std.startswith(PAIR_PREFIX)]
     if sizes_in and sizes_in not in std_to_raw.values():
         size_columns.append(sizes_in)
@@ -2263,11 +2354,12 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
         label = next((str(r.get(std_to_raw[k])).strip() for k in ("id", "part_no") if k in std_to_raw and _written(r.get(std_to_raw[k]))
                       and _norm_header(std_to_raw[k]) not in _SERIAL_KEYS), label)
 
-        def leave(mark: str, en: str, zh: str) -> None:
-            not_used.append({"row": row_no, "mark": mark, "why": en, "why_zh": zh})
+        def leave(mark: str, en: str, zh: str, kind: str = "other") -> None:
+            """``kind``: "other" where goods may be missing from the count, and nothing else does."""
+            not_used.append({"row": row_no, "mark": mark, "why": en, "why_zh": zh, "kind": kind})
 
         if why == "header_again" or sum(1 for h, v in cells.items() if h in std_to_raw.values() and _norm_header(v) == _norm_header(h)) >= 2:
-            leave("", "the header again", "重复的表头")
+            leave("", "the header again", "重复的表头", "heading")
             continue
         units = {h: _CELL_KG.get(u) if h in weight_columns else _CELL_MM.get(u) for h, u in (
             (h, _bare_unit(cells[h])) for h in weight_columns + size_columns if h in cells)}
@@ -2279,16 +2371,26 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
             problem(i, "", "unit", listed, "row_of_units", f" gives units ({listed}) that the columns were not read in. Write the unit in the header, for example "
                     f"'{bare} ({unit})', and delete this row.",
                     f"写的是单位（{listed}），和各列读取时用的单位不同。请把单位写进表头，例如“{bare}({unit})”，并删掉这一行。")
-            leave("", "a row of units", "单位行")
+            leave("", "a row of units", "单位行", "heading")
             continue
         if why == "zero_quantity":
-            leave(label, "the quantity is 0", "数量是 0")
+            leave(label, "the quantity is 0", "数量是 0", "zero")
             continue
         filled = [h for h in figure_columns if number(h)]
         said = [h for h in figure_columns if _written(r.get(h)) and _cell_string(r.get(h)) not in ("0", "0.0")]
         lone = str(next(iter(cells.values()))).strip() if len(cells) == 1 else ""
         texts = [str(v).strip() for v in cells.values() if isinstance(v, str)]
         mark = label or (lone if not filled else "")
+        footer = _footer_kind(cells) if not filled else ""
+        in_notes = not filled and (in_notes or footer == "note" or bool(re.match(r"legend|abbreviations?|revisions?|图例", _first_words(cells), re.I)))
+        # the serial number of a panel is no word: 司机 | 赵六 and "Seal No. | SG123456" are no lines of the list
+        no_line = any(isinstance(cells.get(h), str) and re.search(r"[^\W\d_]{2}", cells[h]) and not re.search(r"\d", cells[h]) for h in numbered) and not (
+            label and _mark_shape(label) in shapes and re.search(r"\d", label))
+        if footer or not filled and (no_line or not any(re.search(r"\w", str(v)) for v in cells.values())):
+            kind = footer or ("note" if no_line else "heading")
+            leave(_cell_words(texts[0], 60).strip("'") if texts else "", *({"signature": ("a line with names or dates, no panel", "签字、日期等，不是板块"), "note": ("read as a note: no quantity, weight or size in the row",
+                  "按备注处理：这一行没有数量、重量和尺寸")}.get(kind, ("a line without words or figures", "没有文字和数字的一行"))), kind)
+            continue
         if not named:
             continue            # one sentence about the missing mark column says it for all rows
         if why in ("no_name", "note") and filled:
@@ -2312,8 +2414,15 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
                     f"没有重量，也没有尺寸{zh}。请补上；不发货就删掉这一行。")
             leave(mark, "no weight and no size", "没有重量和尺寸")
             continue
-        leave(_cell_words(mark or texts[0] if texts else "", 60).strip("'"), "read as a heading or a note: no quantity, weight or size in the row",
-              "按标题或备注处理：这一行没有数量、重量和尺寸")
+        # one text alone is a heading or a note; more cells than that, and nobody knows what they are, may be goods
+        line = mark or texts[0] if texts else ""
+        # "1 | All dimensions in mm", "a) | Glass by others": numbered notes, when the numbers of the list have gone further already
+        point = re.fullmatch(r"\(?(\d{1,2}|[a-z])[).]?", _cell_string(next(iter(cells.values()))))
+        if point and len(cells) == 2 and texts and re.search(r"[^\W\d_]\s+[^\W\d_]", texts[-1]) and (
+                not point.group(1).isdigit() or any(_cell_string(r_.get(next(iter(cells)))) == point.group(1) for r_ in rows[:i - 1] if r_) or not numbered and "9" not in shapes):
+            in_notes = True
+        kind = "note" if in_notes or len(line) > 60 or re.search(r"[.;。；]\s*$", line) else "heading" if len(cells) == 1 or _HEADING_RE.match(_label_text(line)) else "other"
+        leave(_cell_words(line, 60).strip("'"), "read as a heading or a note: no quantity, weight or size in the row", "按标题或备注处理：这一行没有数量、重量和尺寸", kind)
     return not_used
 
 
@@ -2343,13 +2452,18 @@ def _sum_rows(rows: Sequence[Dict[str, Any]], std_to_raw: Dict[str, str], size_c
             continue
         texts = [str(v).strip() for v in r.values() if isinstance(v, str) and _written(v) and re.search(r"[^\W\d_]", v) and not _unit_kind(v)]
         label = next((str(r.get(h)).strip() for h in marks if _written(r.get(h))), "")
-        sized = any(_written(r.get(h)) and re.search(r"\d", str(r.get(h))) for h in size_columns)            # "(W x H x D)" is no size
+        given = [h for h in size_columns if _written(r.get(h)) and re.search(r"\d", str(r.get(h)))]          # "(W x H x D)" is no size
+        sized = bool(given)
         state, count = _quantity_cell(r.get(std_to_raw["quantity"])) if "quantity" in std_to_raw else ("missing", 1)
         mass = kg_of(r, 1)
         total_word = next((t for t in ([label] if label else texts) if _reads_as_total(t)), "")
         sums = [(pieces - p, kg - k) for p, k, n in reversed(since) if cargo > n]
-        if sized and _ONLY_TOTAL_RE.fullmatch(label) and state == "ok" and any(count == p for p, _k in sums):
+        if total_word and len(given) == 1 and len(size_columns) > 1:
+            sized = False                       # "Total gross weight | 9,900" under Depth, where there was room: no panel has one size only
+        if sized and _ONLY_TOTAL_RE.fullmatch(_label_text(label)) and state == "ok" and any(count == p for p, _k in sums):
             found[i] = label                    # "TOTAL:" with every column added up, the widths as well
+        elif not sized and not total_word and state == "ok" and mass is not None and cargo > 1 and any(count == p and _near(mass, k) for p, k in sums):
+            found[i] = label or next(iter(texts), "(no label)")         # pieces and kg are both the sum of the rows above, whatever the label says
         elif total_word and not sized:
             found[i] = total_word
         elif sized or not (state == "ok" or mass is not None) or not all(_HEADING_RE.match(t) for t in texts) or label and not _HEADING_RE.match(label):
@@ -2870,7 +2984,7 @@ def _check_totals(rows: Sequence[Dict[str, Any]], kept: Sequence[_Kept], summary
         last = len(grand) == 1 and check is grand[0]        # one total for the list: a difference is shown, not decided
         if count is not None and not same and count_h and kept and last:
             notes.append(_assumption("total_row_differs", [row], f"The total in {where} says {count:,} pieces, but the rows read add up to {whole[0]:,}. Check the list.",
-                                     f"{where_zh}写的是 {count:,} 件，但读到的各行加起来是 {whole[0]:,} 件。请核对清单。"))
+                                     f"{where_zh}写的是 {count:,} 件，但读到的各行加起来是 {whole[0]:,} 件。请核对清单。", check=True))
         if not masses or not kept:
             continue
         use = same or scopes
@@ -2888,7 +3002,7 @@ def _check_totals(rows: Sequence[Dict[str, Any]], kept: Sequence[_Kept], summary
                 # "Unit Wt (kg)" with every column added up in the last row: the header and the kg per m2 agree on one piece
                 notes.append(_assumption("total_weight_differs", [row], f"The total in {where}, {said} kg, is the plain sum of the column {_cell_words(column)} and not the "
                                          f"weight of all pieces, which is {_plain(round(whole[1], 1))} kg.",
-                                         f"{where_zh}的合计 {said} kg 是 {_cell_words(column)} 一列直接相加，不是全部件数的重量；全部件数是 {_plain(round(whole[1], 1))} kg。"))
+                                         f"{where_zh}的合计 {said} kg 是 {_cell_words(column)} 一列直接相加，不是全部件数的重量；全部件数是 {_plain(round(whole[1], 1))} kg。", check=True))
             elif unit_h:
                 question = _list_problem(
                     "weight", "weight_column_unclear", f"Are the weights in the column {_cell_words(column)} for one piece or for the whole row? The total in {where}, {said} kg, "
@@ -2907,7 +3021,7 @@ def _check_totals(rows: Sequence[Dict[str, Any]], kept: Sequence[_Kept], summary
             value = min(masses, key=lambda x: abs(x[0] - whole[1]))[0]
             notes.append(_assumption("total_weight_differs", [row], f"The total in {where} says {_plain(round(value, 1))} kg, but the rows read add up to "
                                      f"{_plain(round(whole[1], 1))} kg. Check the list.",
-                                     f"{where_zh}写的是 {_plain(round(value, 1))} kg，但读到的各行加起来是 {_plain(round(whole[1], 1))} kg。请核对清单。"))
+                                     f"{where_zh}写的是 {_plain(round(value, 1))} kg，但读到的各行加起来是 {_plain(round(whole[1], 1))} kg。请核对清单。", check=True))
     return notes, question, proved
 
 
@@ -3076,8 +3190,8 @@ def rows_to_ir(
     row_numbers: the sheet row of each input row, when the caller read a sheet; recorded in last_reading().
     merged_cells: quantity and total-weight cells merged over several rows ({"column", "rows", "value", "at"}): whether the
     number counts for each row or for all of them together is a question to a person (see _fill_merged).
-    sheet: what the reader of a file knows besides the cells (see _read_sheet): "repeated" and "hidden_rows" (input positions
-    of rows that repeat the header or are hidden), "hidden" (headers of hidden columns), "title" and "notes" ((row, text) of
+    sheet: what the reader of a file knows besides the cells (see _read_sheet): "repeated", "hidden_rows" and "struck" (input
+    positions of rows that repeat the header, are hidden or struck through), "hidden" (headers of hidden columns), "title" and "notes" ((row, text) of
     the lines above and under the table), "side_by_side" ((columns, first and last input position) of lists that stand next
     to each other), "said" and "asked" (what reading the layout left to say or to ask)."""
     global _LAST_CLEAN_STATS, _LAST_READING
@@ -3250,7 +3364,7 @@ def rows_to_ir(
     dropped: List[Tuple[int, str, str]] = []            # (input position, why the loop left the row out, its label)
     summary_at: set = set()                             # input positions of the total rows
     wide_ones = 0                                       # panels wider than high, in a list without a length column
-    repeated = set(layout.get("repeated") or ())
+    repeated, struck = set(layout.get("repeated") or ()), set(layout.get("struck") or ())
     merged_at = {(c["column"], at): c for c in merged_cells if c.get("header") in (None, std_to_raw.get(c["column"]))
                  for at in c.get("at") or [i for i, n in enumerate(row_numbers or (), 1) if n in c["rows"]]}
 
@@ -3319,7 +3433,7 @@ def rows_to_ir(
             name = mark_only
         name_s = str(name).strip().strip("\u3000")
         # 噪声行：整行注释/占位（禁止用「表头」「跳过」等子串误杀真货名）
-        if name_s.startswith("#") or name_s.startswith("//"):
+        if name_s.startswith("//") or name_s.startswith("#") and not (re.fullmatch(r"#\s*[\w\-./]{1,20}", name_s) and any(_measure(got.get(k), _CELL_KG)[0] == "ok" for k in ("weight_kg", "total_weight_kg"))):
             clean_stats["n_skip_noise_name"] += 1
             dropped.append((i, "note", name_s))
             continue
@@ -3592,6 +3706,15 @@ def rows_to_ir(
             if strange:
                 code, field, value, en, zh = strange
                 problem(i, who, field, _plain(value), code, ": " + en, "：" + zh)
+        said_h = next((h for h, v in r.items() if isinstance(h, str) and _written(v) and colmap.get(h) not in ("quantity", "weight_kg", "total_weight_kg", *_SIZE_KEYS)
+                       and _not_shipped(v, colmap.get(h) in ("id", "name", "part_no"))), None)
+        counts = (f"it counts {qty:,} piece{'s' if qty != 1 else ''} of {_plain(round(unit_w, 1))} kg", f"它算了 {qty:,} 件，每件 {_plain(round(unit_w, 1))} kg")
+        if said_h:
+            problem(i, who, "mark", r.get(said_h), "row_not_shipped", f": the column {_cell_words(said_h)} says {_cell_words(r.get(said_h))}, and {counts[0]}. Is it packed? If not, delete the "
+                    "row. If it is, delete that remark.", f"：{_cell_words(said_h)} 一列写着 {_cell_words(r.get(said_h))}，而{counts[1]}。这一行装不装？不装就删掉这一行；要装就删掉那句备注。")
+        elif i in struck:
+            problem(i, who, "mark", None, "row_struck_out", f" is struck through in the sheet, and {counts[0]}. Is it packed? If not, delete the row. If it is, take the strikethrough off.",
+                    f"在表里划了删除线，而{counts[1]}。这一行装不装？不装就删掉这一行；要装就去掉删除线。")
         for entry in problems[found_from:]:
             entry["item"] = len(out)
         thin, mid_side, long_side = sorted(lying)
@@ -3641,6 +3764,9 @@ def rows_to_ir(
             s["code"] == "quantity_column_used" and s["why"][0].startswith(("it is", "with it")) for s in settled.said):
         floors_said, floors_asked = _typical_floor(sorted({*title, *(layout.get("notes") or ())}, key=lambda x: x[0] or 0), kept, [_mark_of(m) for m in out], number_of, counted_h)
         said, asked = said + floors_said, asked + floors_asked
+    parts_listed = _parts_under_panels([str(h or "").strip() for h in headers], cargo, out, kept, colmap, number_of)
+    if parts_listed:
+        asked.append(parts_listed)
     odd_weight = None
     if not crates and not by_total:
         parts_kg = next(((h, {k.at: x for k, x in zip(kept, _kilograms(cargo, h)) if x}) for h in settled.weighed_parts), None)
@@ -4181,7 +4307,7 @@ def _columns_alike(base: Sequence[str], other: Sequence[str]) -> Optional[Dict[s
 
 
 def _read_sheet(data: List[Any], *, source: str, source_path: str, ranges: Optional[Sequence[Tuple[int, int, int, int]]] = None,
-                hidden_rows: Iterable[int] = (), hidden_columns: Iterable[int] = ()) -> List[Dict[str, Any]]:
+                hidden_rows: Iterable[int] = (), hidden_columns: Iterable[int] = (), struck_rows: Iterable[int] = ()) -> List[Dict[str, Any]]:
     """The rows of a sheet, or of a CSV file, as rows_to_ir takes them: where the header is, which tables there are, what is
     merged or hidden. ``ranges``: the merged cells, None when the file does not say (CSV)."""
     if not data:
@@ -4249,7 +4375,7 @@ def _read_sheet(data: List[Any], *, source: str, source_path: str, ranges: Optio
             rt = d.get("row_type")
             if rt and str(rt) not in ("material", "materials", ""):
                 other_types.append({"row": k + 1, "mark": str(d.get("id") or d.get("name") or ""),
-                                    "why": f"row_type is {_cell_words(rt)}", "why_zh": f"row_type 是 {_cell_words(rt)}"})
+                                    "why": f"row_type is {_cell_words(rt)}", "why_zh": f"row_type 是 {_cell_words(rt)}", "kind": "note"})
                 continue
             rows.append(d)
             numbers.append(k + 1)
@@ -4259,12 +4385,13 @@ def _read_sheet(data: List[Any], *, source: str, source_path: str, ranges: Optio
         merged += [{**ask, "at": [place[n] for n in ask["rows"] if n in place]} for ask in asks]
         if len(blocks) > 1:
             side.append((f"{letters[0]} to {letters[1]}", begins, len(rows)))
-    unseen, out_of_sight = set(hidden_rows), set(hidden_columns)
+    unseen, out_of_sight, through = set(hidden_rows), set(hidden_columns), set(struck_rows)
     lines = [(k + 1, " ".join(str(c).strip()[:_LONG_TEXT] for c in data[k] if not _is_empty(c))[:_LONG_TEXT]) for k in range(top) if data[k] and any(not _is_empty(c) for c in data[k])]
     notes = [(k + 1, str(texts[0])) for k, texts in ((k, [c for c in r if not _is_empty(c)]) for k, r in enumerate(_checked(data)) if r and k >= start)
              if len(texts) == 1 and isinstance(texts[0], str)]
     out = rows_to_ir(rows, headers=names, source=source, source_path=source_path, row_numbers=numbers, merged_cells=merged, sheet={
         "repeated": repeated, "hidden_rows": [i for i, n in enumerate(numbers, 1) if n in unseen] if unseen else [],
+        "struck": [i for i, n in enumerate(numbers, 1) if n in through] if through else [],
         "hidden": [h for j, h in enumerate(first.names) if h and j in out_of_sight], "title": lines, "notes": notes,
         "side_by_side": side if len(side) > 1 else [], "said": said, "asked": asked})
     _LAST_READING.update({"header_row": top + 1, "header_detected": top > 0, "header_rows": header_rows})
@@ -4408,6 +4535,40 @@ def _sheet_layout(ws: Any) -> Tuple[List[Tuple[int, int, int, int]], set, set]:
     return merged, rows, columns
 
 
+_CELL_RE = re.compile(rb"<(?:\w+:)?(row|c)\b([^>]*?)(/?)>")
+
+
+def _struck_rows(ws: Any) -> set:
+    """Rows of which at least half of the written cells are struck through: a person has deleted them. The values say
+    nothing about it, so the sheet's XML is read once more, only when the workbook has a struck font at all."""
+    book = ws.parent
+    fonts = {n for n, font in enumerate(getattr(book, "_fonts", ())) if getattr(font, "strike", None)}
+    styles = {str(n).encode() for n, style in enumerate(getattr(book, "_cell_styles", ())) if style.fontId in fonts}
+    if not styles:
+        return set()
+    counts: Dict[int, List[int]] = {}
+    last_row = 0
+    with book._archive.open(ws._worksheet_path) as f:
+        rest = b""
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            _stop_check()
+            text, end = rest + chunk, 0
+            for m in _CELL_RE.finditer(text):
+                end = m.end()
+                if m.group(1) == b"row":
+                    number = re.search(rb"\br=[\"'](\d+)[\"']", m.group(2))
+                    last_row = int(number.group(1)) if number else last_row + 1
+                elif not m.group(3):                    # <c .../> is an empty cell
+                    style = re.search(rb"\bs=[\"'](\d+)[\"']", m.group(2))
+                    counts.setdefault(last_row, [0, 0])[1 if style and style.group(1) in styles else 0] += 1
+            opened = text.rfind(b"<")
+            rest = text[max(end, opened):] if opened >= end and len(text) - opened < 4096 else b""
+    return {row for row, (plain, through) in counts.items() if through and through >= plain}
+
+
 def _fill_merged(data: List[Any], ranges: Sequence[Tuple[int, int, int, int]], part: _Part) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Merged data cells: Excel keeps the value in the first cell only, so the other rows looked empty and were lost.
     A mark, a size or a weight counts for every row of the merged range and is filled in; a size also across the size
@@ -4523,13 +4684,14 @@ def load_xlsx(path: PathLike, sheet: Optional[str] = None) -> List[Dict[str, Any
             ws = next(x for x in sheets if x.title == lists[0])
         title = ws.title
         ranges, hidden_rows, hidden_columns = _sheet_layout(ws)
+        struck = _struck_rows(ws)
         hidden = {x.title for x in sheets if getattr(x, "sheet_state", "visible") != "visible"}
     finally:
         wb.close()
     # iter_rows() starts at sheet row 1 and pads the empty rows above the first used one, so data[k] is sheet row
     # k + 1. ws.min_row is the first *used* row: taking it as the offset put every recorded row number (and the
     # merged-header lookup) off by the number of blank rows above the table.
-    out = _read_sheet(contents[title], source="xlsx", source_path=str(path), ranges=ranges, hidden_rows=hidden_rows, hidden_columns=hidden_columns)
+    out = _read_sheet(contents[title], source="xlsx", source_path=str(path), ranges=ranges, hidden_rows=hidden_rows, hidden_columns=hidden_columns, struck_rows=struck)
     _LAST_READING.update({"sheet": title,
                           "sheets_not_read": [{"name": t, "rows": n, "looks_like_list": listed and (t in lists or t == title)}
                                               for t, (listed, n) in looks.items() if t != title and n]})
