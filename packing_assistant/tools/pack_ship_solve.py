@@ -43,6 +43,17 @@ def _weight_cell(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else math.nan
 
 
+def _rounding_kg(row: Dict[str, Any], unit: float, total: float, quantity: float) -> float:
+    """What rounding can explain between quantity x unit weight and the total weight: half a unit of the last decimal of
+    each, 12 x 308.3 = 3,699.6 beside 3,700. For rows read from a file the table reader has compared the decimals as they
+    are written there, in the unit of the file, and says which figure it used: only its own rounding to 0.0001 kg is left."""
+    from packing_assistant.tools.table_mapper import _half_step
+
+    if (row.get("meta") or {}).get("column_map"):
+        return 0.01 + 5e-5 * quantity
+    return max(0.01, quantity * _half_step(unit) + _half_step(total))
+
+
 def _first_written(row: Dict[str, Any], *keys: str) -> Any:
     """适配器的 `a or b` 链：第一个写了且不是 0 的格。工作台的注入行可以是中文键（单重_kg / 总重_kg），
     只读英文键会把引擎读得到重量的行判成缺重量。布尔、'abc' 这类写坏的格原样返回，留给 _weight_cell 判。"""
@@ -123,11 +134,10 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
             quantity = 1.0  # Matches the existing adapter's omitted-count default.
         # Invalid quantities have their own gate. Never resolve two conflicting
         # positive source weights by silently preferring the declared total.
-        # Use the same rounding tolerance as the ledger's mass comparisons.
         if (unit is not None and total is not None and unit > 0 and total > 0
                 and math.isfinite(quantity) and quantity >= 1 and quantity.is_integer()
                 and not meta.get("quantity_invalid")
-                and not math.isclose(unit * quantity, total, rel_tol=1e-8, abs_tol=0.01)):
+                and not math.isclose(unit * quantity, total, rel_tol=1e-8, abs_tol=_rounding_kg(m, unit, total, quantity))):
             ask = ("这一行的总重与单重乘以数量不一致。请保留两项原始数值，核对重量及其口径后再成箱；未选择或覆盖任何一项。"
                    if lang != "en" else
                    f"{_row_label(m, _sheet_row(sheet_rows, index))}: the total weight is {total:,.10g} kg, but {quantity:,.0f} x {unit:,.10g} kg "
@@ -462,6 +472,10 @@ def rows_blocking_plan(
     return rows
 
 
+#: questions about the list as a whole that no row of the plan asks: two lists, or columns that give the same thing twice.
+#: (a column that is missing is asked once, and every row it leaves without a figure points to it)
+_LIST_QUESTIONS = ("several_lists", "quantity_column_unclear", "several_quantity_columns", "weight_column_unclear", "several_weight_columns",
+                   "several_size_columns", "size_unit_unclear")
 #: a problem of the reader -> the gate that asks about the same cell, when the row is among the materials
 _GATE_OF = {"weight": NEEDS_HUMAN_MISSING_WEIGHT, "size": NEEDS_HUMAN_MISSING_DIMENSIONS, "length_mm": NEEDS_HUMAN_MISSING_DIMENSIONS,
             "width_mm": NEEDS_HUMAN_MISSING_DIMENSIONS, "height_mm": NEEDS_HUMAN_MISSING_DIMENSIONS, "quantity": NEEDS_HUMAN_INVALID_QUANTITY}
@@ -564,7 +578,7 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
         if entries:
             per_row.append((_sheet_row(sheet_rows, index) or 0, _one_question_per_row(entries)))
     for p in by_item.get(None, []):
-        if (p["row"] or p["code"] in ("several_lists", "quantity_column_unclear")):
+        if p["row"] or p["code"] in _LIST_QUESTIONS:
             entry = {"id": p["mark"], "name": p["mark"] or ("the panel list" if lang == "en" else "装箱单"), "reason": p["code"], "ask": question(p)}
             per_row.append((p["row"] or 0, {**entry, "sheet_row": p["row"]} if p["row"] else entry))
     reading["problems"] = [*reading["problems"], *_grouped(more)]
