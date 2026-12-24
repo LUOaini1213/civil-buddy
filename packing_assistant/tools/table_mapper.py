@@ -716,7 +716,7 @@ def _header_field(raw: str, packs: bool = False) -> Optional[Tuple[str, int]]:
 _PLAIN_SIZE_WORDS = {
     *_SIZE_SIGN, *_LENGTH_UNIT_WORDS, "widths", "heights", "lengths", "high", "long", "wide", "deep", "thck", "x", "by", "of", "the", "in", "and", "per", "each", "ea", "for",
     "pc", "pcs", "piece", "no", "nos", "size", "sizes", "dim", "dims", "dimension", "dimensions", "measurement", "measurements", "meas", "overall", "outer", "outside",
-    "external", "ext", "exterior", "oa", "finished", "final", "max", "maximum", "total", "actual", "act", "panel", "panels", "pnl", "unit", "units", "element", "member",
+    "external", "ext", "exterior", "oa", "design", "revised", "rev", "as", "built", "measured", "true", "standard", "std", "average", "avg", "given", "shop", "cargo", "finished", "final", "max", "maximum", "total", "actual", "act", "panel", "panels", "pnl", "unit", "units", "element", "member",
     "product", "item", "goods", "system", "fabrication", "fabricated", "production", "manufacturing", "shipping", "transport", "delivery", "approx", "est", "type", "millimetre",
     "millimetres", "millimeter", "millimeters", "centimetre", "centimetres", "centimeter", "centimeters", "metre", "metres", "meter", "meters"}
 #: still a size of the panel, only not the exact one: they give way to a plain header, and count when there is no other
@@ -726,7 +726,7 @@ _PART_OF_PANEL_RE = re.compile(r"(?<![a-z])(?:sill|head|spandrel|vent|vision|tra
                                r"back\s*pan|shadow\s*box|insulation|stone|tile|sash|window|door|operable|access|sling|cable|hook|stool|rail|tube)s?(?![a-z])")
 #: "Glass panel width", "Curtain wall unit height": what kind of panel it is, and no part of it
 _KIND_OF_PANEL_RE = re.compile(r"(?<![a-z])(?:glass|glazed|glazing|curtain\s+wall|cw|facade|unitised|unitized|alumini?um|metal|stone|grc|cladding|wall)\s+(?=(?:panel|unit|module|element)s?(?![a-z]))")
-_CN_PLAIN_SIZE_RE = re.compile(r"单元|板块|构件|组件|幕墙|外形|外廓|外包|外框|外观|整体|成品|实际|最大|总|尺寸|规格|型号|大小|长度|宽度|高度|厚度|深度|进深|折边|单位|毫米|厘米|公分|英寸|英尺|"
+_CN_PLAIN_SIZE_RE = re.compile(r"单元体?|板块|加工|制作|设计|实测|理论|标准|构件|组件|幕墙|外形|外廓|外包|外框|外观|整体|成品|实际|最大|总|尺寸|规格|型号|大小|长度|宽度|高度|厚度|深度|进深|折边|单位|毫米|厘米|公分|英寸|英尺|"
                                r"[长宽高厚深板的乘米每件块樘与和及或公称标名义分格模数净下料内层]")
 _CN_COARSE_SIZE_RE = re.compile(r"分格|模数|公称|标称|名义|净|下料|内|层")
 
@@ -739,7 +739,7 @@ def _size_words(raw: str) -> int:
     low = _INCLUDES_RE.sub(" ", _plain_header(raw)).replace("ç", "c")
     low = _KIND_OF_PANEL_RE.sub(" ", re.sub(r"(?<![a-z])o\s*/\s*a(?![a-z])", "oa", low))
     outside = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", low)
-    words = {w for w in _WORD_SPLIT.split(outside) if w and not re.fullmatch(r"\d+|[lwhdtb]\d|[lwhdtb](?:x[lwhdtb]){1,2}", w)}
+    words = {w for w in _WORD_SPLIT.split(outside) if w and not re.fullmatch(r"\d+|[lwhdtb]\d|[lwhdtb](?:x(?:[lwhdtb]|th|thk|thick)){1,2}", w)}
     rest = "".join(re.findall(r"[\u4e00-\u9fff]", outside))
     if words - _PLAIN_SIZE_WORDS - _COARSE_SIZE_WORDS or _CN_PLAIN_SIZE_RE.sub("", rest) or _PART_OF_PANEL_RE.search(low):
         return 0
@@ -1392,6 +1392,8 @@ def _footer_kind(row: Dict[str, Any]) -> str:
     A-frames, "" for any other. The first words of the row say it: they stand where the serial number or the mark of a
     panel would be."""
     first = _first_words(row)
+    if re.match(r"[A-Za-z]{1,5}[-_.]?\d", first):
+        return ""                       # CC-01, HP-02, QC3: a mark, no "cc:" and no phone
     if _SIGNATURE_RE.match(first):
         return "signature"
     return "note" if _NOTE_RE.match(first) or re.fullmatch(r"[^\d]{1,20}[:：]", first) or _EQUIPMENT_LINE_RE.fullmatch(first) else ""
@@ -1622,15 +1624,15 @@ def _settle_mark(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str]
         return [_cell_string(r.get(h)) if _written(r.get(h)) else "" for r in cargo]
 
     def counts_rows(h: str) -> bool:
-        numbers = [x for x in cells(h) if x]
-        return all(re.fullmatch(r"\d+(?:\.0)?", x) for x in numbers) and (len(numbers) < 2 or _is_serial([int(float(x)) for x in numbers]))
+        numbers = [int(float(x)) for x in cells(h) if re.fullmatch(r"\d+(?:\.0)?", x)]             # 1, 2, 3; 101, 102, 103 are the person's own numbers
+        return len(numbers) == sum(1 for x in cells(h) if x) and (not numbers or numbers[0] in (0, 1) and all(b - a == 1 for a, b in zip(numbers, numbers[1:])))
 
     ids, names = [h for _o, h in found.get("id") or []], [h for _o, h in found.get("name") or []]
     known = ids[0] if ids and not (_norm_header(ids[0]) in _SERIAL_KEYS or counts_rows(ids[0]) and len(cargo) > 1 and _mark_header(ids[0]) < 5) else None
     if known:
         return
     if found.get("part_no"):
-        if ids and any(re.search(r"[^\W\d_]", x) for x in cells(found["part_no"][0][1])):
+        if ids and len({x for x in cells(found["part_no"][0][1]) if re.search(r"[^\W\d_]", x)}) >= 0.5 * len(cargo):
             found.pop("id")                 # "序号 | 图号 | 名称": the drawing number names the piece, 1, 2, 3 does not
         return
     name = names[0] if names and not counts_rows(names[0]) else None
@@ -1645,6 +1647,8 @@ def _settle_mark(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str]
         if not rank or h in used or h in (name, *ids) or not written or not cells(h)[0] or not all(map(short, written)) or counts_rows(h) and len(cargo) > 1:
             return 0
         different = len(set(written))
+        if (ids or names) and not name and different < max(2, 0.5 * len(cargo)) and len(cargo) > 1:
+            return 0                    # CW, CW, CW beside 1, 2, 3: the number tells the rows apart, the type does not
         if rank < 4 and (len(written) < len(cargo) or rank == 1 and different < len(cargo) or all(_unit_kind(x) for x in written)):
             return 0
         return rank if not name or different > len(set(cells(name))) and different >= 0.5 * len(cargo) and all(re.search(r"\d", x) for x in written) else 0
@@ -2378,13 +2382,17 @@ def _size_problem(problem: Any, i: int, who: str, sizes: Dict[str, float], unrea
 
 
 # ---- rows that a person would not count ------------------------------------------------------------------------------
+#: what may follow such a word when it is about the whole row: nothing, a date, a reason; "Omit bracket", "Installed at level 5",
+#: "Delivered with brackets loose" say something else
+_AFTER_STATE = (r"(?=\s*(?:$|[\d(:,;.\-–/]|(?:in|from|per|by|as|since|until|till|pending|due|see|rev|already|earlier|previously|to\s+site\s*$|on\s+(?:\d|site)|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+                r"(?![a-z])))")
 _NOT_SHIPPED_WHOLE_RE = re.compile(
-    r"(?:status|remarks?|备注|状态)?\s*[:：]?\s*(?:this\s+(?:panel|item|unit)\s+(?:is\s+|has\s+been\s+)?)?(?:void(?:ed)?|delete[d]?|omit(?:ted)?|on\s+hold|hold(?=\s*(?:$|[-–:,.(]))|withdrawn|obsolete|scrapped|rejected|"
-    r"not\s+(?:used|required|reqd|needed|applicable|in\s+(?:this\s+(?:shipment|delivery|batch)|scope))|not\s+to\s+be\s+(?:shipped|packed|delivered|loaded)|do\s+not\s+(?:ship|pack|deliver|load)|"
-    r"(?:already\s+)?(?:delivered|shipped|dispatched|despatched|sent|installed)(?!\s+(?:loose|with|separately|flat|upright|together|by|in\s+one|to\s+site\s+(?:loose|with))))(?![a-z])"
-    r"|\s*(?:by\s+others|n\.?\s?i\.?\s?c\.?)\s*\.?\s*$|\s*(?:已(?:发货?|送货?|到货|交货?|安装|装[柜车]|出货)|暂停|暂缓|不发|不装|不用|停用|报废|删除|甲供)")
+    r"(?:status|remarks?|备注|状态)?\s*[:：]?\s*(?:rev(?:ision)?\.?\s*\w{1,2}\s*[:\-–]\s*)?(?:(?:this\s+)?(?:panel|item|unit|type|row)s?\s+(?:is\s+|are\s+|has\s+been\s+)?)?(?:"
+    r"(?:void(?:ed)?|delete[d]?|omit(?:ted)?|on\s+hold|hold|withdrawn|obsolete|scrapped|rejected|cancel(?:l?ed)?|not\s+(?:used|required|reqd|needed|applicable|in\s+(?:this\s+(?:shipment|delivery|batch)|scope))|"
+    r"(?:already\s+)?(?:delivered|shipped|dispatched|despatched|sent|installed))" + _AFTER_STATE + r"|not\s+to\s+be\s+(?:shipped|packed|delivered|loaded)(?![a-z])|do\s+not\s+(?:ship|pack|deliver|load)(?![a-z])"
+    r"|(?:by\s+others|n\.?\s?i\.?\s?c\.?|甲供)\s*\.?\s*$|已(?:发货?|送货?|到货|交货?|安装|装[柜车]|出货)|(?:暂停|暂缓|不发|不装|不用|停用|报废|删除)(?=\s*(?:$|[，,。;；(（:：\d])|发货|安装))")
 #: these say it wherever they stand in the remark
-_CANCELLED_RE = re.compile(r"(?<![a-z])(?:cancell?ed|superseded|deleted|voided|omitted)(?![a-z])|\(\s*(?:void|cancel|deleted?)\s*\)|作废|取消|报废")
+_CANCELLED_RE = re.compile(r"(?<![a-z])(?:cancell?ed|superseded|voided)(?![a-z])|\(\s*(?:void|cancel|deleted?)\s*\)|作废|取消(?=\s*(?:$|[，,。;；)）(（\d]))")
 _NOT_SAID_OF_IT_RE = re.compile(r"(?<![a-z])(?:not|never|un|if|when|once|until|unless|before|replac\w*|supersedes|instead|previous|old)(?![a-z])[^.;]{0,30}$|代替|替代|替换|未$|不$|原$")
 
 
@@ -2896,10 +2904,12 @@ def _mark_of(m: Dict[str, Any]) -> str:
 
 # ---- a typical floor, and lists whose rows are crates -----------------------------------------------------------------
 _FLOOR_WORD = r"(?:floors?|levels?|storeys?|stories|flrs?|towers?|blocks?|buildings?)"
-_TYPICAL_RE = re.compile(rf"(?<![a-z])typ(?:ical|\.)?(?![a-z])[^.;]{{0,40}}?(?<![a-z]){_FLOOR_WORD}(?![a-z])|(?<![a-z]){_FLOOR_WORD}(?![a-z])[^.;]{{0,40}}?(?<![a-z])typ(?:ical|\.)?(?![a-z])|标准层")
+_TYPICAL_RE = re.compile(rf"(?<![a-z])typ(?:ical|\.)?\s+(?!panel|unit|module|detail)(?:[a-z]+\s+)?{_FLOOR_WORD}(?![a-z])(?!\s+(?:height|h/t|to\s+floor))|"
+                         rf"(?<![a-z]){_FLOOR_WORD}(?![a-z])\s*(?:\d+\s*)?(?:(?:to|and|&|,|/|-|–|~|through)\s*(?:{_FLOOR_WORD}\s*|l)?\d+\s*)*[(\[,:\-–]?\s*typ(?:ical|\.)?(?![a-z])(?!\s+(?:panel|unit|module|detail))|标准层")
 _FOR_ONE_FLOOR_RE = re.compile(
-    rf"(?<![a-z])(?:quantit(?:y|ies)|qty|nos|pieces|panels|numbers?)(?![a-z])[^.;]{{0,50}}?(?<![a-z])(?:per|(?:for|of|on)\s+(?:one|each|every|a|1))\s+(?:typical\s+|single\s+)?{_FLOOR_WORD}(?![a-z])"
-    r"|(?:数量|件数|块数)[^。；;]{0,20}?[每单一]\s*(?:个\s*)?(?:标准)?(?:层|栋|幢|楼|塔)|[每单一](?:标准)?(?:层|栋|幢)[^。；;]{0,10}?(?:数量|件数|块数)")
+    rf"(?<![a-z])(?:(?:quantit(?:y|ies)|qty)(?![a-z])|(?:nos|pieces|panels|numbers?|figures)\s+(?:shown|given|listed|stated|above|below|are|is)(?![a-z]))(?:(?!deliver|ship|install|stor|hoist|lift|max|more|most)[^.;])"
+    rf"{{0,50}}?(?<![a-z])(?:per|(?:for|of|on)\s+(?:one|each|every|a|1))\s+(?:typical\s+|single\s+)?{_FLOOR_WORD}(?![a-z])(?!\s+per)"
+    r"|(?:数量|件数|块数)(?:(?!不超过|最多|不多于|发货|送货|交货|到货)[^。；;]){0,20}?[每单一]\s*(?:个\s*)?(?:标准)?(?:层|栋|幢|楼|塔)|[每单一](?:标准)?(?:层|栋|幢)的?(?:板块)?(?:数量|件数|块数)(?!不)")
 _FLOOR_COUNT_RE = re.compile(rf"(?<![\d.\-~])(\d{{1,3}})\s*(?:nos?\.?\s*)?(?:typ(?:ical|\.)?\s*)?(?:identical\s+)?{_FLOOR_WORD}(?![a-z])|共\s*(\d{{1,3}})\s*(?:个\s*)?(?:标准)?(?:层|栋|幢)")
 _FLOOR_RANGE_RE = re.compile(r"(?<![a-z])(?:levels?|floors?|l|storeys?)\s*(\d{1,3})\s*(?:to|-|–|~|through)\s*(?:levels?|floors?|l)?\s*(\d{1,3})(?!\d)|(\d{1,3})\s*[~\-–至到]\s*(\d{1,3})\s*(?:层|楼|f)")
 
@@ -3187,7 +3197,8 @@ def _weights_tested(kept: Sequence[_Kept], out: Sequence[Dict[str, Any]], unit_h
     def other(k: _Kept, one: float) -> float:
         return one / k.pieces if unit_h else k.kg               # the same figure read the other way
 
-    settled = _weight_says(column) == "one" or bool(_SAYS_ROW_RE.search(_plain_header(column)))
+    settled = _weight_says(column) == "one" or bool(_SAYS_ROW_RE.search(_plain_header(column))) or all(      # 480 kg/m2 at 200 mm is concrete
+        k.thin and 1500.0 <= one / k.area / (k.thin / 1000.0) <= STONE_KG_PER_M3 for _n, k, one in odd)
     n, k, one = next((x for x in odd if x[1].pieces > 1), odd[0])
     where, where_zh = _label(row_of(k.at), _mark_of(out[n]))
     per_m2, figure = _plain(round(one / k.area, 1 if one / k.area < 10 else 0)), _plain(round(one, 1))
