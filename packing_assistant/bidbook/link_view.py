@@ -436,7 +436,7 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
             nxt = (f"Found in the tender: {refused}. " if en else f"招标文件里写的是：{refused}。") + nxt
     elif error == "unknown_container_type":
         nxt = "Choose 20GP, 40GP, 40HQ or 45HQ." if en else "请选 20GP、40GP、40HQ 或 45HQ。"
-    elif error in ("cargo_not_conserved", "no_boxes") or error not in _NO_PLAN:
+    elif error in ("cargo_not_conserved", "no_boxes") or (error not in _NO_PLAN and not reading["problems"]):
         nxt = ("Upload one floor or one zone at a time to find the rows that cause it." if en else "请按楼层或区域分开上传，找出是哪几行的问题。")
     elif error == "physical_split_not_authorized":
         nxt = ("A person has to design the packing for the panels named below. To plan the rest, take these rows out of the list." if en else
@@ -450,6 +450,16 @@ def packaging_line(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang:
     """What the count rests on: the packing model the planner used, in one sentence."""
     en = lang == "en"
     made = record.get("plan") or {}
+    held = made.get("load_limit") or {}
+    if held.get("limit_kg"):
+        # the tender's limit decides the count: said next to what the count rests on, it is money
+        rest = packaging_line({"plan": {k: v for k, v in made.items() if k != "load_limit"}}, plan, lang)
+        fewer, used = _num(held.get("containers_without")), _num(made.get("containers_used"))
+        more = fewer is not None and used is not None and fewer < used
+        said = (f"Every container is kept within the {_exact(held['limit_kg'])} kg of {clause_name(held, 'en')}"
+                + (f"; without that limit {_plural(fewer, 'container')} would be enough." if more else ".") if en else
+                f"每柜都按{clause_name(held, 'zh')}的上限 {_exact(held['limit_kg'])} kg 来装" + (f"；不守这个上限的话 {fmt(fewer)} 个柜就够。" if more else "。"))
+        return " ".join(x for x in (said, rest) if x) if en else said + rest
     model = (plan or {}).get("packaging_model") or made.get("packaging_model") or {}
     if model:
         # one sentence; the row about the number of containers has the planner's own text with every assumption
@@ -514,6 +524,11 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
             return f"{at}{no_plan}。"
         text = (f"{at}清单上的 {_exact(f.get('pieces'))} 件（净重 {_exact(f.get('cargo_net_kg'))} kg）全部装进 "
                 f"{f.get('containers_used')} 个 {f.get('container_type')} 柜。")
+        held = (made or {}).get("load_limit") or {}
+        if held.get("limit_kg"):
+            fewer = held.get("containers_without")
+            text += (f"每柜都没有超过{clause_name(held, 'zh')}的 {_exact(held['limit_kg'])} kg"
+                     + (f"；不守这个上限的话 {fewer} 个柜就够。" if fewer and _num(fewer) < (_num(f.get("containers_used")) or 0) else "。"))
         if status == "partial":
             text += "柜数按程序假设的箱或架计算，和招标要求的包装不一定相同，请物流和包装方核实。"
         elif status == "human_required":

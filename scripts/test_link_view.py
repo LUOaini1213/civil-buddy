@@ -91,6 +91,24 @@ class FirstLine(unittest.TestCase):
             self.assertIn(word, head["next"])
             self.assertNotIn(wrong, head["next"])           # neither a shorter list nor more containers help
 
+    def test_a_limit_that_costs_containers_is_said(self):
+        record = good_record()
+        record["plan"].update(containers_used=3, load_limit={"max_cargo_kg": 20110.0, "limit_kg": 24000.0, "clause": "3.2.5", "cite": "Clause 3.2.5",
+                                                             "containers_without": 2})
+        record["statements"][1]["figures"]["containers_used"] = 3
+        plan = plan_with(READING, packaging_model={"kind": "stillage", "panels_per_unit": 6, "units": 24, "tare_kg_each": 430.0})
+        en, zh = self.view(record, plan), self.view(record, plan, "zh")
+        self.assertTrue(en["packaging"].startswith("Every container is kept within the 24,000 kg of Clause 3.2.5; without that limit 2 containers "
+                                                   "would be enough. The count rests on 24 upright stillages"), en["packaging"])
+        self.assertTrue(zh["packaging"].startswith("每柜都按第 3.2.5 条的上限 24,000 kg 来装；不守这个上限的话 2 个柜就够。柜数是按竖放的架子算的"), zh["packaging"])
+        self.assertIn("每柜都没有超过第 3.2.5 条的 24,000 kg；不守这个上限的话 2 个柜就够", zh["statements"][1]["text"])
+
+    def test_a_problem_that_is_named_asks_for_that_correction(self):
+        # "upload one floor at a time to find the rows" was the advice below a list that named the row
+        problem = {"row": 3, "mark": "B1", "code": "mass_per_area", "text": "Row 3 (B1): too heavy", "text_zh": "第 3 行（B1）：太重"}
+        record = refused("mass_per_area", [problem])
+        self.assertIn("Correct the points below", self.view(record, plan_with({**READING, "problems": [problem]}))["headline"]["next"])
+
     def test_clauses_nobody_used_are_shown(self):
         record = good_record()
         self.assertEqual([], self.view(record, plan_with(READING))["unused"])

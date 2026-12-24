@@ -724,6 +724,7 @@ class Linked(unittest.TestCase):
             "itt_frame_limit.md": ITT + "\n\n4.12 Each loaded A-frame shall not exceed 2.5 tonnes.\n",
             "itt_frame_limit_and_more.md": ITT + "\n\n4.12 Each loaded A-frame shall not exceed 2.5 tonnes and shall be fumigated.\n",
             "itt_panels_9t.md": ITT.replace(MASS_CLAUSE, "4.9 The total mass of panels in each container shall not exceed 9 t."),
+            "itt_panels_5t.md": ITT.replace(MASS_CLAUSE, "4.9 The total mass of panels in each container shall not exceed 5 t."),
             "itt_continuation.md": ITT.replace(MASS_CLAUSE, MASS_CLAUSE + "\n\nAll loaded containers shall not exceed 24 tonnes "
                                                                           "gross including tare."),
             "itt_lbs.md": ITT.replace(MASS_CLAUSE, "4.9 Containers: the maximum permissible weight is 44,000 lbs gross per container."),
@@ -775,8 +776,9 @@ class Linked(unittest.TestCase):
 
     def test_a_rephrased_limit_is_read_and_checked(self):
         (mass,) = self.statements("itt_rephrased.md", "gross_mass")
-        self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 6000.0, "gap"))
-        self.assertIn("exceeds the limit by 5,010 kg", mass["text"])
+        # read as a limit on the loaded container: kept, with one stillage in each container
+        self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 6000.0, "partial"))
+        self.assertEqual(mass["figures"]["max_gross_kg"], 5670.0)
 
     def test_an_unreadable_limit_goes_to_a_person_quoted(self):
         out = self.link("itt_unreadable.md")
@@ -794,7 +796,7 @@ class Linked(unittest.TestCase):
 
     def test_paraphrased_mass_and_securing_are_not_lost(self):
         (mass,) = self.statements("itt_paraphrased.md", "gross_mass")
-        self.assertEqual((mass["figures"]["limit_kg"], mass["figures"]["limit_basis"], mass["status"]), (6000.0, "gross", "gap"))
+        self.assertEqual((mass["figures"]["limit_kg"], mass["figures"]["limit_basis"], mass["status"]), (6000.0, "gross", "partial"))
         (securing,) = self.statements("itt_paraphrased.md", "securing")
         self.assertEqual((securing["clause"], securing["status"]), ("4.10", "human_required"))
 
@@ -824,12 +826,25 @@ class Linked(unittest.TestCase):
 
     def test_a_limit_on_the_panels_in_each_container_is_checked_per_container(self):
         # 923ed38: this limit was read as one per PANEL, "not compared with any container's gross mass", while the heaviest
-        # container was above it. Now it is the container's limit; the clause does not say whether the tare counts
-        # (cargo 7,120 kg is within 9,000 kg, gross 11,010 kg is not), so a person decides - never a pass
+        # container was above it. Now it is the container's limit. The clause does not say whether the tare counts, so the
+        # plan keeps the stricter reading: 2 stillages (3,560 kg) and the empty container (3,890 kg) are within 9,000 kg
         (mass,) = self.statements("itt_panels_9t.md", "gross_mass")
-        self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 9000.0, "human_required"))
-        self.assertIn("gross mass is 11,010 kg", mass["text"])
+        self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"], mass["figures"]["max_gross_kg"]), ("4.9", 9000.0, "partial", 7450.0))
+        self.assertIn("the stricter reading, because the clause does not say", mass["text"])
         self.assertFalse(self.statements("itt_panels_9t.md", "per_package_limit"))
+        # where the stricter reading cannot be kept (one stillage of 1,780 kg and the tare are 5,670 kg), a person decides
+        import openpyxl
+        from packing_assistant.tender_packing_link import run_link
+
+        wb = openpyxl.load_workbook(self.job / "facade_panels.xlsx")
+        ws = wb["materials"]
+        ws.delete_rows(3, 10)
+        ws["C2"], ws["E2"] = 3, 1350
+        wb.save(self.job / "one_stillage.xlsx")
+        out = run_link(str(self.job / "itt_panels_5t.md"), str(self.job / "one_stillage.xlsx"))
+        (mass,) = [s for s in out["statements"] if s["kind"] == "gross_mass"]
+        self.assertEqual((mass["status"], mass["figures"]["max_cargo_kg"], mass["figures"]["max_gross_kg"]), ("human_required", 1780.0, 5670.0))
+        self.assertIn("does not say whether the limit includes the tare", mass["text"])
 
     def test_a_limit_per_frame_is_one_row(self):
         # that the panels stand on A-frames is said once, under the clause that asks for it, and not again under the limit

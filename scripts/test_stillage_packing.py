@@ -185,6 +185,25 @@ class Stillages(unittest.TestCase):
                 rows[mark] = rows.get(mark, 0) + pieces
         self.assertEqual((len(rows), sum(rows.values()), rows["BRK-01"]), (9 + 1, 34, 2))
 
+    def test_a_limit_on_the_cargo_of_a_container_is_kept(self):
+        # packing_options["max_cargo_kg"]: a tender allows less than the container takes. In stillages and in crates
+        heavy = [row("A", 2400, 1500, 250, 690, 48)]
+        free = _solve_boxes(heavy, packing_options=option())["plan"]
+        self.assertEqual((free["containers_used"], max(c["load_kg"] for c in free["per_container"])), (2, 18960.0))
+        for cap, containers in ((16110, 3), (8110, 6), (30000, 2)):
+            held = _solve_boxes(heavy, packing_options={**option(), "max_cargo_kg": cap})
+            self.assertEqual((held["plan"]["can_fit"], held["plan"]["containers_used"]), (True, containers), cap)
+            self.assertLessEqual(max(c["load_kg"] for c in held["plan"]["per_container"]), cap)
+            self.assertEqual(layout_faults(held["boxes"], held["plan"]), [])
+        crates = _solve_boxes(panels(24), packing_options={"max_cargo_kg": 2000})["plan"]
+        self.assertEqual((crates["can_fit"], crates["containers_used"]), (True, 8))
+        self.assertLessEqual(max(c["load_kg"] for c in crates["per_container"]), 2000)
+        # one unit alone is over the limit: more containers do not help, the plan is the one without the limit
+        alone = _solve_boxes(panels(24), packing_options={**option(), "max_cargo_kg": 1500})["plan"]
+        self.assertEqual((alone["can_fit"], alone["containers_used"]), (True, 2))
+        # and nothing of it is left behind for the next plan
+        self.assertEqual(_solve_boxes(heavy, packing_options=option())["plan"]["containers_used"], 2)
+
     def test_without_the_option_nothing_changes(self):
         for none in ({}, {"panel_stillage": None}, {"panel_stillage": False}):
             out = _solve_boxes(panels(24), packing_options=none)

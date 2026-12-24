@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 _DEFAULT_PATH = Path(__file__).resolve().parents[1] / "knowledge" / "packing_knowledge_base.json"
 
@@ -154,6 +156,26 @@ def container_specs_for_tools() -> Dict[str, Dict[str, float]]:
     return out
 
 
+#: The most cargo one container may carry in this run, when somebody allows less than the container does (a tender's
+#: limit on the loaded container). None: what the container takes.
+_LOAD_LIMIT_KG: ContextVar[Optional[float]] = ContextVar("container_load_limit_kg", default=None)
+
+
+@contextmanager
+def container_load_limit(kg: Optional[float]) -> Iterator[None]:
+    """Within the block every part of the engine loads a container up to ``kg`` at most."""
+    token = _LOAD_LIMIT_KG.set(float(kg) if kg else None)
+    try:
+        yield
+    finally:
+        _LOAD_LIMIT_KG.reset(token)
+
+
+def within_load_limit(payload_kg: float) -> float:
+    limit = _LOAD_LIMIT_KG.get()
+    return min(float(payload_kg), limit) if limit else float(payload_kg)
+
+
 def container_inner_mm() -> Dict[str, Dict[str, float]]:
     out: Dict[str, Dict[str, float]] = {}
     for ctype, spec in (load_kb().get("containers") or {}).items():
@@ -164,7 +186,7 @@ def container_inner_mm() -> Dict[str, Dict[str, float]]:
             "L": float(inner.get("length") or 0),
             "W": float(inner.get("width") or 0),
             "H": float(inner.get("height") or 0),
-            "max_load_kg": float(spec.get("max_load_kg") or 20000),
+            "max_load_kg": within_load_limit(float(spec.get("max_load_kg") or 20000)),
         }
     return out
 

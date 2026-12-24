@@ -1001,7 +1001,9 @@ def pack_items(
     packing_options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     ctype = container_type if container_type in CONTAINER_INNER else "40HQ"
-    spec = CONTAINER_INNER[ctype]
+    from packing_assistant.knowledge import within_load_limit
+
+    spec = {**CONTAINER_INNER[ctype], "max_load_kg": within_load_limit(CONTAINER_INNER[ctype]["max_load_kg"])}
     max_c = max(1, int(max_containers or 1))
     # 注入堆码策略（max_stack_height_mm / max_stack_layers / prefer_stack / clearance …）
     prev_pol = get_active_policy()

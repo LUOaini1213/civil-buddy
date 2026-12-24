@@ -74,6 +74,7 @@ class Link(unittest.TestCase):
             "itt_open_top.md": variant(container=CONTAINER_CLAUSE.replace("40HQ (40 ft high cube)", "40 ft open top")),
             "itt_no_type.md": variant(container="4.8 Containers: panels fabricated overseas shall be shipped to site in containers."),
             "itt_mass_6t.md": variant(mass=MASS_CLAUSE.replace("20,000 kg", "6,000 kg")),
+            "itt_mass_5t.md": variant(mass=MASS_CLAUSE.replace("20,000 kg", "5,000 kg")),
             "itt_payload.md": variant(mass="4.9 Container payload: the maximum payload of each loaded container shall not exceed 2,500 kg."),
             "itt_plain.md": variant(handling="4.7 Packing: panels shall be packed in crates."),
             "itt_no_sequence.md": variant(sequence="4.11 Deliveries shall be notified to the Main Contractor in advance."),
@@ -235,11 +236,22 @@ class Link(unittest.TestCase):
         self.assertEqual(row["status"], "partial")            # the mass of the empty stillages is the planner's assumption
         self.assertIn("panels and stillages", row["text"])
         self.assertIn("[TO CONFIRM by logistics: the plan counts 430 kg for each empty stillage, which is an assumption", row["text"])
-        over = self.by_kind(self.link("itt_mass_6t.md"))["gross_mass"]
-        self.assertEqual(over["status"], "gap")
-        self.assertIn("exceeds the limit by 5,010 kg", over["text"])
+        # a limit below that is kept, with more containers: one stillage of 1,780 kg in each instead of four
+        kept = self.link("itt_mass_6t.md")
+        within = self.by_kind(kept)
+        self.assertEqual((within["gross_mass"]["status"], within["gross_mass"]["figures"]["max_gross_kg"]), ("partial", 5670.0))
+        self.assertEqual(within["containers_used"]["figures"]["containers_used"], 8)
+        self.assertIn("No container is loaded above the 6,000 kg of Clause 4.9; without that limit 2 would be enough.", within["containers_used"]["text"])
+        self.assertEqual(kept["record"]["plan"]["load_limit"], {"max_cargo_kg": 2110.0, "limit_kg": 6000.0, "clause": "4.9", "cite": "Clause 4.9",
+                                                                "containers_without": 2})
         payload = self.by_kind(self.link("itt_payload.md"))["gross_mass"]
-        self.assertEqual((payload["figures"]["limit_basis"], payload["status"]), ("cargo", "gap"))     # 7,120 > 2,500
+        self.assertEqual((payload["figures"]["limit_basis"], payload["status"], payload["figures"]["max_cargo_kg"]), ("cargo", "partial", 1780.0))
+        # a limit that one stillage alone breaks: no number of containers helps, and the statement says so
+        over = self.link("itt_mass_5t.md")
+        self.assertEqual(self.by_kind(over)["gross_mass"]["status"], "gap")
+        self.assertIn("exceeds the limit by 6,010 kg", self.by_kind(over)["gross_mass"]["text"])
+        self.assertNotIn("load_limit", over["record"]["plan"])
+        self.assertNotIn("load_limit", self.link()["record"]["plan"])           # 11,010 kg is within 20,000 kg: nothing to hold back
         plain = self.by_kind(self.link("itt_plain.md"))["gross_mass"]
         self.assertEqual(plain["status"], "covered")            # no unmodelled packaging: the figure is the evidence
         self.assertEqual(plain["figures"]["margin_kg"], 13527.2)

@@ -975,6 +975,7 @@ def _solve_boxes(
     """跑工作台那两个 agent，返回原始产物（boxes / container_plan / booking）。"""
     from packing_assistant.agents.box_scheme import agent_box_scheme
     from packing_assistant.agents.loader import agent_loader
+    from packing_assistant.knowledge import container_load_limit
 
     state: Dict[str, Any] = {
         "materials": list(materials),
@@ -988,7 +989,13 @@ def _solve_boxes(
     scheme = agent_box_scheme(state)
     after_boxes = dict(state)
     after_boxes.update(scheme)
-    loaded_plan = agent_loader(after_boxes)
+    # packing_options["max_cargo_kg"]: the most one container may carry (goods and their packaging). A single unit above it
+    # cannot be helped by more containers: then the limit is left to the check that names it
+    limit = float((packing_options or {}).get("max_cargo_kg") or 0)
+    if limit and any(float(b.get("gross_weight_kg") or 0) > limit for b in scheme.get("boxes") or []):
+        limit = 0.0
+    with container_load_limit(limit or None):
+        loaded_plan = agent_loader(after_boxes)
 
     plan = loaded_plan.get("container_plan") or {}
     merged = dict(after_boxes)

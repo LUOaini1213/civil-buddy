@@ -1481,6 +1481,40 @@ def heaviest_container(per_container: Sequence[Dict[str, Any]], container_type: 
             "max_gross_kg": round(cargo + tare, 1) if tare is not None else None, "containers": len(per_container)}
 
 
+def container_cap(clauses: Sequence[Dict[str, Any]], container_type: str) -> Optional[Dict[str, Any]]:
+    """The most cargo one container may carry under the tender's own limit, and the clause: {"max_cargo_kg", "limit_kg",
+    "cite"}. The lowest limit counts. A limit on the loaded container leaves the cargo what the empty container does not
+    weigh; so does one that does not say which it means (the stricter reading). Clauses with several figures are left
+    to the person who reads them. None: no limit that can be used."""
+    tare = container_tare_kg(container_type)
+    caps = []
+    for clause in clauses:
+        limits = clause.get("limits_kg") or []
+        if "gross_mass" not in clause["kinds"] or len(limits) != 1 or clause.get("dense") or tare is None:
+            continue
+        cargo = limits[0] if clause.get("basis") == "cargo" else limits[0] - tare
+        if cargo > 0:
+            caps.append({"max_cargo_kg": round(cargo, 1), "limit_kg": limits[0], "clause": clause["clause"], "cite": _ref(clause)})
+    return min(caps, key=lambda c: c["max_cargo_kg"], default=None)
+
+
+def plan_within(run_plan: Any, cap: Optional[Dict[str, Any]], packing_options: Optional[Dict[str, Any]], **call: Any) -> Dict[str, Any]:
+    """The loading plan; when its heaviest container is over the tender's limit, the plan with that limit kept instead
+    (plan["load_limit"] says so, with the number of containers without it). Where no such plan is found - one panel alone
+    is over the limit - the first plan stays, and the mass statement says that it is over."""
+    plan = run_plan(**call, **({"packing_options": packing_options} if packing_options else {}))
+    if not cap or plan.get("can_fit") is not True or not plan.get("per_container"):
+        return plan
+    if max(float(c.get("cargo_kg") or 0) for c in plan["per_container"]) <= cap["max_cargo_kg"]:
+        return plan
+    _checkpoint()
+    kept = run_plan(**call, packing_options={**(packing_options or {}), "max_cargo_kg": cap["max_cargo_kg"]})
+    if kept.get("can_fit") is not True or max(float(c.get("cargo_kg") or 0) for c in kept["per_container"]) > cap["max_cargo_kg"]:
+        return plan
+    kept["load_limit"] = {**cap, "containers_without": plan.get("containers_used")}
+    return kept
+
+
 def list_totals(materials: Sequence[Dict[str, Any]], reading: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Rows, pieces and mass of the panel list and its heaviest panel, plan or no plan: the first thing a person checks
     against their own sum. The reader's own totals (reading: rows_used, pieces, total_kg) win where it gives them.
@@ -1742,7 +1776,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         figures = {"containers_used": n, "container_type": ctype, "pieces": cons.get("pieces_in"),
                    "cargo_net_kg": cons.get("kg_in"), "panel_list": panel_list, **_packed(plan),
                    "can_fit": plan.get("can_fit")}
-        if model.get("panels_per_unit"):
+        if model.get("panels_per_unit") and unit == "stillage":
             figures["panels_per_unit"] = model["panels_per_unit"]
         if not fits:
             # the number the search stopped at is no container count: it is not printed as one
@@ -1765,6 +1799,11 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 text += f" {_cap(str(model['text']).strip().rstrip('.'))}."
             elif cons.get("pieces_in") and cons.get("pieces_in") == plan.get("n_boxes") and plan["n_boxes"] > (n or 0):
                 text += " The plan puts each panel in a crate of its own; stillages that hold several panels usually need fewer containers."
+            held = plan.get("load_limit")
+            if held:
+                fewer = held.get("containers_without")
+                text += (f" No container is loaded above the {_kg(held['limit_kg'])} kg of {held['cite']}"
+                         + (f"; without that limit {fewer} would be enough." if fewer and fewer < (n or 0) else "."))
             if assumed:
                 text += " Assumed when the list was read: " + "; ".join(assumed) + "."
             status, note, placeholder = "covered", "count from the loading plan", False
@@ -2502,8 +2541,8 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
     _checkpoint()
     stillage = stillage_option(clauses, panels_per_stillage)
     if decision["type"]:
-        plan = run_plan(file_path=str(table), container_type=decision["type"], lang="en",
-                        **({"packing_options": {"panel_stillage": stillage}} if stillage else {}))
+        plan = plan_within(run_plan, container_cap(clauses, decision["type"]), {"panel_stillage": stillage} if stillage else None,
+                           file_path=str(table), container_type=decision["type"], lang="en")
     solved = bool(plan and plan.get("ok") and plan.get("source") == "solver")
     reading = ((plan or {}).get("parse") or {}).get("reading") or listed.get("reading") or {}
     totals = list_totals(listed.get("materials") or [], reading)
@@ -2527,7 +2566,7 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
         "stillage_request": stillage,
         "plan": ({**{k: plan.get(k) for k in ("container_type", "containers_used", "n0", "can_fit", "n_boxes", "utilization",
                                              "weight_utilization", "mid50", "per_container", "conservation", "structure")},
-                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search") if k in plan}}
+                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search", "load_limit") if k in plan}}
                  if solved else None),
         "plan_refusal": None if solved else {k: (plan or {}).get(k) for k in ("source", "error", "detail", "needs_human")} if plan else
                         {"source": "not_run", "error": "container_type_undecided", "detail": decision["reason"]},
