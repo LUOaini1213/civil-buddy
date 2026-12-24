@@ -42,6 +42,12 @@ BEAMS_CSV = (
 )
 
 
+def plan_rows(path):
+    from packing_assistant.tools.pack_ship_solve import load_materials
+
+    return load_materials(None, str(path))["materials"]
+
+
 def _frame(**extra):
     base = {"id": "F1", "name": "成品框架", "quantity": 2, "weight_kg": 1800, "total_weight_kg": 3600,
             "length_mm": 2100, "width_mm": 1100, "height_mm": 1200}
@@ -74,13 +80,15 @@ def test_module_majority_judges_the_unit_not_the_row() -> None:
 
 
 def test_bare_beams_are_still_crated_by_the_library() -> None:
-    """梁、柱不是成品箱；标准库的虚拟拆件保留对账，但不能成为可用方案。"""
+    """梁、柱不是成品箱：不走直通。比该长度档箱型上限重的，整根自成一箱，箱由人设计，不再切成虚拟件。"""
     path = Path(tempfile.gettempdir()) / "cb_crates_beams.csv"
     path.write_text(BEAMS_CSV, encoding="utf-8")
     plan = run_plan(file_path=str(path))
-    assert plan["ok"] is False and plan["can_fit"] is False, plan
-    assert plan["error"] == "physical_split_not_authorized" and "containers_used" not in plan, plan
-    assert [row["id"] for row in plan["conservation"]["mass_split_rows"]] == ["GL-1", "GZ-2"], plan["conservation"]
+    assert plan["ok"] is True and plan["can_fit"] is True, plan  # 2026-12-24 前：physical_split_not_authorized
+    assert plan["conservation"]["mass_split_rows"] == [] and plan["conservation"]["pieces_out"] == 58, plan["conservation"]
+    assert plan["structure"]["pending_design"] >= 6, plan["structure"]
+    scheme = agent_box_scheme({"materials": plan_rows(path), "container_type": "40HQ", "packing_options": {}})
+    assert (scheme.get("team_a_summary") or {}).get("packing_mode") != "crate_passthrough"
 
 
 def test_structure_verdict_is_part_of_the_plan() -> None:

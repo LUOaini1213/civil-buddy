@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, List
 
 from packing_assistant.adapters import boxes_to_internal
@@ -28,10 +29,14 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
                                "layout": [], "unpacked_box_ids": [box.get("box_id") for box in boxes],
                                "engine": "blocked_physical_split", "message": physical_issues[0]["ask"]},
             "needs_human": physical_issues, "materials_incomplete": True, "ship_ok": False,
-            "errors": ["loader_blocked: physical_split_not_authorized"],
+            "errors": [f"loader_blocked: {physical_issues[0]['reason']}"],
             "agent_meta": {"node": "loader", "tools_used": ["loader.block_physical_split"],
                            "artifacts": {"can_fit": False, "layout": 0, "needs_human": len(physical_issues)}},
         }
+    from packing_assistant.tools.stillage import is_stillage
+
+    if any(is_stillage(box) for box in boxes):
+        return _load_stillages(state, boxes, str(ctype), dict(plan))
     priority = plan.get("priority_order") or []
     booking = plan.get("booking") or state.get("booking") or {}
     packing_opts = dict(state.get("packing_options") or {})
@@ -81,6 +86,7 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
             n0=n0,
         )
         used = int(container_plan.get("containers_used") or n0)
+        _describe_plan(container_plan, boxes, packing_opts, str(ctype), stopped_at=used)
         tools_used = ["loader.one_box_per_container", f"engine:{container_plan.get('engine')}"]
         return {
             "container_plan": container_plan,
@@ -146,6 +152,11 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
     # 若 cap 意外等于 n0 且无显式「只要一柜」意图，仍留 headroom（replan 前的安全垫）
     if n_max == n0 and user_cap <= 0 and not hard_lock:
         n_max = min(40, n0 + 8)
+    # 没有人限定柜数时，n_max 只是第一段：还装不下就继续加柜，到程序上限或时限为止，并说明停在哪里
+    from packing_assistant.tools.booking import MAX_CONTAINERS, SEARCH_SECONDS, certain_minimum
+
+    n_max = max(n0, n_max)
+    extend_to = 0 if (user_cap > 0 or hard_lock) else MAX_CONTAINERS
 
     notes: List[str] = []
     # 大票多柜：Planner 的「超长优先」序常伤 mid50 / 抬柜数；默认丢弃，交给 bin3d 重货+CoG
@@ -209,6 +220,9 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
         try:
             from packing_assistant.tools.booking import pack_with_auto_containers
 
+            deadline = time.monotonic() + SEARCH_SECONDS
+            # n_max 柜连体积或重量都不够：第一段必然落空，直接从估计值起搜
+            hopeless = extend_to > 0 and certain_minimum(boxes, str(ctype)) > n_max
             container_plan = pack_with_auto_containers(
                 boxes,
                 container_type=str(ctype),
@@ -217,6 +231,8 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
                 priority_order=priority or None,
                 fill_ratio=0.82,
                 packing_options=packing_opts or None,
+                extend_to=extend_to if hopeless else 0,
+                deadline=deadline,
             )
             # 与 booking 对齐 N0*（pack 可能刷新 geom 组件）
             if container_plan.get("n0") is not None:
@@ -237,6 +253,12 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
                 packing_opts=packing_opts,
                 notes=notes,
             )
+            if extend_to > 0 and not hopeless and not container_plan.get("can_fit"):
+                container_plan = pack_with_auto_containers(
+                    boxes, container_type=str(ctype), n0=n0, n_max=n_max, priority_order=priority or None,
+                    fill_ratio=0.82, packing_options=packing_opts or None, extend_to=extend_to,
+                    previous=container_plan, deadline=deadline,
+                )
         except Exception as e:
             notes.append(f"auto_booking失败: {e}")
             container_plan = None
@@ -278,6 +300,8 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
         n0=n0,
     )
     booking_out = container_plan.get("booking") or booking
+    _describe_plan(container_plan, boxes, packing_opts, str(ctype), stopped_at=n_max,
+                   limited_by="given" if not extend_to else "")
     # 保证 multi 解释字段进 plan
     if not container_plan.get("multi_container_explain"):
         n0x = int(container_plan.get("n0") or n0)
@@ -377,6 +401,63 @@ def agent_loader(state: PackingState) -> Dict[str, Any]:
     }
 
 
+def _describe_plan(container_plan: Dict[str, Any], boxes: List[Dict[str, Any]], packing_opts: Dict[str, Any],
+                   ctype: str, *, stopped_at: int, limited_by: str = "") -> None:
+    """The three things a person is told about the count: how the goods are packed (packaging_model), where the search
+    ended (search) and the estimate made before packing (estimate_containers).
+
+    The estimate counts one layer of crates, so it can be higher than the number really used. It is then no use to
+    anybody: beside the count it is never shown higher than the count. n0 keeps the raw figure for old readers."""
+    from packing_assistant.tools.booking import search_record
+    from packing_assistant.tools.stillage import packaging_model
+
+    record = container_plan.get("search")
+    if not record or (record["reason"] == "fits") != (container_plan.get("can_fit") is True) \
+            or (record["reason"] == "fits" and record["stopped_at"] != container_plan.get("containers_used")):
+        # the plan came from another engine, or a later pass repacked it
+        record = search_record(container_plan, boxes, container_type=ctype, stopped_at=stopped_at, limited_by=limited_by)
+    container_plan["search"] = record
+    raw = int(container_plan.get("n0") or 0) or 1
+    used = int(container_plan.get("containers_used") or 0)
+    container_plan["estimate_containers"] = min(raw, used) if container_plan.get("can_fit") and used else raw
+    container_plan["packaging_model"] = packaging_model(boxes, packing_opts, ctype, container_plan)
+
+
+def _load_stillages(state: PackingState, boxes: List[Dict[str, Any]], ctype: str, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """立架票：架子不叠放、顺柜长排两列，逐柜装满即得柜数，不用按柜数搜索。"""
+    from packing_assistant.tools.booking import MAX_CONTAINERS, compute_booking
+    from packing_assistant.tools.stillage import load_stillages
+
+    opts = dict(state.get("packing_options") or {})
+    caps = [int(v) for v in (state.get("max_containers"), opts.get("container_budget")) if v]
+    if not caps and opts.get("lock_max_containers"):
+        caps = [int(v) for v in (plan.get("max_containers"),) if v]
+    cap = min(caps + [MAX_CONTAINERS])
+    booking = compute_booking(boxes=boxes, container_type=ctype)
+    container_plan = load_stillages(boxes, container_type=ctype, max_containers=cap)
+    container_plan["booking"] = booking
+    container_plan["n0"] = int(booking.get("n0") or 1)
+    container_plan = _enrich_plan_metrics(container_plan, boxes=boxes, booking=booking, container_type=ctype,
+                                          n0=container_plan["n0"])
+    bundle = container_plan.get("cog_bundle") or {}
+    if container_plan.get("worst_mid50") is None and bundle.get("worst_mid50") is not None:
+        container_plan["worst_mid50"] = bundle["worst_mid50"]
+    _describe_plan(container_plan, boxes, opts, ctype, stopped_at=cap, limited_by="given" if caps else "containers")
+    used = container_plan["containers_used"]
+    return {
+        "container_plan": container_plan,
+        "booking": booking,
+        "agent_meta": {
+            "node": "loader", "capability": ["使用工具", "采取行动"],
+            "tools_used": ["stillage.load_stillages", f"engine:{container_plan['engine']}"],
+            "artifacts": {"can_fit": container_plan["can_fit"], "containers_used": used, "n0": container_plan["n0"]},
+        },
+        "messages": [{"role": "assistant", "content": (
+            f"【行动·装载】立架模式：{len(boxes)} 个架/箱 → 用柜={used} can_fit={container_plan['can_fit']} "
+            f"engine={container_plan['engine']}｜{container_plan['packaging_model']['text']}")}],
+    }
+
+
 def _soft_budget_post_densify(
     plan: Dict[str, Any],
     *,
@@ -401,7 +482,7 @@ def _soft_budget_post_densify(
     ref = int(plan.get("reference_light_used") or 0)
     mid0 = _plan_worst_mid50(plan)
     plan["soft_densify_attempted"] = True
-    if used < 6:
+    if used < 6 or plan.get("search_extended"):
         return plan
     if ref <= 0:
         ref = max(1, used - 4)

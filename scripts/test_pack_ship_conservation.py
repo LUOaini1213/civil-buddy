@@ -8,6 +8,10 @@
 报 can_fit=True。还有一处在截面上：标准箱外宽一律 1100 mm，1200 mm 见方的电缆盘照样
 放进去、只挂「尺寸紧张」，方案 ok=True（59 个夹具里 6 个、共 69 条）。
 
+2026-12-24 起，程序自带的箱型上限（6 m 档 480 kg 等）不再把一件货切成虚拟份额：更重的单件整件自成
+一箱，箱怎么做由人定（待详设）；只有一个柜都装不下的件才拒收。人点名给的单箱上限（max_box_net_kg）
+不变：超过它的单件照旧拦下来问人。三个试用者的 610 kg 单元板块就是被这条自带上限拒掉的。
+
 用法：python scripts/test_pack_ship_conservation.py            （CI，约 25 s）
       python scripts/test_pack_ship_conservation.py --numbers  （另外打印每个夹具的进/出账）
       python scripts/test_pack_ship_conservation.py --all      （连同 9 个 300–570 行的 t80_* 夹具，约 70 s）
@@ -30,6 +34,7 @@ from packing_assistant.agents.box_scheme import agent_box_scheme  # noqa: E402
 from packing_assistant.tools import pack_ship_solve  # noqa: E402
 from packing_assistant.tools.cargo_conservation import (  # noqa: E402
     NOT_CONSERVED,
+    PIECE_TOO_HEAVY,
     check_conservation,
     violation_sentences,
 )
@@ -41,7 +46,7 @@ from packing_assistant.tools.pack_ship_solve import (  # noqa: E402
     plan_report_md,
     run_plan,
 )
-from packing_assistant.tools.packing import _explode_items_by_net_cap  # noqa: E402
+from packing_assistant.tools.packing import HEAVY_PIECE_TAG, _explode_items_by_net_cap  # noqa: E402
 
 REPRO_CSV = (
     "编号,品名,数量,单重(kg),长(mm),宽(mm),高(mm)\n"
@@ -80,28 +85,37 @@ def test_repro_carries_every_unit() -> None:
     assert _pieces_out(boxes) == 58, _pieces_out(boxes)
     kg_out = sum(b["net_weight_kg"] for b in boxes)
     assert abs(kg_out - 6040.0) < 1.5, kg_out  # 修复前 3330.0
-    beam_parts = [c for b in boxes for c in b["contents"] if c["source_material_id"] == "GL-1"]
-    assert len(beam_parts) == 4 and all(c["split_of"] == 2 for c in beam_parts), beam_parts  # 2 根 × 2 份；修复前 2
-    column_parts = [c for b in boxes for c in b["contents"] if c["source_material_id"] == "GZ-2"]
-    assert len(column_parts) == 8, len(column_parts)  # 4 根 × 2 份；修复前 2
-    assert len({c["material_id"] for c in beam_parts + column_parts}) == 12, "拆出的每一份编号唯一"
+    beams = [c for b in boxes for c in b["contents"] if c["source_material_id"] == "GL-1"]
+    assert len(beams) == 2 and all(c["split_of"] == 1 and c["weight_kg"] == 850 for c in beams), beams  # 整根；原先 2 根 × 2 份
+    columns = [c for b in boxes for c in b["contents"] if c["source_material_id"] == "GZ-2"]
+    assert len(columns) == 4 and all(c["split_of"] == 1 and c["weight_kg"] == 620 for c in columns), columns
+    assert len({c["material_id"] for c in beams + columns}) == 6, "每一件编号唯一"
+    # 每根自成一箱，不和别的货合箱，箱怎么做留给人
+    own = [b for b in boxes if any(c["source_material_id"] in ("GL-1", "GZ-2") for c in b["contents"])]
+    assert len(own) == 6 and all(len(b["contents"]) == 1 for b in own), own
+    assert all(HEAVY_PIECE_TAG in b["special_attributes"] and b["structure_conclusion"] == "待详设" for b in own), own
     assert solved["conservation"]["ok"] is True, solved["conservation"]
 
 
 def test_run_plan_reports_the_account() -> None:
     result = run_plan(file_path=_repro_path())
-    assert result["ok"] is False and result["error"] == "physical_split_not_authorized", result
-    assert result["can_fit"] is False and "containers_used" not in result, result
+    assert result["ok"] is True and result["can_fit"] is True and result["containers_used"] >= 1, result
     kept = result["conservation"]
     assert (kept["pieces_in"], kept["pieces_out"]) == (58, 58), kept
     assert kept["kg_in"] == 6040.0 and abs(kept["kg_out"] - 6040.0) < 1.5, kept
     assert kept["per_row_checked"] is True
-    split = {row["id"]: row for row in kept["mass_split_rows"]}
+    assert kept["mass_split_rows"] == [], kept  # 没有一件被切开
+    assert result["structure"]["pending_design"] >= 6, result["structure"]  # 6 件的箱要人设计
+    # 人点名给了单箱上限时照旧：切成份额只供对账，不出方案，按行问人
+    refused = run_plan(file_path=_repro_path(), packing_options={"max_box_net_kg": 600})
+    assert refused["ok"] is False and refused["error"] == "physical_split_not_authorized", refused
+    assert refused["can_fit"] is False and "containers_used" not in refused, refused
+    split = {row["id"]: row for row in refused["conservation"]["mass_split_rows"]}
     assert split["GL-1"]["units"] == 2 and split["GZ-2"]["units"] == 4, split
-    report = plan_report_md(result, "repro.csv")
+    report = plan_report_md(refused, "repro.csv")
     assert "钢梁 GL-1" in report and "虚拟份额" in report, report
     assert "人工" in report and "用柜数" not in report, report
-    assert {row["id"] for row in result["needs_human"]} == {"GL-1", "GZ-2"}
+    assert {row["id"] for row in refused["needs_human"]} == {"GL-1", "GZ-2"}
 
 
 def test_physical_splits_refuse_loading_and_shipping_drafts() -> None:
@@ -133,9 +147,11 @@ def test_physical_splits_refuse_loading_and_shipping_drafts() -> None:
     assert result["ok"] is False and result["can_fit"] is False
     assert result["needs_human"][0]["source_material"] == original[0]
     # Draft tools use the shared gate with their own default boxing limits.
-    heavy = [dict(materials[0], weight_kg=4000)]
+    # (4,000 kg was refused here until 2026-12-24 for being above the program's own 3,200 kg crate; one container
+    # takes it whole. What no container takes is still refused.)
+    heavy = [dict(materials[0], weight_kg=40000)]
     for draft in (draft_vgm(materials=heavy), draft_booking(materials=heavy)):
-        assert draft["ok"] is False and draft["error"] == "physical_split_not_authorized", draft
+        assert draft["ok"] is False and draft["error"] == PIECE_TOO_HEAVY, draft
         assert "booking_request" not in draft and "containers_used" not in draft, draft
     assert materials == original
     # The same total mass as two real, complete pieces is allowed.
@@ -408,13 +424,13 @@ def test_every_tracked_fixture_conserves(show: bool = False, everything: bool = 
     另有 6 个夹具共 69 条「货的截面比箱外廓大」，现在只剩比柜还大的那 3 条。"""
     from packing_assistant.tools.packing import CUSTOM_SECTION_TAG
 
-    checked = split = custom = 0
+    checked = split = custom = whole = 0
     for name, mats, opts in _fixture_sets():
         if name.startswith("sim/t80_") and not everything:
             continue  # 300–570 行，成箱各 4–16 s；修复前后都守恒，另有 test_anchor_t80_long_mix.py 盯着
         scheme = agent_box_scheme({"materials": mats, "container_type": "40HQ", "packing_options": dict(opts)})
         if scheme.get("materials_incomplete") and any(
-            row.get("reason") == "physical_split_not_authorized" for row in scheme.get("needs_human", [])
+            row.get("reason") in ("physical_split_not_authorized", PIECE_TOO_HEAVY) for row in scheme.get("needs_human", [])
         ):
             # Rejected candidate boxes still prove arithmetic conservation;
             # their fractional contents must never become a loading plan.
@@ -431,6 +447,7 @@ def test_every_tracked_fixture_conserves(show: bool = False, everything: bool = 
         assert not real, (name, violation_sentences(found))
         checked += 1
         split += bool(found["mass_split_rows"])
+        whole += any(HEAVY_PIECE_TAG in (b.get("special_attributes") or []) for b in scheme["boxes"])
         n_custom = sum(CUSTOM_SECTION_TAG in (b.get("special_attributes") or []) for b in scheme["boxes"])
         custom += bool(n_custom)
         if show:
@@ -441,7 +458,10 @@ def test_every_tracked_fixture_conserves(show: bool = False, everything: bool = 
                   f"{'  custom-section ' + str(n_custom) if n_custom else ''}"
                   f"{'  bigger-than-box ' + str(refused) + ' (oversize row, refused by the gate)' if refused else ''}")
     assert checked >= (59 if everything else 50), checked
-    assert split >= 5, split  # 夹具里确实有走质量拆分的，这个测试不是空转
+    # 2026-12-24 前有 5 个以上夹具的单件超过自带箱型上限、被切成份额；现在这些件都整件自成一箱
+    assert whole >= 5, whole  # 夹具里确实有这种件，这个测试不是空转
+    if show:
+        print(f"  fixtures with a mass split: {split}; with a piece in a unit of its own: {whole}")
     assert custom >= (6 if everything else 5), custom  # 同上：确实有夹具走按货定制
 
 

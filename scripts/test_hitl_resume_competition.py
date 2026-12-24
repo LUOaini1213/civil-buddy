@@ -175,6 +175,8 @@ def _multi_container_resume(*, virtual_split=False) -> None:
             "prefer_stack": True,
             "multi_start": True,
             "cog_aware": True,
+            # a crate limit a person named; without one, a 3.5 t piece now has a crate of its own (2026-12-24)
+            **({"max_box_net_kg": 3000} if virtual_split else {}),
         },
     )
     save_session(sid, st_a)
