@@ -149,11 +149,21 @@ def clause_text(s: Dict[str, Any], record: Dict[str, Any]) -> str:
     return ""
 
 
+#: the number a clause begins with: "5.2", "5.2(a)", "A34/140", "C2.3", "3.", "(b)", "（一）", "一、", "第五条" - and not the figure a sentence
+#: begins with ("20 ft containers shall ...", "2.5 t is the most one stillage may weigh")
+_OWN_NUMBER_RE = re.compile(
+    r"^\s*(?:(?:Clause|Section)\s+)?(?:第[一二三四五六七八九十百零\d]+[章条]|"
+    r"(?:[A-Z]{1,2}\d+(?:[./-]\d+)*|\d+(?:\.\d+)+)\.?(?:\s*[（(][0-9a-z]{1,4}[)）])*(?=[\s:：.、|（(]|[\u3400-\u9fff]|$)|"
+    r"\d{1,3}(?:[.、)）](?!\d)|(?=\s*\|))|[（(][0-9a-z一二三四五六七八九十]{1,4}[)）]|[一二三四五六七八九十]{1,3}、|[①-⑳])"
+    r"(?!\s*(?:mm|cm|m|km|kg|kgs|t|tonnes?|tons?|ft|foot|feet|am|pm|hrs?|hours?|days?|%)(?![A-Za-z]))(?:\s*\|)?[\s:：.、]*")
+
+
 def _own_words(text: str) -> str:
     """A clause without its number and its table bars."""
     text = re.sub(r"\s*\|\s*", " | ", re.sub(r"\s+", " ", str(text or ""))).strip(" |")
-    return re.sub(r"^\s*(?:第[一二三四五六七八九十百]+[章条]\s*)?(?:(?:Clause|Section)\s+)?(?:[A-Z]?[0-9][0-9.]*(?:\s*[（(][0-9a-z]+[)）])*|[（(][0-9a-z一二三四五六七八九十]{1,3}[)）])"
-                  r"(?![0-9A-Za-z%])(?:\s*\|)?[\s:：.、]*", "", text).strip()
+    for _ in range(2):                          # "5.2 (a) ..." and "一、（一）1、..."
+        text = _OWN_NUMBER_RE.sub("", text, count=1)
+    return text.strip()
 
 
 def _short(text: Any, limit: int) -> str:
@@ -459,6 +469,11 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
             return {"text": text, "tone": "stop",
                     "next": "Do not use this count: the tender wants the panels lying flat, and the program only plans them standing upright. A person plans this one."
                     if en else "这个柜数不能用：招标文件要求板块平放，程序只会按竖放来排。这一单要由人来排。"}
+        ruled_out = next((s for s in record.get("statements") or [] if (s.get("figures") or {}).get("refuses")), None)
+        if ruled_out:
+            return {"text": text, "tone": "stop",
+                    "next": f"{_cap(clause_name(ruled_out, 'en'))} does not accept {ctype} containers. Choose another container type and run it again." if en else
+                            f"{clause_name(ruled_out, 'zh')}不接受 {ctype}。请换一种柜型再排。"}
         if unmet:
             rows = [f"{s.get('id')} ({clause_name(s, 'en')})" if en else f"{s.get('id')}（{clause_name(s, 'zh')}）" for s in unmet]
             return {"text": text, "tone": "stop",
@@ -608,6 +623,12 @@ def basis_lines(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang: st
         lines = [f"{ctype} comes from {clause_name(count, 'en')}:{said(count)}" if en else f"柜型 {ctype} 来自{clause_name(count, 'zh')}：{said(count)}"]
     elif decision.get("source") == "request":
         lines = [f"{ctype} is the type you chose." if en else f"柜型 {ctype} 是你选的。"]
+        for s in _dicts(record.get("statements")):
+            f = s.get("figures") or {}
+            if s.get("kind") == "container_type" and s.get("clause") and s.get("status") != "covered" and (f.get("refuses") or f.get("clause_names")):
+                lines[0] += ((f" {_cap(clause_name(s, 'en'))} {'does not accept it' if f.get('refuses') else 'names ' + str(f['clause_names'])}:" if en else
+                              f"{clause_name(s, 'zh')}{'不接受它' if f.get('refuses') else '写的是 ' + str(f['clause_names'])}：") + said(s))
+                break
     else:
         lines = [f"No container type was recognised in the tender, so {ctype} is assumed." if en else f"没有在招标文件里认出柜型，先按 {ctype} 算。"]
     lines.append(packaging_line(record, plan, lang))
@@ -730,6 +751,8 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
             return (f"程序没有在招标文件里认出柜型，先按 {ctype} 排。" if fits else f"程序没有在招标文件里认出柜型；{no_plan}。") + "请物流确认用哪种柜。"
         if f.get("with_approval_only") and not f.get("clause_names"):
             return f"{at}{f['with_approval_only']} 柜要先得到批准才能用" + (f"，这次排柜用的是 {ctype}" if fits else "") + "。要用的话，请先申请批准。"
+        if f.get("refuses"):
+            return f"{at}不接受 {f['refuses']}，排柜用的却是 {ctype}。请换一种柜型再排。"
         return f"{at}写的是 {f.get('clause_names') or '（见原文）'}，" + (f"排柜用的是 {ctype}" if fits else no_plan) + "。请物流确认柜型。"
     if kind == "containers_used":
         if not fits:
@@ -912,6 +935,8 @@ def reply_sentences(record: Dict[str, Any], lang: str) -> Dict[str, str]:
             ctype, named = f.get("plan_container_type") or f.get("container_type"), f.get("clause_names")
             if not (fits and ctype and s.get("clause")) or status == "gap":
                 continue
+            if f.get("refuses"):
+                continue                                # nobody proposes what the clause rules out
             if status == "covered":
                 out[ident] = f"The panels will be shipped in {ctype} containers{at}." if en else f"我方采用 {ctype} 集装箱运输{at}。"
             elif named:

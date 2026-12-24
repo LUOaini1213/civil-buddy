@@ -155,6 +155,14 @@ class FirstLine(unittest.TestCase):
         self.assertTrue(said(long)[0].endswith("...” [confirm: logistics]"))
         self.assertLess(len(said(long)[0]), 520)
 
+    def test_the_number_of_a_clause_is_not_quoted_and_a_figure_is(self):
+        for text, words in (("5.2 Goods shall be dry.", "Goods shall be dry."), ("5.2(a) Goods", "Goods"), ("(ii) Goods", "Goods"), ("A34/140 Goods", "Goods"),
+                            ("C2.3 Goods", "Goods"), ("3. Goods", "Goods"), ("3、板块竖放", "板块竖放"), ("3.1单元板块", "单元板块"), ("一、（二）板块竖放", "板块竖放"),
+                            ("第五条 板块竖放", "板块竖放"), ("| 4.9 | Loads | 24 t |", "Loads | 24 t"),
+                            ("20 ft containers only.", "20 ft containers only."), ("2.5 t is the limit.", "2.5 t is the limit."), ("40HQ only.", "40HQ only."),
+                            ("7.30 am to 9.30 am is closed.", "7.30 am to 9.30 am is closed.")):
+            self.assertEqual(words, link_view._own_words(text), text)
+
     def test_two_clauses_with_one_number_keep_their_words(self):
         record = good_record()
         record["clauses"] += [{"clause": "1.2", "sha256": "a", "text": "1.2 Deliveries between 9 am and 4 pm."}, {"clause": "1.2", "sha256": "b", "text": "1.2 Stillages are padded."}]

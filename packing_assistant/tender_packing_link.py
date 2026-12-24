@@ -3089,6 +3089,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                    "can_fit": plan.get("can_fit") if solved else None}
         if leave:
             figures["with_approval_only"] = leave
+        turned_down = {str(x) for x in clause.get("refused") or []} - {str(x) for x in clause.get("unclear") or []}
+        if solved and ctype and (ctype in turned_down or f"{ctype[:2]} ft" in turned_down):
+            figures["refuses"] = ctype              # a person chose what the clause rules out
         only_by_leave = f" {leave} containers need approval and are not offered." if leave else ""
         if solved and not fits:
             checks.append(_check("container_type", clause, "gap",
@@ -3107,7 +3110,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                  figures, "plan container_type equals the type the clause names" if by_name else
                                  "the plan's type has the size the clause names", False))
         elif solved:
-            why = (f"{_cap(_ref(clause))} names {named}; the plan was made in {ctype}"
+            why = (f"{_cap(_ref(clause))} {'refuses ' + ctype if figures.get('refuses') else 'names ' + named}; the plan was made in {ctype}"
                    + (" (the engine changed the requested type)" if decision.get("type") and ctype != decision.get("type") else "")
                    + (f". The clause does not say whether a high cube {ctype[:2]} ft container is accepted"
                       if ctype.endswith("HQ") and f"{ctype[:2]} ft" in (clause.get("sizes") or []) else ""))
@@ -3813,7 +3816,7 @@ _FIGURE_LABEL = {
     "max_panels": "at most {} allowed",
     "stillages": "{} stillages", "heaviest_panel_kg": "heaviest panel {} kg", "heaviest_unit_kg": "heaviest packed unit about {} kg",
     "heaviest_unit": "it is a {}",
-    "limit_for": "limit for {}", "left_for_gear_kg": "{} kg left for the lifting gear", "weight_basis": "{} weight in the list",
+    "refuses": "the clause refuses {}", "limit_for": "limit for {}", "left_for_gear_kg": "{} kg left for the lifting gear", "weight_basis": "{} weight in the list",
     "with_approval_only": "{} only with approval", "vehicle_limit_kg": "vehicle limit {} kg", "access_terms": "{}", "limit_per": "per {}",
     "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
     "crates": "{} crates", "limit_kg": "limit {} kg", "limit_basis": "limit on {} mass",

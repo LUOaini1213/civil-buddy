@@ -1050,6 +1050,18 @@ class SecondRound(unittest.TestCase):
         leave = self.go([self.TYPE, self.MASS, "4.3 Panels shall not be laid flat."])
         self.assertEqual(self.one(leave, "containers_used")["status"], "partial")
 
+    def test_a_type_the_tender_rules_out_is_not_proposed(self):
+        out = self.go(["4.1 Panels shall be shipped in 20GP containers. 40HQ containers are not accepted.", self.MASS], container_type="40HQ")
+        page = self.page(out)
+        self.assertEqual(("stop", "Clause 4.1 does not accept 40HQ containers. Choose another container type and run it again."),
+                         (page["headline"]["tone"], page["headline"]["next"]))
+        self.assertIn("40HQ is the type you chose. Clause 4.1 does not accept it:", page["basis"][0])
+        self.assertEqual("", self.reply(out, "Container type"))
+        self.assertIn("不接受 40HQ", self.page(out, "zh")["headline"]["next"])
+        other = self.page(self.go(["4.1 Panels shall be shipped in 40' containers.", self.MASS], container_type="40HQ"))
+        self.assertEqual("ok", other["headline"]["tone"])
+        self.assertIn("40HQ is the type you chose. Clause 4.1 names 40 ft:", other["basis"][0])
+
     def test_the_lifting_gear_has_its_kilograms(self):
         out = self.go([self.TYPE, self.MASS, self.STILL, "4.4 No single lift, including the lifting gear, shall exceed 3,000 kg."])
         lift = self.one(out, "per_package_limit")
