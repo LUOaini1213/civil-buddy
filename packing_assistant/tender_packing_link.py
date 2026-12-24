@@ -19,16 +19,19 @@ Nothing the reader finds goes silent: a clause with a mass or container term in 
 that it cannot place becomes a row for a person quoting it ("limit/requirement not placed"), and a tender with no
 gross-mass or no securing clause gets a row saying so. A limit per stillage, crate, piece or crane lift is its own
 row (per_package_limit) and a truck's GVW a site-access row: neither is ever compared with a container's gross mass.
-Statements cite clauses the way the tender does ("Clause 4.9(a)", "Part C Clause 12", "Table 4-1, row 4.9",
-"line 3 of itt.md"), never an invented number.
+A clause under a packing / transport / delivery heading that no kind takes is listed with its text ("not used").
+Statements cite clauses the way the tender does ("Clause 4.9(a)", "Clause 4.4 (5)", "Part C Clause 12", "Table 4-1,
+row 4.9"), a paragraph without a number by its first words - never by an invented number or a line number of ours.
 
-Not modelled, and so never "covered": securing / lashing to the CTU Code, A-frame stillages, upright transport,
-no-stacking rules, delivery sequencing, site access and delivery hours, per-package / per-lift limits. A-frame
-stillage sizes and masses are not guessed. A plan that does not fit (can_fit is not true: crates left out of the
-containers) evidences no type, count or mass. A person confirms the plan before any booking; submit_blocked stays true.
+Not modelled, and so never "covered": securing / lashing to the CTU Code, the design of a stillage, upright transport,
+no-stacking rules, delivery sequencing, site access and delivery hours, storage, per-package / per-lift limits. When a
+clause asks for stillages, A-frames or upright transport the planner is told so (packing_options["panel_stillage"]) and
+its own assumption (packaging_model) is quoted beside the count. A plan that is not complete (can_fit is not true: crates
+left out of the containers) evidences no type, count or mass, and the number the search stopped at is not a count. A person confirms the plan before any booking; submit_blocked stays true.
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import re
@@ -47,7 +50,7 @@ DEFAULT_CONTAINER = "40HQ"
 
 # kinds of logistics clause, in the order their statements are numbered (S1, S2, ...; "S" for statement, so they never read as the line references L7, L15 of the tender matrix)
 KINDS = ("container_type", "containers_used", "gross_mass", "per_package_limit", "securing", "handling", "crate_structure",
-         "delivery_sequence", "site_access", "logistics_plan_submission", "unplaced")
+         "delivery_sequence", "site_access", "storage", "logistics_plan_submission", "unplaced")
 KIND_TITLE = {
     "container_type": "Container type",
     "containers_used": "Containers used",
@@ -58,19 +61,33 @@ KIND_TITLE = {
     "crate_structure": "Crate / frame structure",
     "delivery_sequence": "Delivery sequence",
     "site_access": "Site access, vehicles and delivery hours",
+    "storage": "Storage on site / holding yard",
     "logistics_plan_submission": "Packing / logistics plan submission",
     "unplaced": "Logistics limit or requirement not placed",
 }
 KIND_OWNER = {"container_type": "logistics", "containers_used": "logistics", "gross_mass": "logistics",
               "per_package_limit": "packing designer", "securing": "competent person (lashing)", "handling": "logistics",
               "crate_structure": "packing designer", "delivery_sequence": "project manager", "site_access": "project manager",
+              "storage": "project manager",
               "logistics_plan_submission": "logistics", "unplaced": "logistics"}
 
 _NO_L = r"(?<![A-Za-z])"
 _NO_R = r"(?![A-Za-z])"
 _CONTEXT_RE = re.compile(r"transport|deliver|ship|pack|container|cargo|load|stillage|haul|lorr(?:y|ies)|truck|vehicle|"
                          r"crat(?:e|es|ing)|crane|hoist|lift|logistic|transit|freight|travel|call(?:ed)?[\s-]off|"
-                         r"运输|包装|装柜|装箱|交货|发货|到货|集装箱|货物|货|柜|(?:材料|构件|板块)的?进场", re.I)
+                         r"运输|装运|包装|装柜|装箱|交货|发货|到货|集装箱|货物|货|柜|A[字型形]架|卸车|(?:材料|构件|板块)的?进场", re.I)
+# a heading (or a chapter title) whose clauses are about packing and transport: "4.2 包装要求", "3.2 Packing, Transport and
+# Delivery to Site". Its clauses inherit that context, and the ones the reader has no use for are listed. How to pack and
+# hand in the TENDER ("投标文件的包装和密封", "Submission and delivery of tenders") is not logistics
+_LOGISTICS_HEADING_RE = re.compile(r"(?<![A-Za-z])(?:pack(?:ing|aging)|(?<!vertical )transport(?:ation)?|deliver(?:y|ies)|shipping|shipments?|logistics?|"
+                                   r"containers?|containeri[sz]ation|crat(?:es?|ing)|stillages?|haulage|freight|(?:un|off)loading|(?<!wind )(?<!live )(?<!dead )(?<!design )(?<!structural )(?<!floor )loading|"
+                                   r"(?<!air )(?<!air-)handling|site\s+access|storage)(?![A-Za-z])|"
+                                   r"包装|运输|装运|装柜|装箱|装车|卸车|卸货|交货|到货|送货|发运|发货|物流|集装箱|货柜|柜型|进场|绑扎|堆放|仓储", re.I)
+_TENDER_PAPERS_RE = re.compile(r"(?:submission|delivery|sealing|packing)\b.{0,30}\b(?:tenders?|bids?|proposals?|documents)\b|"
+                               r"投标|响应文件|标书|密封|文件的?(?:包装|递交)", re.I)
+# words that make a short line a requirement, not a title: "4.9 No stacking", "4.2.1 板块应竖直运输"
+_REQUIRES_RE = re.compile(r"(?<![A-Za-z])(?:shall|must|will|should|may|is|are|be|not|no|only|required|max(?:imum)?|min(?:imum)?|never)(?![A-Za-z])|"
+                          r"应|须|不得|不可|不能|不允许|禁|严|宜|采用|使用|允许|仅|需(?!求)|要(?!求)", re.I)
 # a mass figure: kg / t / tonnes / "MT" (upper case only: "30 mt long" is metres) - always a number with its unit.
 # Thousands are grouped by a comma or by a (no-break / thin) space: "26,000 kg" and "26 000 kg" are both 26,000 kg,
 # never 0 kg
@@ -78,12 +95,15 @@ _NUMBER = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?:[   ]\d{3})+(?:\.\d+)?|\d
 _MASS_RE = re.compile(r"(?<![\d.,])" + _NUMBER + r"\s*"
                       r"(kg|kgs|kilograms?|kilos?|(?:short|long|US)\s+tons?|tonnes?|tons?|metric\s+ton(?:ne)?s?|(?-i:MT)|t|"
                       r"lbs?|pounds?|公斤|千克|吨)(?![A-Za-z])", re.I)
+# "二十二吨", "两吨半", "2.2万公斤"; not "数十吨", "一吨位", "百吨级"
+_CN_MASS_RE = re.compile(r"(?<![几数上近第半\d零〇一二两三四五六七八九十百千万点.])([零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?|"
+                         r"\d+(?:\.\d+)?[千万])\s*(吨|公斤|千克)(?![位级])")
 _TONNES = ("t", "tonne", "tonnes", "ton", "tons", "mt", "吨")
 # "pounds" in a sentence about money is sterling ("liquidated damages ... 20,000 pounds per container")
 _MONEY_RE = re.compile(r"(?i)(?<![A-Za-z])(?:pay(?:s|able|ment)?|paid|costs?|price[sd]?|charges?|fees?|damages|penalt(?:y|ies)|"
                        r"compensat\w*|insur\w*|bonds?|retention|invoice\w*|sterling|GBP|per\s+(?:day|week|month))(?![A-Za-z])|£")
 # the text between a figure and the same figure in other units: "20 t (44,092 lbs)", "26,000 kg / 57,320 lbs"
-_SAME_FIGURE_RE = re.compile(r"\s*(?:[(\[/]|or|i\.e\.)\s*(?:(?:approx(?:imately|\.)?|about|abt\.?|c\.|ca\.|~|≈)\s*)?")
+_SAME_FIGURE_RE = re.compile(r"\s*(?:[(（\[/]|or|i\.e\.|即)\s*(?:(?:approx(?:imately|\.)?|about|abt\.?|c\.|ca\.|~|≈)\s*)?")
 # a mass written in imperial units is read and converted, never dropped: "44,000 lbs gross per container" is 19,958.1 kg
 _IMPERIAL_KG = {"lb": 0.45359237, "lbs": 0.45359237, "pound": 0.45359237, "pounds": 0.45359237,
                 "short ton": 907.18474, "short tons": 907.18474, "us ton": 907.18474, "us tons": 907.18474,
@@ -97,18 +117,20 @@ _TRANSPORT_RE = re.compile(r"transport|deliver|ship|pack|cargo|(?<![A-Za-z])(?:l
                            r"运输|包装|装柜|装箱|交货|发货|到货|货物|吊装|塔吊|车辆进场|(?:材料|构件|板块)的?进场", re.I)
 _CONTAINER_TERM_RE = re.compile(r"(?<![A-Za-z])(?:containers?|CTUs?|VGM|MGW)(?![A-Za-z])|集装箱|货柜", re.I)
 _MASS_WORD_RE = re.compile(r"(?<![A-Za-z])(?:weigh(?:s|t|ts|ed|ing)?|wts?\.?|gross|mass(?:es)?|payload|heav(?:y|ier|iest)|VGM|MGW|GVW|"
-                           r"tonnage|loads?|loaded|laden|capacity|SWL)(?![A-Za-z])|重量|毛重|总重|限重|载重|重", re.I)
+                           r"tonnage|loads?|loaded|laden|capacity|SWL)(?![A-Za-z])|重量|毛重|总重|限重|限载|载重|重", re.I)
 _LIMIT_RE = re.compile(r"exceed|(?:not|no)\s+(?:be\s+)?(?:more|heavier|greater)\s+than|more\s+than|heavier\s+than|in\s+excess\s+of|"
                        r"(?<![A-Za-z])max(?:imum|\.)?(?![A-Za-z])|limit|up\s+to|at\s+most|capacity|(?<![A-Za-z])(?:SWL|WLL|rated)(?![A-Za-z])|"
                        r"safe\s+working\s+load|"
-                       r"≤|<=|不超过|不得超过|不大于|不应超过|不能超过|以内|最大|限重|超过", re.I)
+                       r"≤|≦|<=|不(?:得|应|能|宜|可|许|准)?(?:超过|超出|大于|高于|多于|重于)|小于等于|以内|之内|(?<=[吨斤克])以下|控制在|限制在|"
+                       r"最大|限重|限载|超过|超出|大于", re.I)
 # the subject of a mass limit: a container (its gross mass is checked against the plan), a package or a lift (a
 # stillage, a crate, a crane's safe working load - never a container limit) or a vehicle (a truck's GVW includes the truck)
 _SUBJECT_WORDS = {
     "container": r"containers?|CTUs?|(?:20|40|45)\s*(?:ft|foot|feet|['’])?\s*-?\s*(?:HQ|HC|GP|DV|DC)|集装箱|货柜|柜",
     "package": r"stillages?|a[-‐–]frames?|crates?|(?:timber|wooden|packing)\s+cases?|packages?|pallets?|bundles?|racks?|skids?|panels?|pieces?|"
-               r"items?|units?|lifts?|lifting|cranes?|hoists?|SWL|forklifts?|木箱|托盘|单件|构件|板块|塔吊|起重|吊",
-    "vehicle": r"trucks?|lorr(?:y|ies)|vehicles?|trailers?|prime\s+movers?|GVW|axles?|车辆|货车|卡车",
+               r"items?|units?|lifts?|lifting|cranes?|hoists?|SWL|forklifts?|A[字型形]架|铁架|钢架|货架|托架|包装件|木箱|托盘|单件|每件|构件|"
+               r"板块|塔吊|起重|吊",
+    "vehicle": r"trucks?|lorr(?:y|ies)|vehicles?|trailers?|prime\s+movers?|GVW|axles?|车辆|货车|卡车|挂车|拖车|车货|整车",
 }
 _SUBJECT_RE = re.compile("|".join(f"(?P<{name}>(?<![A-Za-z])(?:{words})(?![A-Za-z]))" for name, words in _SUBJECT_WORDS.items()), re.I)
 _ANY_SUBJECT = "|".join(f"(?:{words})" for words in _SUBJECT_WORDS.values())
@@ -159,9 +181,9 @@ _TARE_RE = re.compile(r"tare|including\s+the\s+container|incl\.?\s+(?:the\s+)?co
 _CARGO_BASIS_RE = re.compile(r"payload|cargo\s+(?:mass|weight)|net\s+(?:mass|weight)|货重|货载|净重", re.I)
 _GROSS_WORD_RE = re.compile(r"gross|(?<![A-Za-z])(?:VGM|MGW)(?![A-Za-z])|毛重", re.I)
 _LIMIT_NOT_RE = re.compile(r"(?<![A-Za-z])(?:not|no)\s+(?:to\s+)?(?:(?:be|weigh|carry)\s+)?(?:exceed(?:ing)?|more\s+than|heavier\s+than|greater\s+than)"
-                           r"|不(?:得|应|能)?(?:超过|大于)", re.I)
-_LOWER_BOUND_RE = re.compile(r"\b(?:min(?:imum)?|at\s+least|not\s+less\s+than|no\s+less\s+than)\b|>=|≥|至少|最低|不小于", re.I)
-_POSITIVE_COMPARISON_RE = re.compile(r"\b(?:exceed(?:s|ed|ing)?|(?:more|heavier|greater)\s+than|in\s+excess\s+of)\b|超过|大于", re.I)
+                           r"|(?:不(?:得|应|能|宜|可|许|准)?|严禁|禁止|切勿)(?:超过|超出|大于|高于|多于|重于)", re.I)
+_LOWER_BOUND_RE = re.compile(r"\b(?:min(?:imum)?|at\s+least|not\s+less\s+than|no\s+less\s+than)\b|>=|≥|至少|最低|不(?:得|应|能|宜)?(?:小于|低于|少于)", re.I)
+_POSITIVE_COMPARISON_RE = re.compile(r"\b(?:exceed(?:s|ed|ing)?|(?:more|heavier|greater)\s+than|in\s+excess\s+of)\b|超过|超出|大于|高于|多于|重于", re.I)
 _REJECT_OVER_RE = re.compile(r"\b(?:not|never)\s+(?:be\s+)?(?:accepted|allowed|permitted)\b|不得(?:进场|入场)|拒收", re.I)
 _NO_SUBJECT_UPPER_RE = re.compile(
     r"\bno\s+(?:[\w'-]+\s+){0,3}(?:" + _ANY_SUBJECT + r")(?![A-Za-z])"
@@ -186,7 +208,7 @@ _SUBMIT_RE = re.compile(r"submi(?:t|ts|tted|ssion)|provide|furnish|prepare|提�
 _SITE_ACCESS_RE = re.compile(
     r"site\s+access|access\s+(?:road|route)|(?:delivery|working|site)\s+hours|delivery\s+(?:times?|windows?)|"
     r"between\s+\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|hrs|hours)(?![A-Za-z])|no\s+deliver(?:y|ies)\s+(?:between|on|before|after|during)|"
-    r"loading\s+bay|height\s+clearance|headroom|(?:vehicles?|lorr(?:y|ies)|trucks?|trailers?)\s+(?:(?:shall|must|may)\s+)?not\s+exceed|"
+    r"(?<![A-Za-z])(?:un|off)?loading\s+bays?|height\s+clearance|headroom|(?:vehicles?|lorr(?:y|ies)|trucks?|trailers?)\s+(?:(?:shall|must|may)\s+)?not\s+exceed|"
     r"not\s+exceeding\s+[\d.]+\s*m(?![A-Za-z])|(?<![A-Za-z])GVW(?![A-Za-z])|gross\s+vehicle\s+weight|axle\s+loads?|road\s+closure|"
     # "Deliveries to site are limited to 08:00 to 17:00", "0800 hrs - 1700 hrs", "vehicles no longer than 12 m"
     r"deliver(?:y|ies)\b[^.;]{0,60}?\b(?:limited|restricted|permitted|allowed)\s+(?:to|between|only)|"
@@ -194,7 +216,43 @@ _SITE_ACCESS_RE = re.compile(
     r"(?<![\d.:])(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:[01]\d|2[0-3])[0-5]\d\s*hrs?)\s*(?:hrs?\s*)?(?:to|-|–|and|until)\s*"
     r"(?:[01]?\d|2[0-3]):?[0-5]\d(?:\s*hrs?(?![A-Za-z]))?(?![\d:]|\.\d)|"
     r"(?:vehicles?|lorr(?:y|ies)|trucks?|trailers?)\s+(?:shall\s+be\s+|must\s+be\s+)?(?:no\s+|not\s+)?(?:longer|wider|higher|taller|heavier)\s+than|"
-    r"traffic\s+management|车辆进场|进场道路|限行|限高|卸货区|送货时间", re.I)
+    r"traffic\s+management|车辆(?:进场|通行)|进场道路|限行|禁行|限高|通行证|卸[货车](?:区|平台|时间|点)|(?<!人员)(?<!队伍)(?<!机械)(?:进场|到场|送货)时间|"
+    r"(?:进入|驶入)(?:施工)?(?:工地|现场|场地)|夜间(?:进场|送货|运输|卸[货车])", re.I)
+# delivery hours in full: "between 9.30 am and 4.30 pm on weekdays", "Monday to Friday, 0930 hrs to 1630 hrs", "每日22:00至次日06:00"
+_DAY = (r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|weekdays?|weekends?|(?:public|school)\s+holidays?|working\s+days?|"
+        r"the\s+eves?\s+of\s+public\s+holidays?)")
+_DAYS = _DAY + r"(?:\s*(?:,|&|/|-|–|to|and|or)\s*(?:(?:and|or)\s+)?" + _DAY + r"){0,6}"
+_CLOCK = (r"(?:(?:2[0-3]|[01]?\d)[.:][0-5]\d|(?:[01]\d|2[0-3])[0-5]\d(?=\s*h)|(?:1[0-2]|0?[1-9])(?=\s*(?:a\.?m|p\.?m|hrs|hours|noon))|noon|midnight)"
+          r"(?:\s*(?:a\.m\.|p\.m\.|(?:am|pm|hrs?|hours|noon|midnight|h)(?![A-Za-z])))?")
+_CN_DAY = r"(?:每日|每天|当日|夜间|晚间|白天|日间|工作日|节假日|周末|(?:周|星期)[一二三四五六日天](?:[至到\-~～、](?:(?:周|星期)?[一二三四五六日天]))*)"
+_CN_CLOCK = r"(?:凌晨|早上|上午|中午|下午|晚上|夜间)?\s*(?:2[0-4]|[01]?\d)(?:[:：][0-5]\d|\s*[点时](?:半|[0-5]?\d分?)?)"
+_HOURS_RE = re.compile(
+    r"(?<![\w.:])(?:" + _DAYS + r"\s*(?:[:,(]\s*)?)?(?:(?:between|from)\s+)?" + _CLOCK + r"\s*(?:to|and|until|till|-|–|—)\s*" + _CLOCK
+    + r"(?![\d:])(?:\s*,?\s*\(?(?:(?:on|from|every)\s+)?(?:(?:all|any|normal)\s+)?" + _DAYS + r")?|"
+    + _CN_DAY + r"?\s*(?:的)?\s*" + _CN_CLOCK + r"\s*(?:至|到|-|–|—|~|～)\s*(?:次日|翌日|第二天|当日)?\s*" + _CN_CLOCK, re.I)
+_NO_DELIVERY_RE = re.compile(r"no\s+deliver(?:y|ies)\b(?:\s+(?:is|are|shall\s+be|will\s+be))?(?:\s+(?:allowed|permitted|accepted|made))?\s+"
+                             r"(?:on|during)\s+(?:any\s+)?" + _DAYS, re.I)
+# how long before a delivery the site is told: "three working days' notice", "notified ... 48 hours in advance", "提前48小时书面通知"
+_COUNT = r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|ten|twelve|fourteen|twenty-four|forty-eight|seventy-two)"
+_NOTICE_RE = re.compile(
+    r"(?<![A-Za-z\d.])" + _COUNT + r"\s*(?:\(\s*\w+\s*\)\s*)?(?:(?:clear|working|calendar|business|full)\s+){0,2}(?:hours?|hrs?|days?|weeks?)\s*['’]?\s*"
+    r"(?:(?:prior|advance|written|advanced)\s+){0,3}(?:notice|notification|in\s+advance|(?:before|prior\s+to)\s+(?:each|every|any|the)\s+deliver(?:y|ies))|"
+    r"提前(?:至少|不少于)?\s*(?:\d{1,3}|[一二两三四五六七八九十]{1,3})\s*个?(?:小时|工作日|日历日|天|日|周)(?:以上)?[^。；;，,\"“”]{0,8}?(?:通知|告知|报备|预约|申请|申报)", re.I)
+_BOOKING_RE = re.compile(r"(?:(?:delivery|vehicle|online|electronic|web-based)\s+){0,2}booking\s+(?:system|portal|platform|slots?)|预约(?:系统|平台)|卸货预约", re.I)
+_DELIVERY_WORD_RE = re.compile(r"deliver|arriv|shipment|d[ei]spatch|vehicle|lorr(?:y|ies)|truck|运输|到货|进场|送货|卸[货车]|发货|交货|车辆", re.I)
+# storage: "no storage of panels on Site", "an off-site yard for two weeks' stock", "现场不提供堆场"
+_STORAGE_RE = re.compile(
+    r"(?<![A-Za-z])(?:stor(?:age|e|ed|ing)(?![A-Za-z])[^.;]{0,60}?\b(?:on|at|off)?[\s-]*sites?\b|(?:no|not)\b[^.;]{0,40}?\bstor(?:age|e|ed|ing)\b|"
+    r"storage\s+(?:yard|area|space|facilit\w+|charges?)|(?:off|on)[\s-]?site\s+(?:storage|store|yard|warehouse)|"
+    r"(?:holding|marshalling|staging|lay[\s-]?down|storage|buffer)\s+(?:yard|area)s?|yards?(?![A-Za-z])|warehous\w*|buffer\s+stock|"
+    r"(?:weeks?|days?|months?)\s*['’]?\s+(?:worth\s+of\s+)?stock(?![A-Za-z]))|堆场|仓库|仓储|存放|堆放|暂存|库存", re.I)
+_PANEL_WORD_RE = re.compile(r"panel|material|goods|stock|deliver|stillage|crate|curtain|板块|构件|材料|到货", re.I)
+_STORED_GOODS_RE = re.compile(r"panel|unit|material|goods|deliver|stillage|crate|facade|façade|curtain|site|板块|构件|材料|货|现场|工地|到货", re.I)
+# "Open-top containers may be used only with the prior written approval of ...": no type the tender offers
+_APPROVAL_RE = re.compile(r"(?<![A-Za-z])(?:with|upon|subject\s+to|without|after|unless|on)(?![A-Za-z])[^.;]{0,50}?(?:approv\w+|consent|permission)|"
+                          r"(?:未?经|取得|征得)[^。；;]{0,24}?(?:批准|同意|许可|认可)|(?:批准|同意)后", re.I)
+_BY_LEAVE_RE = re.compile(r"(?<![A-Za-z])(?:may|can|might|permitted|allowed|accepted|acceptable|considered)(?![A-Za-z])|shall\s+not\s+be\s+used|"
+                          r"不得|方可|可(?:以)?(?:采用|使用|选用)|才能|允许", re.I)
 # a clock-time range is delivery hours only in a clause about deliveries or time, and never after a scale or a ratio
 # ("Shop drawings at scales 1:50 to 1:20", "slopes 1:12 to 1:20" are no delivery hours)
 _TIME_CONTEXT_RE = re.compile(r"deliver|arriv|hours?|(?<![A-Za-z])hrs?(?![A-Za-z])|(?<![A-Za-z])(?:a\.?m|p\.?m)\.?(?![A-Za-z])|"
@@ -203,29 +261,59 @@ _TIME_CONTEXT_RE = re.compile(r"deliver|arriv|hours?|(?<![A-Za-z])hrs?(?![A-Za-z
 _RATIO_WORD_RE = re.compile(r"(?i)scales?|ratios?|slopes?|gradients?|falls?|mix(?:es)?|proportions?|比例|坡度")
 _CRATE_RE = re.compile(_NO_L + r"(?:crat(?:e|es|ed|ing)|timber\s+cases?|wooden\s+cases?|steel\s+frames?|packing\s+cases?)"
                        + _NO_R + r"|木箱|铁架|钢架", re.I)
-# what a handling clause asks for, in words a bid statement can use (tender_parse._PACK_UNMODELLED_RE finds them)
-_HANDLING_LABELS = ((r"a[\s-]?frame|stillage", "A-frame stillages"), (r"upright|vertical|竖放|立放|直立|竖立", "upright transport"),
-                    (r"stack|堆叠|叠放|堆码", "no stacking"), (r"protect|防护", "face protection"), (r"fragile|易碎", "fragile handling"),
-                    (r"防潮|防雨", "weather protection"), (r"熏蒸", "fumigation"))
-# handling asked for in other words: "standing on edge", "returnable steel racks", "nothing placed on top"
-_HANDLING_EXTRA = ((re.compile(r"(?<![A-Za-z])on\s+(?:its\s+|their\s+)?edge(?![A-Za-z])", re.I), "upright transport"),
-                   (re.compile(r"(?<![A-Za-z])racks?(?![A-Za-z])", re.I), "steel racks"),
-                   (re.compile(r"(?:placed|stacked|loaded)\s+on\s+top", re.I), "no stacking"))
+# what a handling clause asks for, in words a bid statement can use. The words are the clause's own: a
+# clause that says "steel stillages" asks for steel stillages, not for A-frames, and a flat rack container is no rack
+_UNIT_ADJECTIVE = (r"(?:purpose[\s-](?:made|built)|returnable|reusable|steel|metal|timber|wooden|galvani[sz]ed|padded|upright|vertical|"
+                   r"transport(?:ation)?|delivery|glazing|glass|custom(?:[\s-]made)?|a[\s-]?frame|dedicated)")
+_STILLAGE_RE = re.compile(r"(?<![A-Za-z])((?:" + _UNIT_ADJECTIVE + r"\s*,?\s+){0,4})(stillages?|a[-‐–\s]?frames?(?!\s+stillage)|(?<!flat )(?<!flat-)racks?)"
+                          r"(?![A-Za-z])", re.I)
+_CN_STILLAGE = (("A[字型形]架", "A-frames"), ("(?:专用|钢制|周转)*(?:铁架|钢架|货架|托架|周转架|玻璃架)", "steel frames"))
+_NOT_BEFORE = r"(?:(?<![A-Za-z])(?:not|no|never|nothing)(?![A-Za-z])(?:\s+[\w-]+){0,3}?\s+|(?:不得|严禁|禁止|不应|不可|不能|不允许|不准|切勿)[^。；;，,]{0,6}?)"
+_HANDLING_LABELS = (
+    # (what the clause says, the label, the label when the clause forbids it)
+    (r"(?<![A-Za-z])(?:upright|vertical(?:ly)?(?!\s+(?:transport|hoist|lift|access|movement)))(?![A-Za-z])|(?<![A-Za-z])on\s+(?:its\s+|their\s+)?edge(?![A-Za-z])|竖放|立放|直立|竖立|竖直|立式|垂直(?:放置|运输|装运)",
+     "upright transport", "no upright transport"),
+    (r"(?<![A-Za-z])(?:laid|lying|lay|stored|transported)\s+(?:down\s+)?flat(?![A-Za-z])|平放|平躺", "laid flat", "not laid flat"),
+    (r"(?<![A-Za-z])(?:double[\s-])?stack(?:ed|ing|able|s)?(?![A-Za-z])|堆叠|叠放|堆码|叠压|(?:placed|stacked|loaded)\s+on\s+top", "stacking rules", "no stacking"),
+    (r"(?:protective|peelable|plastic|PE|polythene)\s+(?:film|sheet(?:ing)?|cover(?:ing|s)?|wrap(?:ping)?)|贴膜|保护膜|覆膜", "protective film", None),
+    (r"(?:rubber|foam|timber|felt)\s+(?:pads?|strips?|spacers?|blocks?|separators?)|(?:corner|edge)\s+protect(?:ors?|ion)|橡胶[条垫]|胶垫|软垫|护角|隔垫",
+     "padding / edge protection", None),
+    (r"(?<![A-Za-z])protect(?:ed|ion|s)?(?![A-Za-z])|防护", "protection", None),
+    (r"(?<![A-Za-z])fragile(?![A-Za-z])|易碎", "fragile handling", None), (r"防潮|防雨", "weather protection", None), (r"熏蒸", "fumigation", None))
+_HANDLING_LABELS = tuple((re.compile(p, re.I), re.compile(_NOT_BEFORE + "(?:" + p + ")", re.I), label, no) for p, label, no in _HANDLING_LABELS)
+_FACE_RE = re.compile(r"(?:glass|panel|finished|exposed)?\s*(?:faces?|surfaces?)(?![A-Za-z])|玻璃面|表面", re.I)
 # how a clause is referred to, the way the tender writes it: "4.9", "4.8.1", "Clause 12", "Part C Clause 12.3(b)", "12.3(b)"
 _REF_RE = re.compile(r"^\s*(?:(?P<part>(?:Part|Section|Appendix|Annex|Schedule|Volume)\s+(?-i:[A-Z]|\d{1,2}|[IVX]{1,5}))\s*[,:\-–—]?\s*)?"
                      r"(?:(?P<word>clause|cl\.|item|para(?:graph)?|article|art\.)\s*)?"
                      r"(?P<num>\d+(?:\.\d+){0,3})(?P<sub>(?:\s*\((?:[a-z]{1,2}|[ivx]{1,5}|\d{1,2})\))*)(?=[\s.:)\-–—,]|$)", re.I)
-# a lettered sub-item: "(a) ...", "b) ...", "(iv) ..."
-_LETTER_RE = re.compile(r"^\s*\(?((?:[a-z]{1,2}|[ivx]{1,5}|\d{1,2}))\)\s+(?=\S)")
-_SECTION_LINE_RE = re.compile(r"^\s*#|^\s*(?:SECTION|PART|CHAPTER|APPENDIX|ANNEX|SCHEDULE|VOLUME)\b", re.I)
+# a sub-item: "(a) ...", "b) ...", "(iv) ...", "(5) ...", full-width "（5）...", "（二）...", "①..."
+_ITEM_RE = re.compile(r"^\s*(?:\(?([a-z]{1,2}|[ivx]{1,5}|\d{1,2})\)(?:\s+(?=\S)|(?=[一-鿿]))|"
+                      r"[（(]\s*([a-z]{1,2}|[ivx]{1,5}|\d{1,2}|[一二三四五六七八九十]{1,3})\s*[)）]\s*(?=\S)|([①-⑳])\s*(?=\S))")
+# "第五条 ...", "四、运输要求", and a plain list number "3. ..." / "3、..."
+_ARTICLE_RE = re.compile(r"^\s*#*\s*(第[一二三四五六七八九十百零\d]{1,5}条)(?=[\s　:：.、]|[一-鿿])")
+_CN_LIST_RE = re.compile(r"^\s*#*\s*([一二三四五六七八九十]{1,3})\s*[、.．]\s*(?=\S)")
+_LIST_NO_RE = re.compile(r"^\s*#*\s*(\d{1,3})\s*[.、．]\s*(?=[^\d\s])")
+_CHAPTER_RE = re.compile(r"^\s*#*\s*(第[一二三四五六七八九十百零\d]{1,5}(?:章|部分|篇|节))\s*(.*)$")
+_SECTION_LINE_RE = re.compile(r"^\s*#|^\s*(?:SECTION|PART|CHAPTER|APPENDIX|ANNEX|SCHEDULE|VOLUME)\b|^\s*第[一二三四五六七八九十百零\d]{1,5}(?:章|部分|篇|节)", re.I)
 # "Table 4-1", "Schedule 3", "Appendix B" - a label with a number or a letter, not "APPENDIX TO THE INSTRUCTIONS"
 _TABLE_LABEL_RE = re.compile(r"^\s*((?i:Table|Schedule|Appendix|Annex)\s+(?:\d[\w.\-–]*|[A-Z](?:[.\-–]?\d[\w.\-–]*)?|[IVX]{1,5}))(?![A-Za-z])")
 _ROW_REF_RE = re.compile(r"\d+(?:\.\d+){0,3}(?:\([a-z0-9]{1,3}\))*|[A-Z]\d{0,2}(?:\.\d+)*")
-# a container size with no type code ("20-foot containers", "40' containers", "40尺柜"): 40 ft is a GP or an HQ, and
-# the planner needs the type, so a clause like this is read as naming a container but not a type to plan in
-_SIZE_ONLY_RE = re.compile(r"(?<![\w.])(20|40|45)\s*-?\s*(?:ft|foot|feet|['’]|尺|英尺)\.?(?:\s*[A-Za-z]+){0,2}?\s*(?:containers?|集装箱|柜)",
-                           re.I)
+# container sizes with no type code ("20-foot containers", "20' or 40' containers", "20'/40' containers", "40尺柜",
+# "container size: 20ft / 40ft"): 40 ft is a GP or an HQ, and the planner needs the type, so a clause like this names a
+# container but not a type to plan in. The whole list is read, every size of it; a code in it stands as "§"
+_SZ = r"(?:20|40|45|二十|四十五|四十)"
+_SZ_UNIT = r"(?:\s*-?\s*(?:ft(?![A-Za-z])|foot(?![A-Za-z])|feet(?![A-Za-z])|footer|['’′´]|英尺|呎|尺))"
+_SZ_ITEM = r"(?:§|(?<![A-Za-z0-9_.§])" + _SZ + r"(?:" + _SZ_UNIT + r"|-)?)"
+_SZ_SEP = r"\s*(?:/|,|，|、|&|(?<![A-Za-z])(?:and/or|and|or)(?![A-Za-z])|或者|或|和|及|与)\s*(?:(?:and|or|或)\s*)?"
+_SZ_LIST = _SZ_ITEM + r"(?:" + _SZ_SEP + _SZ_ITEM + r"){0,5}"
+_SIZE_LIST_RE = re.compile(
+    r"(" + _SZ_LIST + r")(?:\s*[A-Za-z]+){0,2}?\s*(?:的|标准|海运)*(?:containers?|集装箱|货柜|柜)|"
+    r"(?:(?<![A-Za-z])containers?(?![A-Za-z])|集装箱|货柜|柜型|箱型|柜)(?:\s*(?:types?|sizes?|shall|must|may|be|to|is|are|of|in|either|the|used|尺寸|规格|型号|可|"
+    r"采用|选用|使用|应|为|:|：|\(|（|-|–|=)){0,6}\s*(" + _SZ_LIST + r")(?![A-Za-z0-9%]|\.\d)", re.I)
+_SZ_ONE_RE = re.compile(r"(" + _SZ + r")(" + _SZ_UNIT + r")?")
 
+# what the reader stops at in one tender: the "not used" list and a quoted clause are for people to read
+_QUOTE_CHARS = 600
 
 # ---------------------------------------------------------------------------------------------------------
 # tender -> logistics clauses
@@ -233,7 +321,11 @@ _SIZE_ONLY_RE = re.compile(r"(?<![\w.])(20|40|45)\s*-?\s*(?:ft|foot|feet|['’]|
 def _explicit_ref(line: str) -> Optional[Tuple[str, str, bool]]:
     """(id, cite, worded) of a clause reference at the start of a line: "4.9" -> ("4.9", "Clause 4.9"),
     "Part C Clause 12" -> ("Part C Clause 12", "Part C Clause 12"), "12.3(b)" -> ("12.3(b)", "Clause 12.3(b)").
-    A bare number needs a dot ("4.9"), so a list number or a figure at the start of a line is no clause."""
+    A bare number needs a dot ("4.9"), so a list number or a figure at the start of a line is no clause.
+    "第五条" is cited as it stands."""
+    article = _ARTICLE_RE.match(line)
+    if article:
+        return article.group(1), article.group(1), True
     found = _REF_RE.match(line)
     if not found:
         return None
@@ -247,7 +339,77 @@ def _explicit_ref(line: str) -> Optional[Tuple[str, str, bool]]:
     return ident, written, bool(part or word or sub)
 
 
-def _table_ref(label: str, caption: str, row: str, table_line: Optional[int], where: str) -> Tuple[str, str]:
+def _first_words(text: str) -> str:
+    """The first words of a paragraph, to find it by: whole words up to ~50 characters, or 18 Chinese characters.
+    Always printed between quote marks (its own are turned into single ones)."""
+    plain = re.sub(r"\s+", " ", str(text or "")).strip().strip("|# ").replace('"', "'").replace("“", "'").replace("”", "'")
+    chinese = len(re.findall(r"[一-鿿]", plain[:40])) > 8
+    limit = 18 if chinese else 50
+    if len(plain) <= limit:
+        return plain
+    cut = plain[:limit]
+    if not chinese and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:.，；：、") + "..."
+
+
+def _by_words(text: str) -> Tuple[str, str]:
+    """(id, cite) of a paragraph the tender gives no number: its first words, in quote marks. A line number would be
+    ours, not the tender's: nobody finds "line 45" in Word."""
+    words = _first_words(text)
+    return f'"{words}"', f'the paragraph "{words}"'
+
+
+def _title_of(line: str) -> str:
+    """The words of a line without its number, mark or "SECTION 4"."""
+    plain = re.sub(r"^\s*#+\s*", "", line).strip()
+    chapter = _CHAPTER_RE.match(plain)
+    if chapter:
+        return chapter.group(2).strip()
+    plain = re.sub(r"^(?:SECTION|PART|CHAPTER|APPENDIX|ANNEX|SCHEDULE|VOLUME)\s+(?:\d{1,2}|[IVX]{1,5}|[A-Z])(?![A-Za-z])\s*[-–—:.]?\s*", "", plain, flags=re.I)
+    for mark in (_ARTICLE_RE, _CN_LIST_RE, _ITEM_RE):
+        found = mark.match(plain)
+        if found:
+            return plain[found.end():].strip(" 　:：.、")
+    return re.sub(r"^(?:(?:clause|cl\.|item|article|art\.)\s*)?\d+(?:\.\d+){0,4}[.)、]?(?:\s+|(?=[一-鿿]))", "", plain, flags=re.I).strip()
+
+
+def _title_like(line: str) -> bool:
+    """A line that only names a subject ("4.3 集装箱运输", "3.2 Packing, Transport and Delivery to Site"): short, no
+    figure, no word that asks for anything, no full stop. "4.9 No stacking" and "4.8 40HQ containers" are not titles."""
+    title = _title_of(line)
+    return bool(title) and len(title) <= 80 and not re.search(r"\d|[。；;]|[.,，]$", title) and not _REQUIRES_RE.search(title)
+
+
+class _Headings:
+    """The headings a clause stands under. "4.2 包装要求" holds 4.2.1, 4.2.2 and the unnumbered text after it, and ends at
+    4.3; a chapter ends at the next chapter."""
+
+    def __init__(self) -> None:
+        self.chapter = ""
+        self.plain = ""                                 # the last heading without a number
+        self.numbered: List[Tuple[str, str]] = []       # (number, title), outermost first
+
+    def section(self, title: str) -> None:
+        self.chapter, self.plain, self.numbered = title, "", []
+
+    def at(self, number: str) -> None:
+        """A clause with this number begins: headings it is not under end here."""
+        self.numbered = [(n, t) for n, t in self.numbered if number != n and (number + ".").startswith(n + ".")]
+
+    def add(self, number: str, title: str) -> None:
+        if number:
+            self.at(number)
+            self.numbered.append((number, title))
+        else:
+            self.plain = title
+
+    def text(self) -> str:
+        return " / ".join(t for t in (self.chapter, self.plain, *(t for _, t in self.numbered)) if t)
+
+
+def _table_ref(label: str, caption: str, row: str, table_line: Optional[int], where: str,
+               header: Sequence[str] = ()) -> Tuple[str, str]:
     """A table row, cited by its table and row: "Table 4-1, row 4.9"."""
     named = _TABLE_LABEL_RE.match(label or caption or "")
     if named:
@@ -256,6 +418,10 @@ def _table_ref(label: str, caption: str, row: str, table_line: Optional[int], wh
     if caption:
         short = caption if len(caption) <= 60 else caption[:57] + "..."
         return f"table '{short}' row {row}", f"the table under '{short}', row {row}"
+    if header:
+        # no caption: its column names say which table it is (never a line number, which Word does not show)
+        names = _first_words(" / ".join(h for h in header if h))
+        return f'table "{names}" row {row}', f'the table with the columns "{names}", row {row}'
     return f"table at line {table_line} row {row}", f"the table at line {table_line} of {where}, row {row}"
 
 
@@ -284,95 +450,173 @@ def _with_units(header: Sequence[str], cells: Sequence[str]) -> Optional[str]:
     return " | ".join(out) if changed else None
 
 
-class _Lines:
-    """Physical line numbers of the source, so "line N" is the line a person opens the file at."""
+def _number_of(ident: str) -> str:
+    found = re.match(r"\d+(?:\.\d+)*", ident)
+    return found.group(0) if found else ""
 
-    def __init__(self, text: str) -> None:
-        self.lines = [line.strip() for line in (text or "").splitlines()]
-        self.at = 0
 
-    def find(self, snippet: str) -> Optional[int]:
-        key = re.sub(r"\s+", " ", snippet.strip())[:40]
-        if not key:
+class _Items:
+    """The clause a sub-item belongs to. "（5）..." under 4.4 is "4.4 (5)", "(a) ..." under 4.9 is "4.9(a)" as English
+    tenders write it, "①..." under "4.4 (1)" is "4.4 (1) ①"."""
+
+    def __init__(self) -> None:
+        self.parent: Optional[Tuple[str, str]] = None       # (id, cite) of the last numbered clause, article or chapter
+        self.item: Optional[Tuple[str, str]] = None         # the last "(n)" under it: what "①" stands under
+        self.listed = 0                                     # the last "3." counted under the parent
+
+    def set(self, ident: Optional[str], cite: str = "") -> None:
+        self.parent, self.item, self.listed = ((ident, cite or f"Clause {ident}") if ident else None), None, 0
+
+    def ref(self, body: str, parent: Optional[Tuple[str, str]] = None) -> Optional[Tuple[str, str]]:
+        found = _ITEM_RE.match(body)
+        if not found:
             return None
-        for start in (self.at, 0):
-            for index in range(start, len(self.lines)):
-                if key in re.sub(r"\s+", " ", self.lines[index]):
-                    self.at = index
-                    return index + 1
-        return None
+        mark = found.group(1) or found.group(2) or found.group(3)
+        base = parent or self.parent
+        if found.group(3):
+            under = self.item or base
+            if under is None:
+                words = _first_words(body)
+                return f'"{words}"', f'item "{words}"'
+            return f"{under[0]} {mark}", f"{under[1]} {mark}"
+        wide = "（" in found.group(0) or "）" in found.group(0) or not mark.isascii()
+        shown = f" ({mark})" if wide else f"({mark})"
+        if base is None:
+            words = _first_words(body[found.end():])
+            self.item = (f'({mark}) "{words}"', f'item ({mark}) "{words}"')
+        else:
+            self.item = (base[0] + shown, base[1] + shown)
+        return self.item
+
+    def list_number(self, body: str) -> Optional[Tuple[str, str]]:
+        """"3. ..." / "3、...": an item of the clause above when the count began at 1 under it, else an item of its own."""
+        found = _LIST_NO_RE.match(body)
+        chinese = None if found else _CN_LIST_RE.match(body)
+        if chinese:
+            ident = (chinese.group(1) + "、", f"item {chinese.group(1)}、")
+            self.set(*ident)
+            return ident
+        if not found:
+            return None
+        number = int(found.group(1))
+        above = re.search(r"\d+", self.parent[0]) if self.parent else None
+        if self.listed and number == self.listed + 1 and above and number == int(above.group(0)) + 1:
+            # "item 2" with its own 1. and 2., and now "3.": the next of either. Named by its words, not by a guess
+            words = f'item {number} "{_first_words(body[found.end():])}"'
+            self.set(words, words)
+            return words, words
+        if self.parent and (number == 1 or number == self.listed + 1 and self.listed):
+            self.listed, self.item = number, (f"{self.parent[0]} item {number}", f"{self.parent[1]}, item {number}")
+            return self.item
+        ident = (f"item {number}", f"item {number}")
+        self.set(*ident)
+        return ident
 
 
 def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any]]:
-    """The tender as clauses: (id, cite, locator, text).
+    """The tender as clauses: (id, cite, locator, text, heads).
 
-    ``clause`` is the short id ("4.9", "4.9(a)", "Table 4-1 row 4.9", "line 3"); ``cite`` is how a statement names
-    it, the way the tender does: "Clause 4.9", "Clause 4.9(a)" for a lettered item under 4.9, "Part C Clause 12" as
-    written, "Table 4-1, row 4.9" for a table row, and "line 3 of <file>" when the tender gives no number - never an
-    invented "Clause L3". A structured document gives its own clause numbers (tools/tender_document.py)."""
+    ``clause`` is the short id ("4.9", "4.9(a)", "4.4 (5)", "Table 4-1 row 4.9"); ``cite`` is how a statement names it,
+    the way the tender does: "Clause 4.9", "Clause 4.9(a)" for an item under 4.9, "Part C Clause 12" as written, "第五条",
+    "Table 4-1, row 4.9" for a table row. A paragraph without a number is cited by its first words, in quote marks -
+    never by an invented "Clause L3", and not by a line number, which Word does not show. ``heads``: the titles it
+    stands under. ``title``: a bare heading with its clauses below it, which asks for nothing itself. A structured
+    document gives its own clause numbers (tools/tender_document.py)."""
     from packing_assistant.tools import tender_document
 
     where = source or "the tender"
     units: List[Dict[str, Any]] = []
+    heads, items = _Headings(), _Items()
     if tender_document.is_document(text or ""):
         doc = tender_document.read(text or "")
-        lines = _Lines(text)
         grouped: Dict[Tuple[str, int], Dict[str, Any]] = {}
+        tables: Dict[str, bool] = {}
         caption = ""          # "Table 4-1 Container limits" on its own line names the rows under it
         row_no = 0
+        chapter = None
+        last_number = ""
+        article: Optional[Tuple[str, str]] = None       # "第五条", which the document reader does not count
         for piece in doc.pieces:
+            if piece.chapter != chapter:
+                chapter, last_number, article = piece.chapter, "", None
+                heads.section(_title_of(chapter) or chapter)
+                named = _CHAPTER_RE.match(chapter or "")
+                items.set(named.group(1) if named else None, named.group(1) if named else "")
             if piece.kind == "header":
                 row_no = 0              # rows without a number of their own are counted from the header: "row 1"
-            if piece.kind in ("heading", "header"):
                 continue
+            body = piece.text.strip()
+            number = str(piece.number or "").strip()
+            if piece.kind == "heading":
+                if body == piece.chapter or _SECTION_LINE_RE.match(body):
+                    if body != piece.chapter:
+                        heads.section(_title_of(body) or body)
+                    continue
+                if number and number != last_number:
+                    heads.at(number)
+                if _title_like(body) or not _title_of(body):
+                    heads.add(number, _title_of(body))
+                    caption, row_no = (body if _TABLE_LABEL_RE.match(body) else ""), 0
+                    continue
+                # "4.2.1 板块应竖直运输", "4.8 40HQ containers": short, but it asks for something - read as a clause
             if piece.kind != "row":
-                caption = piece.text.strip() if _TABLE_LABEL_RE.match(piece.text.strip()) else ""
+                caption = body if _TABLE_LABEL_RE.match(body) else ""
                 row_no = 0
             else:
                 row_no += 1
             key = (piece.ref, piece.line)
             unit = grouped.get(key)
             if unit is None:
-                body = piece.text.strip()
-                number = str(piece.number or "").strip()
                 context = ""
                 read = None
                 if piece.kind == "row":
                     cells = list(piece.cells)
                     row = number or (cells[0] if cells and _ROW_REF_RE.fullmatch(cells[0] or "") else "")
-                    label = caption or piece.table or piece.heading
-                    at = lines.find(body)
-                    ident, cite = _table_ref(label, label, row or (str(row_no) if row_no else f"at line {at or piece.line}"),
-                                             at, where)
+                    # (the document reader calls every front table 投标人须知前附表, also where the tender does not)
+                    label = caption or (piece.table if tables.setdefault(piece.table, piece.table in text) else "") or piece.heading
+                    ident, cite = _table_ref(label, label, row or str(row_no), piece.line, where, piece.header)
                     context = " ".join([label or "", *piece.header])
                     read = _with_units(list(piece.header), cells)
                 else:
+                    if number != last_number:
+                        # (the items and the text that follow under the same number keep its own title: "4.4 包装要求：")
+                        if number:
+                            heads.at(number)
+                        last_number, article = number, None
+                        items.set(number or None)
                     explicit = _explicit_ref(body)
-                    letter = _LETTER_RE.match(body)
                     if explicit and (explicit[2] or not number):
                         ident, cite = explicit[0], explicit[1]          # "Part C Clause 12", "12.3(b)": as written
-                    elif number:
-                        if letter and not number.endswith(")"):
-                            number = f"{number}({letter.group(1)})"      # "(a)" under 4.9 is 4.9(a)
-                        ident, cite = number, f"Clause {number}"
+                        items.set(ident, cite)
+                        article = (ident, cite) if ident.startswith("第") else None
                     else:
-                        line = lines.find(body)
-                        if piece.page:
-                            ident, cite = f"page {piece.page}" + (f" line {line}" if line else ""), f"page {piece.page} of {where}"
+                        found = None if number.endswith(")") else items.ref(body)
+                        if found:
+                            ident, cite = found                          # "(a)" under 4.9 is 4.9(a), "（5）" is 4.4 (5)
+                        elif article:
+                            ident, cite = article
+                        elif number:
+                            ident, cite = number, f"Clause {number}"
                         else:
-                            line = line or piece.line
-                            item = f"item ({letter.group(1)}), " if letter else ""
-                            ident, cite = (f"({letter.group(1)}) " if letter else "") + f"line {line}", f"{item}line {line} of {where}"
+                            ident, cite = items.list_number(body) or _by_words(body)
+                        if piece.page and '"' in cite:
+                            ident, cite = f"page {piece.page} {ident}", f"page {piece.page} of {where}, {cite}"
+                    if number and not _ITEM_RE.match(body) and (body.endswith((":", "：")) or _title_like(body)):
+                        # "3.2 Packing, Transport and Delivery to Site" (too long for the document's own headings) and
+                        # "4.4 装柜作业应满足下列要求：": what follows stands under it
+                        heads.add(number, _title_of(body))
                 grouped[key] = unit = {"clause": ident, "cite": cite, "locator": piece.ref, "line": piece.line,
-                                       "context": context, "parts": []}
+                                       "context": context, "heads": heads.text(), "number": number, "parts": []}
                 if read:
                     unit["read"] = read
                 units.append(unit)
-            unit["parts"].append(piece.text.strip())
+            unit["parts"].append(body)
         for unit in units:
             unit["text"] = " ".join(p for p in unit.pop("parts") if p)
+            unit["titled"] = not unit["context"] and _title_like(unit["text"])
+            if unit["text"].endswith((":", "：")) and not unit["context"]:
+                unit["lead_in"] = True
     else:
-        parent: Optional[Tuple[str, str]] = None        # the last numbered clause: (id, cite)
         caption = ""
         header: Optional[List[str]] = None
         table_caption, table_line, row_no = "", 0, 0
@@ -390,26 +634,53 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                     continue
                 row_no += 1
                 row = cells[0] if cells and _ROW_REF_RE.fullmatch(cells[0] or "") else str(row_no)
-                ident, cite = _table_ref(table_caption, table_caption, row, table_line, where)
-                units.append({"clause": ident, "cite": cite, "locator": f"L{n}", "line": n, "text": line,
+                ident, cite = _table_ref(table_caption, table_caption, row, table_line, where, header)
+                units.append({"clause": ident, "cite": cite, "locator": f"L{n}", "line": n, "text": line, "heads": heads.text(),
                               "context": " ".join([table_caption, *header]), "read": _with_units(header, cells)})
                 continue
             header = None
-            explicit = _explicit_ref(line)
-            letter = _LETTER_RE.match(line)
-            if explicit:
-                ident, cite = explicit[0], explicit[1]
-                parent = (ident, cite)
-            elif letter and parent:
-                ident, cite = f"{parent[0]}({letter.group(1)})", f"{parent[1]}({letter.group(1)})"
-            elif letter:
-                ident, cite = f"({letter.group(1)}) line {n}", f"item ({letter.group(1)}), line {n} of {where}"
+            unit = {"locator": f"L{n}", "line": n, "text": line, "context": ""}
+            title = _title_like(line)
+            number = ""
+            if _SECTION_LINE_RE.match(line):
+                # a new section: "(a)" below it is not under the last clause
+                heads.section(_title_of(line) or line)
+                named = _CHAPTER_RE.match(line)
+                items.set(named.group(1) if named else None, named.group(1) if named else "")
+                explicit = _explicit_ref(re.sub(r"^#+\s*", "", line))
+                ident, cite = (named.group(1), named.group(1)) if named else _by_words(line)
+                if explicit:
+                    ident, cite = explicit[0], explicit[1]
+                    items.set(ident, cite)
+                    number = _number_of(ident)
+                unit["title"] = title
             else:
-                ident, cite = f"line {n}", f"line {n} of {where}"
-                if _SECTION_LINE_RE.match(line):
-                    parent = None                            # a new section: "(a)" below it is not under the last clause
+                explicit = _explicit_ref(line)
+                if explicit:
+                    ident, cite = explicit[0], explicit[1]
+                    items.set(ident, cite)
+                    number = _number_of(ident)
+                    if number:
+                        heads.at(number)
+                else:
+                    ident, cite = items.ref(line) or items.list_number(line) or _by_words(line)
+            unit.update(clause=ident, cite=cite, heads=heads.text(), number=number, titled=title)
+            if title and not unit.get("title") and not _ITEM_RE.match(line) and not _TABLE_LABEL_RE.match(line):
+                heads.add(number, _title_of(line))
+            elif number and line.endswith((":", "：")):
+                heads.add(number, _title_of(line))          # "4.4 装柜作业应满足下列要求：" - its items are about 装柜 too
+                unit["lead_in"] = True
             caption = line if len(line) <= 80 else ""
-            units.append({"clause": ident, "cite": cite, "locator": f"L{n}", "line": n, "text": line, "context": ""})
+            units.append(unit)
+    # a bare heading asks for nothing when its own clauses follow it ("4.3 集装箱运输" over 4.3.1, "4.9 Container limits"
+    # over (a)); alone, it stays a line a person reads. A short line without a number may be a heading or an item of a
+    # list ("Upright transport"): what it names is still read, it only makes no "not placed" row
+    for unit, after in zip(units, units[1:]):
+        if unit.get("titled") and not unit.get("title"):
+            own, following = unit.get("number") or "", after.get("number") or ""
+            unit["title"] = bool(own and (following.startswith(own + ".") or _ITEM_RE.match(after["text"])))
+        if unit.get("titled") and not unit.get("number"):
+            unit["name_only"] = True
     return [u for u in units if u.get("text")]
 
 
@@ -431,10 +702,10 @@ def _checkpoint() -> None:
 def _mass_figures(text: str) -> List[Tuple[float, int, int]]:
     """Every mass figure in ``text`` as (kg, start, end). Pounds and short / long tons are converted
     (1 lb = 0.45359237 kg); ``text[start:end]`` is the figure as written."""
-    out: List[Tuple[float, int, int]] = []
+    read: List[Tuple[float, int, int]] = []
     money = None
     for m in _MASS_RE.finditer(text):
-        number = float(re.sub(r"[,\s  ]", "", m.group(1)))
+        number = float(re.sub(r"[,\s\u00a0\u2009]", "", m.group(1)))
         unit = re.sub(r"\s+", " ", m.group(2).lower())
         if unit.startswith("pound"):
             # "pay up to 5,000 pounds per container per day" is money: a pound is a mass only in a sentence about mass
@@ -442,14 +713,30 @@ def _mass_figures(text: str) -> List[Tuple[float, int, int]]:
                 money = bool(_MONEY_RE.search(text)) or not _MASS_WORD_RE.search(text)
             if money:
                 continue
+        end = m.end()
         if unit in _IMPERIAL_KG:
             kg = round(number * _IMPERIAL_KG[unit], 1)
         else:
+            if unit == "吨" and text[end:end + 1] == "半":
+                number, end = number + 0.5, end + 1                 # "1吨半"
             kg = number * 1000.0 if unit in _TONNES or unit.startswith("metric") else number
-        if out and _SAME_FIGURE_RE.fullmatch(text, out[-1][2], m.start()) and abs(kg - out[-1][0]) <= 0.03 * max(kg, out[-1][0]):
-            # "20 t (44,092 lbs)", "44,000 lbs (19,958 kg)": the same limit written twice, one figure
+        read.append((kg, m.start(), end))
+    if "吨" in text or "斤" in text or "千克" in text:
+        for m in _CN_MASS_RE.finditer(text):
+            count = _cn_number(m.group(1))
+            if count is None:
+                continue                                            # "百吨": how many hundred it does not say
+            end = m.end()
+            if m.group(2) == "吨" and text[end:end + 1] == "半":
+                count, end = count + 0.5, end + 1
+            read.append((count * (1000.0 if m.group(2) == "吨" else 1.0), m.start(), end))
+        read.sort(key=lambda item: item[1])
+    out: List[Tuple[float, int, int]] = []
+    for kg, start, end in read:
+        if out and _SAME_FIGURE_RE.fullmatch(text, out[-1][2], start) and abs(kg - out[-1][0]) <= 0.03 * max(kg, out[-1][0]):
+            # "20 t (44,092 lbs)", "44,000 lbs (19,958 kg)", "二十二吨（22吨）": the same limit written twice, one figure
             continue
-        out.append((kg, m.start(), m.end()))
+        out.append((kg, start, end))
     if _MASS_WORD_RE.search(text):
         taken = {start for _, start, _ in out}
         for m in _LOWER_MT_RE.finditer(text):
@@ -457,6 +744,29 @@ def _mass_figures(text: str) -> List[Tuple[float, int, int]]:
                 out.append((_number(m.group(1)) * 1000.0, m.start(), m.end()))
         out.sort(key=lambda item: item[1])
     return out
+
+
+def _cn_number(written: str) -> Optional[float]:
+    """"二十二" -> 22, "两" -> 2, "一万五千" -> 15000, "二点五" -> 2.5, "2.2万" -> 22000. None when it is no count ("百")."""
+    tail = {"千": 1000.0, "万": 10000.0}.get(written[-1:])
+    if written[:1].isascii():
+        return float(written[:-1]) * tail if tail else float(written)
+    whole, _, part = written.partition("点")
+    if whole[:1] in "百千万":
+        return None
+    total = section = digit = 0
+    for ch in whole:
+        if ch in "十百千":
+            section += (digit or 1) * {"十": 10, "百": 100, "千": 1000}[ch]
+            digit = 0
+        elif ch == "万":
+            total, section, digit = (total + section + digit) * 10000, 0, 0
+        else:
+            digit = "零一二三四五六七八九".find(ch.replace("〇", "零").replace("两", "二"))
+    value = float(total + section + digit)
+    if part:
+        value += float("0." + "".join(str("零一二三四五六七八九".find(c.replace("〇", "零"))) for c in part))
+    return value
 
 
 def _number(written: str) -> float:
@@ -616,14 +926,12 @@ def _upper_bound(sentence: str) -> bool:
     return False
 
 
-def _mass_limits(body: str, context: str = "") -> Dict[str, Any]:
+def _mass_limits(body: str, context: str = "", in_chapter: bool = False) -> Dict[str, Any]:
     """The mass limits a clause sets, sorted by what they limit. A limit on a stillage, a crate, a piece or a crane
     lift is a per-package limit and a truck's is a vehicle limit: neither is ever compared with a container's gross
     mass. A figure in a sentence that reads like a transport limit but names none of these is returned as not placed,
     for a person - it never disappears. So does a sentence too dense to read figure by figure ("dense": its figure
     count and length; MAX_FIGURES_PER_SENTENCE, MAX_SENTENCE_CHARS)."""
-    import bisect
-
     out: Dict[str, Any] = {"container": [], "basis": [], "written": {}, "package": [], "package_subjects": [], "vehicle": [],
                            "unplaced": [], "implausible": [], "pending": [], "dense": []}
     # the clause as a whole is about transport or packing ("Containers: 40HQ only. ... the terminal accepts up to 32 t")
@@ -641,7 +949,8 @@ def _mass_limits(body: str, context: str = "") -> Dict[str, Any]:
         if not figures:
             continue
         # "Each 40HQ shall not exceed 26 t": a container type code is a container term too
-        transport = bool(clause_transport or _TRANSPORT_RE.search(plain) or _names_container(plain))
+        # ... and under a packing / transport heading a limit needs no transport word of its own ("4.3.2 每件不得超过2吨")
+        transport = bool(clause_transport or _TRANSPORT_RE.search(plain) or _names_container(plain) or (in_chapter and limit))
         if len(figures) > MAX_FIGURES_PER_SENTENCE or len(sentence.strip()) > MAX_SENTENCE_CHARS:
             # only a sentence whose figures could be read as a limit (placed or not placed below) goes to a person
             if (limit and (massy or transport)) or (transport and massy):
@@ -744,45 +1053,184 @@ def _names_container(text: str) -> bool:
     return bool(_CONTAINER_TERM_RE.search(text) or _CODES[0].search(text) or _GP_RE.search(text))
 
 
-def logistics_clauses(text: str, source: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Every clause of the tender that sets a logistics requirement, with its kinds and what it states.
+def _refuses(sentence: str) -> bool:
+    """The "not" of a mass limit ("the payload of each 40HQ shall not exceed 22 t") refuses no type."""
+    from packing_assistant.tools.tender_parse import _REFUSE_RE
 
-    ``source``: the tender's file name, so a clause without a number is cited as "line N of <file>".
-    Nothing with a mass or container term in a transport or packing context disappears: a clause (or a sentence of
-    one) that the reader cannot place in a kind becomes an "unplaced" clause, which build_checks turns into a row
-    for a person that quotes it."""
-    from packing_assistant.tools.tender_parse import _CONTAINER_RE, _LASHING_RE, _PACK_UNMODELLED_RE, _REFUSE_RE, _container_codes
+    return bool(_REFUSE_RE.search(_LIMIT_NOT_RE.sub(" ", sentence)))
+
+
+_FT_DOT_RE = re.compile(r"(?i)(?<=[\d\s-])(ft|foot)\.(?=\s*[a-z(/,])")         # "40 ft. containers": no end of a sentence
+
+
+def _sizes_in(text: str) -> set:
+    """Every container size named without a type: "20' or 40' containers" -> {"20 ft", "40 ft"}. "20' or 40' GP" gives
+    20 ft too: the type stands after the last size only, and a person reads whether it is meant for both."""
+    from packing_assistant.tools.tender_parse import _CN_SIZE, _CONTAINER_RE
+
+    plain = _FT_DOT_RE.sub(r"\1", _GP_RE.sub("§", _CONTAINER_RE.sub("§", text)))
+    sizes = set()
+    for found in _SIZE_LIST_RE.finditer(plain):
+        listed = [m for m in _SZ_ONE_RE.finditer(found.group(1) or found.group(2) or "")]
+        # "20 or 40 containers" is a count: one size of the list must carry its unit ("20 or 40 ft", "20/40尺") or stand
+        # beside a type code ("20 or 40' HC")
+        if any(m.group(2) for m in listed) or ("§" in found.group(0) and listed):
+            sizes |= {f"{_CN_SIZE.get(m.group(1), m.group(1))} ft" for m in listed}
+    return sizes
+
+
+def _container_types(body: str) -> Dict[str, List[str]]:
+    """What a clause says about container types: named, allowed, refused (a sentence that also says not / no), by_leave
+    ("only with the prior written approval of ..." - not a type the tender offers) and sizes without a type."""
+    from packing_assistant.tools.tender_parse import _container_codes
 
     def codes_in(part: str) -> set:
         return _container_codes(part) | {f"{m.group(1)}GP" for m in _GP_RE.finditer(part)}
 
+    codes, sizes = codes_in(body), _sizes_in(body)
+    refused: set = set()
+    by_leave: set = set()
+    if codes or sizes:
+        # a code in a sentence that also says not / no / excluded: the sentence may refuse it ("20GP containers are not
+        # accepted") or not ("40HQ containers, which shall not be stacked"); the tool does not decide which
+        for sentence in re.split(r"(?<=[;。；])\s*|(?<=[.])\s+", _FT_DOT_RE.sub(r"\1", body)):
+            if _APPROVAL_RE.search(sentence) and _BY_LEAVE_RE.search(sentence):
+                # "Panels shall be delivered in 40HQ, and open-top containers may be used only with approval": the part
+                # that speaks of approval, when it names a type itself; else the whole sentence
+                parts = [p for p in re.split(r"[,，]\s*|(?<![A-Za-z])(?:but|while|whereas)(?![A-Za-z])", sentence)
+                         if _APPROVAL_RE.search(p) or _BY_LEAVE_RE.search(p)]
+                named = set().union(*(codes_in(p) | _sizes_in(p) for p in parts)) if parts else set()
+                by_leave |= named or (codes_in(sentence) | _sizes_in(sentence))
+            elif _refuses(sentence):
+                refused |= codes_in(sentence) | _sizes_in(sentence)
+    offered = (codes | sizes) - by_leave
+    return {"named": sorted((codes - by_leave) | (refused - by_leave)), "refused": sorted(refused - by_leave),
+            "allowed": sorted((codes & offered) - refused), "sizes": sorted((sizes & offered) - refused), "by_leave": sorted(by_leave)}
+
+
+def _handling_terms(body: str) -> List[str]:
+    """What a clause asks of the packaging, in the clause's own words: "steel stillages", "A-frames", "upright transport",
+    "no stacking", "protective film". "Flat rack containers" are containers, not racks."""
+    out: List[str] = []
+    for found in _STILLAGE_RE.finditer(body):
+        noun = found.group(2).lower().rstrip("s")
+        words = re.sub(r"[\s,]+", " ", found.group(1)).strip().lower()
+        noun = "A-frame" if re.match(r"a[-‐–\s]?frame", noun) else noun
+        words = re.sub(r"\ba[\s-]?frame\b", "A-frame", words)
+        out.append(f"{words} {noun}s".strip())
+    # "each stillage" beside "purpose-made steel stillages" is the same thing
+    out = [t for t in dict.fromkeys(out) if not any(o != t and o.endswith(" " + t) for o in out)]
+    for pattern, english in _CN_STILLAGE:
+        found = re.search(pattern, body)
+        if found:
+            out.append(f"{english} ({found.group(0)})")
+    for pattern, forbidden, label, no in _HANDLING_LABELS:
+        if pattern.search(body):
+            if label == "protection" and _FACE_RE.search(body):
+                label = "face protection"
+            out.append(no if no and forbidden.search(body) else label)
+    return out
+
+
+def asks_for_stillages(terms: Sequence[str]) -> bool:
+    """Whether handling terms ask for upright transport or for a frame that holds the panels."""
+    return any(t == "upright transport" or re.search(r"stillages|A-frames|racks|steel frames", t) for t in terms)
+
+
+_MAX_TERMS = 12         # terms of one clause a statement lists; a tender clause has a handful
+_VAGUE_HOURS_RE = re.compile(r"(?i)delivery hours|(?:working|site) hours|(?:进场|到场|送货|卸[货车])时间|(?:进入|驶入)(?:施工)?(?:工地|现场|场地)")
+
+
+def _access_terms(body: str) -> List[str]:
+    """Site access terms in the clause's own words, delivery hours in full ("delivery hours between 9.30 am and 4.30 pm
+    on weekdays"), in the order the clause gives them."""
+    found: List[Tuple[int, str]] = []
+    hours = []
+    timed = bool(_TIME_CONTEXT_RE.search(body))
+    for m in _HOURS_RE.finditer(body):
+        written = re.sub(r"\s+", " ", m.group(0)).strip(" ,(的")
+        # clock times only: "1:50 to 1:100" is a drawing scale, "4.10 to 4.12" are clauses
+        if not timed or _RATIO_WORD_RE.search(body, max(0, m.start() - 40), m.start()):
+            continue
+        if not re.search(r"(?i)a\.?m|p\.?m|hrs?|hours|noon|midnight|[:：点时]", written):
+            continue
+        hours.append(m.span())
+        found.append((m.start(), f"delivery hours {written}"))
+    for m in _NO_DELIVERY_RE.finditer(body):
+        hours.append(m.span())
+        written = re.sub(r"\s+", " ", m.group(0))
+        found.append((m.start(), written[:1].lower() + written[1:]))
+    hours.sort()
+    starts = [a for a, _ in hours]
+    for m in _SITE_ACCESS_RE.finditer(body):
+        before = bisect.bisect_left(starts, m.end())
+        if before and hours[before - 1][1] > m.start():
+            continue                    # part of the delivery hours already read in full
+        if m.group(0)[:1].isdigit() and (not timed or _RATIO_WORD_RE.search(body, max(0, m.start() - 40), m.start())):
+            continue
+        found.append((m.start(), _access_label(m.group(0))))
+    terms = list(dict.fromkeys(t for _, t in sorted(found)))
+    # "delivery hours" (or 进场时间) says less than "delivery hours 08:00 to 17:00": the specific one is kept
+    vague = _VAGUE_HOURS_RE if any(t.startswith("delivery hours ") for t in terms) else None
+    terms = [t for t in terms if not (vague and vague.fullmatch(t))]
+    return terms[:_MAX_TERMS] + ([f"and {len(terms) - _MAX_TERMS} more"] if len(terms) > _MAX_TERMS else [])
+
+
+def _notice_terms(body: str) -> List[str]:
+    """How a delivery is announced: "three working days' notice", "48 hours in advance", "delivery booking system"."""
+    if not _DELIVERY_WORD_RE.search(body):
+        return []
+    return list(dict.fromkeys(re.sub(r"\s+", " ", m.group(0)).strip() for pattern in (_NOTICE_RE, _BOOKING_RE)
+                              for m in pattern.finditer(body)))
+
+
+def _storage_text(body: str) -> str:
+    """The sentences of a clause that say where panels may be kept: "no storage on Site", "an off-site holding yard"."""
+    said = [s.strip() for s in _SENTENCE_RE.split(body) if s and _STORAGE_RE.search(s) and _STORED_GOODS_RE.search(s)]
+    return (_quote(body) if len(body) <= 300 else _quote(" ... ".join(said), 400)) if said else ""
+
+
+def logistics_clauses(text: str, source: Optional[str] = None, *,
+                      not_used: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Every clause of the tender that sets a logistics requirement, with its kinds and what it states.
+
+    ``source``: the tender's file name (a page of a PDF is cited with it).
+    ``not_used``: a list that receives the clauses standing under a packing / transport / delivery heading that the reader
+    found no use for, with their text - so that a requirement it does not know is still in front of a person.
+    A clause inherits the context of its headings: "4.2.1 ...A字架竖直放置" needs no 包装 of its own under "4.2 包装要求".
+    Nothing with a mass or container term in a transport or packing context disappears: a clause (or a sentence of
+    one) that the reader cannot place in a kind becomes an "unplaced" clause, which build_checks turns into a row
+    for a person that quotes it."""
+    from packing_assistant.tools.tender_parse import _CONTAINER_RE, _LASHING_RE
+
     found: List[Dict[str, Any]] = []
     # every row of a table shares its caption and header: what they say is read once per table, not once per row
     arounds: Dict[str, Tuple[bool, bool]] = {}
+    chapters: Dict[str, bool] = {}
     for unit in _clause_units(text, source):
         _checkpoint()
         # a table row is read with its column's unit ("5" under "Max gross mass (t)" is 5 t); the row is quoted as written
-        body = unit.get("read") or unit["text"]
+        # (long runs of spaces read as one: the patterns below are written for words, not for layout)
+        body = re.sub(r"\s{2,}", " ", unit.get("read") or unit["text"])
         around = unit.get("context") or ""
         if around not in arounds:
             arounds[around] = (bool(_CONTEXT_RE.search(around)), bool(_TRANSPORT_RE.search(around)))
         around_context, around_transport = arounds[around]
-        context = bool(around_context or _CONTEXT_RE.search(body))
+        under = unit.get("heads") or ""
+        if under not in chapters:
+            chapters[under] = bool(_LOGISTICS_HEADING_RE.search(_TENDER_PAPERS_RE.sub(" ", under)) and not _TENDER_PAPERS_RE.search(under))
+        in_chapter = chapters[under]
+        if unit.get("title") is True:
+            continue                    # a bare heading: its clauses are read, it asks for nothing itself
+        own_context = bool(around_context or _CONTEXT_RE.search(body))
+        context = own_context or in_chapter
         kinds: List[str] = []
         detail: Dict[str, Any] = {}
-        codes = codes_in(body)
-        sizes = sorted({f"{m.group(1)} ft" for m in _SIZE_ONLY_RE.finditer(_GP_RE.sub(" ", _CONTAINER_RE.sub(" ", body)))})
-        if codes or sizes:
-            refused = set()
-            # a code in a sentence that also says not / no / excluded: the sentence may refuse it ("20GP containers are
-            # not accepted") or not ("40HQ containers, which shall not be stacked"); the tool does not decide which
-            for sentence in re.split(r"(?<=[.;。；])\s*", body):
-                # the "not" of a mass limit ("the payload of each 40HQ shall not exceed 22 t") refuses no type
-                if _REFUSE_RE.search(_LIMIT_NOT_RE.sub(" ", sentence)):
-                    refused |= codes_in(sentence)
+        types = _container_types(body)
+        if types["named"] or types["sizes"] or types["by_leave"]:
             kinds.append("container_type")
-            detail.update(named=sorted(codes), refused=sorted(refused), allowed=sorted(codes - refused), sizes=sizes)
-        limits = _mass_limits(body, around)
+            detail.update(types)
+        limits = _mass_limits(body, around, in_chapter)
         if limits["container"]:
             kinds.append("gross_mass")
             bases = list(dict.fromkeys(limits["basis"]))
@@ -790,15 +1238,15 @@ def logistics_clauses(text: str, source: Optional[str] = None) -> List[Dict[str,
         if limits["package"]:
             kinds.append("per_package_limit")
             detail.update(package_limits_kg=sorted(set(limits["package"])),
-                          package_subjects=list(dict.fromkeys(limits["package_subjects"])))
+                          package_subjects=list(dict.fromkeys(limits["package_subjects"])),
+                          package_pairs=sorted({(_noun(w), kg) for w, kg in zip(limits["package_subjects"], limits["package"])}))
         securing = sorted({m.group(0) for m in _LASHING_RE.finditer(body)} | {m.group(0) for m in _SECURING_EXTRA_RE.finditer(body)},
                           key=str.lower)
-        if securing and context:
+        # under a packing heading alone, "secured" may be a bond: the word must be one of lashing
+        if securing and (own_context or (in_chapter and any(not re.match(r"(?i)secur", t) for t in securing))):
             kinds.append("securing")
             detail["securing_terms"] = securing
-        words = {m.group(0).lower() for m in _PACK_UNMODELLED_RE.finditer(body)}
-        unmodelled = [label for pattern, label in _HANDLING_LABELS if any(re.search(pattern, w, re.I) for w in words)]
-        unmodelled += [label for pattern, label in _HANDLING_EXTRA if pattern.search(body) and label not in unmodelled]
+        unmodelled = _handling_terms(body)
         if unmodelled and context:
             kinds.append("handling")
             detail["unmodelled"] = unmodelled
@@ -806,14 +1254,21 @@ def logistics_clauses(text: str, source: Optional[str] = None) -> List[Dict[str,
             kinds.append("crating")
         if _SEQUENCE_RE.search(body) and context:
             kinds.append("delivery_sequence")
-        access = {_access_label(m.group(0)) for m in _SITE_ACCESS_RE.finditer(body)
-                  if not m.group(0)[:1].isdigit()
-                  or (_TIME_CONTEXT_RE.search(body) and not _RATIO_WORD_RE.search(body, max(0, m.start() - 40), m.start()))}
-        # "delivery hours" says less than "delivery hours 08:00 to 17:00": the specific one is kept
-        access = sorted((a for a in access if not any(b != a and b.startswith(a + " ") for b in access)), key=str.lower)
+            detail["sequence_terms"] = list(dict.fromkeys(re.sub(r"\s+", " ", m.group(0)).lower() for m in _SEQUENCE_RE.finditer(body)))[:6]
+        access = _access_terms(body)
+        notice = _notice_terms(body)
+        if notice:
+            detail["notice_terms"] = notice
+            if "delivery_sequence" not in kinds:
+                access += notice
         if access or limits["vehicle"]:
             kinds.append("site_access")
             detail.update(access_terms=access, vehicle_limits_kg=sorted(set(limits["vehicle"])))
+        # ("no storage of flammable liquids on site" is no storage of panels)
+        stored = _storage_text(body) if _STORAGE_RE.search(body) and (own_context or in_chapter or _PANEL_WORD_RE.search(body)) else ""
+        if stored:
+            kinds.append("storage")
+            detail["storage_text"] = stored
         if _PLAN_RE.search(body) and _SUBMIT_RE.search(body):
             kinds.append("logistics_plan_submission")
             detail["plan_asked"] = _PLAN_RE.search(body).group(0)
@@ -823,7 +1278,8 @@ def logistics_clauses(text: str, source: Optional[str] = None) -> List[Dict[str,
         term = bool(container_term or _mass_figures(plain) or _MASS_WORD_RE.search(plain))
         # a type code is transport ("Each 40HQ ..."); the bare word "container" is not ("Refuse containers ...")
         transport = bool(around_transport or _TRANSPORT_RE.search(_CONTAINER_TERM_RE.sub(" ", plain))
-                         or _CONTAINER_RE.search(plain) or _GP_RE.search(plain))
+                         or _CONTAINER_RE.search(plain) or _GP_RE.search(plain)
+                         or (in_chapter and _LIMIT_RE.search(plain) and _mass_figures(plain)))
         if limits["dense"]:
             # too many figures in one sentence to read them one by one: the clause goes to a person as a whole
             kinds.append("unplaced")
@@ -833,7 +1289,7 @@ def logistics_clauses(text: str, source: Optional[str] = None) -> List[Dict[str,
             if "unplaced" not in kinds:
                 kinds.append("unplaced")
             detail["unplaced_text"] = " ... ".join(limits["unplaced"])
-        elif not kinds and term and (transport or (_STRONG_CONTAINER_RE.search(plain) and _LIMIT_RE.search(plain))) and not (
+        elif not kinds and not unit.get("name_only") and term and (transport or (_STRONG_CONTAINER_RE.search(plain) and _LIMIT_RE.search(plain))) and not (
                 _TABLE_LABEL_RE.match(plain) and len(plain.split()) <= 8 and not _mass_figures(plain)):
             # (a table's caption, "Table 4-1 Container limits", is read with its rows, not as a requirement)
             # "The VGM of each container ... shall not exceed the MGW on the CSC plate": no figure, still a limit
@@ -843,10 +1299,28 @@ def logistics_clauses(text: str, source: Optional[str] = None) -> List[Dict[str,
             detail["limits_written"] = {_kg(kg): written for kg, written in limits["written"].items()}
         if kinds:
             found.append({**unit, "kinds": kinds, **detail, "sha256": _sha(unit["text"].encode("utf-8"))})
+        elif in_chapter and not_used is not None and not (
+                unit.get("lead_in") or unit.get("name_only") or _SECTION_LINE_RE.match(unit["text"])
+                or (_TABLE_LABEL_RE.match(unit["text"]) and len(unit["text"].split()) <= 8)):
+            not_used.append({"clause": unit["clause"], "cite": unit["cite"], "locator": unit["locator"],
+                             "heading": _quote(under, 160), "text": _quote(unit["text"], _QUOTE_CHARS)})
     return found
 
 
-_CHOOSE = "a person chooses the type and names it in the request (e.g. 'in 40HQ')"
+_CHOOSE = "Choose one in the Container type box and press the button again."
+
+
+def _and(words: Sequence[str]) -> str:
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else list(words))
+
+
+def _offers(clause: Dict[str, Any], code: Optional[str]) -> bool:
+    """Whether the clause allows this type: it names it, or it names its size without a type and the code is the plain
+    (general purpose) container of that size. "20' containers" allows a 20GP; "40' containers" does not say that a high
+    cube is accepted, so a 40HQ stays a question for a person."""
+    if not code or code in (clause.get("refused") or []):
+        return False
+    return code in (clause.get("allowed") or []) or (code.endswith("GP") and f"{code[:2]} ft" in (clause.get("sizes") or []))
 
 
 def _ref(clause: Dict[str, Any]) -> str:
@@ -871,13 +1345,16 @@ def _ref_of(clauses: Sequence[Dict[str, Any]], ident: Optional[str]) -> str:
 
 
 _NOUN = {"crane": "lift", "cranes": "lift", "lifting": "lift", "lifts": "lift", "hoist": "lift", "hoists": "lift", "swl": "lift",
-         "塔吊": "lift", "起重": "lift", "吊": "lift", "木箱": "crate", "托盘": "pallet", "单件": "piece", "构件": "piece", "板块": "panel"}
+         "塔吊": "lift", "起重": "lift", "吊": "lift", "木箱": "crate", "托盘": "pallet", "单件": "piece", "每件": "piece", "构件": "piece",
+         "包装件": "package", "铁架": "frame", "钢架": "frame", "货架": "frame", "托架": "frame", "板块": "panel"}
 
 
 def _noun(word: str) -> str:
     word = word.lower()
     if word in _NOUN:
         return _NOUN[word]
+    if re.match(r"a[字型形]架|a[-‐–\s]?frame", word):
+        return "A-frame"
     return word[:-1] if word.endswith("s") and not word.endswith("ss") else word
 
 
@@ -889,10 +1366,10 @@ def _quote(text: str, limit: int = 300) -> str:
 def container_decision(clauses: Sequence[Dict[str, Any]], known: Optional[Sequence[str]] = None,
                        requested: Optional[str] = None) -> Dict[str, Any]:
     """Which container type the plan is made for, and why: the type the request names, else the tender's clause,
-    else 40HQ by default - said so.
+    else 40HQ by default - said so (the program did not recognise one; that is not "the tender names none").
 
     A type the planner cannot model, several types, a size with no type ("40 ft containers") or a code in a sentence
-    that also says not / no: no plan, a person decides - and says the type in the request. The planner's own list of
+    that also says not / no: no plan, a person chooses. The planner's own list of
     types is the only list (pack_ship_solve.known_container_types)."""
     if known is None:
         from packing_assistant.tools.pack_ship_solve import known_container_types
@@ -904,18 +1381,27 @@ def container_decision(clauses: Sequence[Dict[str, Any]], known: Optional[Sequen
         if code not in known:
             return {"type": None, "source": "request", "clause": None, "named": code, "tender": tender,
                     "reason": f"The request names {code}; the planner can only model {', '.join(known)}. No plan was made."}
-        same = tender.get("type") == code
-        return {"type": code, "source": "request", "clause": tender.get("clause") if same else None, "tender": tender,
-                "reason": f"Container type {code} named in the request"
-                          + (f"; {_ref_of(clauses, tender['clause'])} names the same type." if same and tender.get("clause")
-                             else f" (the ITT: {tender['reason']})")}
-    naming = [c for c in clauses if "container_type" in c["kinds"]]
+        same = next((c for c in clauses if "container_type" in c["kinds"] and _offers(c, code)), None)
+        others = [c for c in clauses if "container_type" in c["kinds"] and (c.get("named") or c.get("sizes")) and not _offers(c, code)]
+        said = (f"; {_ref(same)} " + ("names the same type." if code in (same.get("allowed") or []) else
+                                      f"names {code[:2]} ft containers.") if same else
+                f"; {_refs(others)} {'name' if len(others) > 1 else 'names'} "
+                f"{', '.join(dict.fromkeys(n for c in others for n in (c.get('named') or []) + (c.get('sizes') or [])))}." if others else
+                "; the program did not recognise a container type in the tender.")
+        return {"type": code, "source": "request", "clause": same["clause"] if same else None, "tender": tender,
+                "reason": f"Container type {code} chosen by a person{said}"}
+    # a type the tender only lets in "with the prior written approval" is not a type it offers
+    naming = [c for c in clauses if "container_type" in c["kinds"] and (c.get("named") or c.get("sizes"))]
     if not naming:
+        leave = [c for c in clauses if c.get("by_leave")]
         return {"type": DEFAULT_CONTAINER, "source": "default", "clause": None,
-                "reason": f"No container type (20GP / 40GP / 40HQ / 45HQ / OT / FR) was found in the ITT; the plan uses "
-                          f"{DEFAULT_CONTAINER}, the planner's default."}
+                "reason": "The program did not recognise a container type in the tender (20GP / 40GP / 40HQ / 45HQ, open top, flat rack); "
+                          f"the plan uses {DEFAULT_CONTAINER}, the planner's default."
+                          + (f" {_cap(_refs(leave))} allows {', '.join(sorted({t for c in leave for t in c['by_leave']}))} only with approval."
+                             if leave else "")}
     allowed = sorted({code for c in naming for code in c.get("allowed") or []})
-    sizes = sorted({size for c in naming for size in c.get("sizes") or []})
+    # "40' high cube" in one clause and "each 40' container" in the next is one type, not two
+    sizes = sorted({size for c in naming for size in c.get("sizes") or []} - {f"{code[:2]} ft" for code in allowed})
     refs = ", ".join(c["clause"] for c in naming)
     said = _cap(_refs(naming))
     if len(allowed) == 1 and not sizes:
@@ -930,18 +1416,22 @@ def container_decision(clauses: Sequence[Dict[str, Any]], known: Optional[Sequen
                 "reason": f"Container type {code} taken from {_ref(chosen)}."}
     if not allowed and sizes:
         refused = sorted({code for c in naming for code in c.get("refused") or []})
+        planned = {s: [k for k in known if k.startswith(s[:2])] for s in sizes}
+        if len(sizes) > 1:
+            why = f"{said} names {_and(sizes)} containers. The tender allows more than one container type. {_CHOOSE}"
+        else:
+            why = (f"{said} names {sizes[0]} containers without the type" + (f" ({' or '.join(planned[sizes[0]])})" if planned[sizes[0]] else "")
+                   + f". {_CHOOSE}")
         return {"type": None, "source": "tender_clause", "clause": refs, "named": ", ".join(sizes + refused),
-                "reason": f"{said} names {' / '.join(sizes)} containers without the type (GP or HQ) the planner needs. "
-                          f"No plan was made: {_CHOOSE}."}
+                "reason": why}
     if not allowed:
         refused = sorted({code for c in naming for code in c.get("refused") or []})
         return {"type": None, "source": "tender_clause", "clause": refs, "named": ", ".join(refused),
-                "reason": f"{said} names {', '.join(refused)} in a sentence that also says not / no / excluded; the tool "
-                          f"does not decide whether that allows or excludes it. No plan was made: {_CHOOSE}."}
+                "reason": f"{said} names {', '.join(refused)} in a sentence that also says not / no / excluded; the program "
+                          f"does not decide whether that allows or excludes it. Read the clause. {_CHOOSE}"}
     options = allowed + [s for s in sizes]
     return {"type": None, "source": "tender_clause", "clause": refs, "named": ", ".join(options),
-            "reason": f"{said} names {', '.join(options)}; which one to plan for is a person's choice. No plan was made: "
-                      f"{_CHOOSE}."}
+            "reason": f"{said} names {', '.join(options)}. The tender allows more than one container type. {_CHOOSE}"}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -986,6 +1476,81 @@ def heaviest_container(per_container: Sequence[Dict[str, Any]], container_type: 
             "max_gross_kg": round(cargo + tare, 1) if tare is not None else None, "containers": len(per_container)}
 
 
+def list_totals(materials: Sequence[Dict[str, Any]], reading: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Rows, pieces and mass of the panel list and its heaviest panel, plan or no plan: the first thing a person checks
+    against their own sum. The reader's own totals (reading: rows_used, pieces, total_kg) win where it gives them.
+    ``unread``: rows whose count or mass could not be used, so the totals are not the whole list."""
+    from packing_assistant.tools.pack_ship_solve import _first_written, _weight_cell
+
+    pieces, mass, unread = 0, 0.0, 0
+    heaviest: Optional[Tuple[float, str]] = None
+    for m in materials or []:
+        count = _weight_cell(_first_written(m, "quantity", "数量", "qty"))
+        count = 1.0 if count is None and not (m.get("meta") or {}).get("quantity_invalid") else count
+        unit = _weight_cell(_first_written(m, "weight_kg", "单重_kg"))
+        total = _weight_cell(_first_written(m, "total_weight_kg", "总重_kg"))
+        usable = count is not None and count == count and count >= 1 and not (m.get("meta") or {}).get("quantity_invalid")
+        if usable:
+            pieces += int(count)
+        if not (unit and unit > 0) and total and total > 0 and usable:
+            unit = total / count
+        if not usable or not (unit and unit > 0):
+            unread += 1
+            continue
+        mass += unit * count
+        if heaviest is None or unit > heaviest[0]:
+            heaviest = (round(unit, 1), str(m.get("id") or m.get("name") or ""))
+    read = reading or {}
+    return {"rows": read.get("rows_used") if read.get("rows_used") is not None else len(materials or []),
+            "pieces": read.get("pieces") if read.get("pieces") is not None else pieces,
+            "total_kg": round(float(read["total_kg"] if read.get("total_kg") is not None else mass), 1),
+            "heaviest_panel_kg": heaviest[0] if heaviest else None, "heaviest_panel": heaviest[1] if heaviest else None, "unread": unread}
+
+
+def totals_sentence(totals: Optional[Dict[str, Any]]) -> str:
+    """"60 rows, 184 pieces, 67,328 kg" - and, when rows are missing from it, that they are."""
+    if not totals or not totals.get("rows"):
+        return ""
+    count = lambda n, word: f"{_kg(n)} {word}{'' if n == 1 else 's'}"      # noqa: E731
+    return (f"{count(totals['rows'], 'row')}, {count(totals['pieces'], 'piece')}, {_kg(totals['total_kg'])} kg"
+            + (f" ({count(totals['unread'], 'row')} that must be fixed first {'is' if totals['unread'] == 1 else 'are'} not fully in these figures)" if totals.get("unread") else ""))
+
+
+def heaviest_unit(plan: Optional[Dict[str, Any]], totals: Optional[Dict[str, Any]]) -> Tuple[Optional[float], str]:
+    """The mass of the heaviest packed unit (stillage or crate with its panels) and how sure it is: "" as the planner
+    gives it; "at most": the most panels one stillage holds x the heaviest panel + the stillage; "at least": the average
+    crate of the container where that is highest (the planner gave containers, not crates). (None, "") without a plan."""
+    model = (plan or {}).get("packaging_model") or {}
+    for given in (model.get("heaviest_unit_kg"), (plan or {}).get("heaviest_unit_kg")):
+        if given:
+            return round(float(given), 1), ""
+    panel = (totals or {}).get("heaviest_panel_kg")
+    if model.get("kind") == "stillage" and panel and model.get("panels_per_unit"):
+        most = float(panel) * int(model["panels_per_unit"]) + float(model.get("tare_kg_each") or 0)
+        cap = model.get("max_gross_kg")
+        return round(min(most, float(cap)) if cap else most, 1), "at most"
+    average = [float(c.get("cargo_kg") or 0) / int(c["boxes"]) for c in (plan or {}).get("per_container") or [] if c.get("boxes")]
+    return (round(max(average), 1), "at least") if average and max(average) > 0 else (None, "")
+
+
+_ONE_PANEL = ("panel", "piece", "unit", "item")
+
+
+def stillage_option(clauses: Sequence[Dict[str, Any]], panels_per_stillage: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """What the planner is told about stillages: ``packing_options["panel_stillage"]``. Given when a clause asks for upright
+    transport, stillages or A-frames, or when a person says how many panels one stillage holds. The mass limit is the
+    tender's own limit per stillage, crate, package or lift (the lowest one), never the limit per container or panel."""
+    asking = [c for c in clauses if asks_for_stillages(c.get("unmodelled") or [])]
+    if not asking and panels_per_stillage is None:
+        return None
+    limits = [(kg, c) for c in clauses for noun, kg in c.get("package_pairs") or [] if noun not in _ONE_PANEL]
+    limit, clause = min(limits, key=lambda pair: pair[0]) if limits else (None, None)
+    source = [_ref(clause)] if clause else [_refs(asking)] if asking else []
+    if panels_per_stillage is not None:
+        source.append(f"{panels_per_stillage} panels per stillage, given by a person")
+    return {"max_gross_kg": limit, "panels_per_stillage": panels_per_stillage, "source": "; ".join(source)}
+
+
 def _kg(value: Any) -> str:
     try:
         number = float(value)
@@ -1021,18 +1586,56 @@ def _placeholder(owner: str, body: str) -> str:
     return f"[TO CONFIRM by {owner}: {body}]"
 
 
+def _not_complete(plan: Dict[str, Any], ctype: Optional[str], unit: str) -> str:
+    """Why a plan states no count: crates are left over. A search that stopped at its own limit says so - that is not
+    "the cargo does not fit"."""
+    per = plan.get("per_container") or []
+    search = plan.get("search") or {}
+    placed = sum(int(item.get("boxes") or 0) for item in per)
+    stopped = search.get("stopped_at") or len(per)
+    needed = search.get("needed_at_least")
+    return (f"the loading plan is not complete: {len(per)} x {ctype} containers hold {placed} of the {plan.get('n_boxes')} {unit}s. "
+            f"The program stopped at {stopped} containers"
+            + (", a limit of the program and not of the cargo" if search.get("reason") == "limit" else "")
+            + (f"; at least {needed} are needed" if needed and needed > stopped else "")
+            + ". Link a shorter list (one zone or floor at a time) or choose a larger container type")
+
+
+def list_caveats(reading: Optional[Dict[str, Any]], limit: int = 4) -> Tuple[List[str], List[str]]:
+    """What the count does not hold, from how the list was read: (left out, assumed). Left out: other sheets that look
+    like a list, rows with a mark or a quantity that were not planned. Assumed: "no quantity column: 1 piece per row"."""
+    from packing_assistant.tools.pack_ship_solve import cell_text
+
+    read = reading or {}
+    out = [f"sheet {cell_text(s.get('name'))} ({s.get('rows')} rows) was not read" for s in read.get("sheets_not_read") or []
+           if s.get("looks_like_list")]
+    rows = read.get("rows_not_used") or []
+    if rows:
+        shown = "; ".join(f"row {r.get('row')}" + (f" {cell_text(r['mark'])}" if r.get("mark") else "") + (f" ({r['why']})" if r.get("why") else "")
+                          for r in rows[:limit])
+        out.append(f"{len(rows)} row{'s are' if len(rows) > 1 else ' is'} not in the plan: {shown}" + ("; ..." if len(rows) > limit else ""))
+    return out, [str(a.get("text")).rstrip(".") for a in read.get("assumptions") or [] if a.get("text")]
+
+
 def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], plan: Optional[Dict[str, Any]],
-                 panel_list: str) -> List[Dict[str, Any]]:
-    """The rows of the logistics response. Never "covered" without a plan figure that shows it."""
+                 panel_list: str, *, totals: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """The rows of the logistics response. Never "covered" without a plan figure that shows it. ``totals``: rows, pieces
+    and mass of the panel list (list_totals), stated whether or not a plan was made."""
     checks: List[Dict[str, Any]] = []
     solved = bool(plan and plan.get("ok") and plan.get("source") == "solver")
     # a plan that does not fit (can_fit is not true) leaves crates unplaced: it evidences no type, count or mass
     fits = solved and plan.get("can_fit") is True
     by_kind = {kind: [c for c in clauses if kind in c["kinds"]] for kind in ("container_type", "gross_mass", "per_package_limit",
                                                                               "securing", "handling", "crating", "delivery_sequence",
-                                                                              "site_access", "logistics_plan_submission", "unplaced")}
+                                                                              "site_access", "storage", "logistics_plan_submission", "unplaced")}
+    model = (plan or {}).get("packaging_model") or {}
+    unit = "stillage" if model.get("kind") == "stillage" else "crate"       # what the planner packed the panels in
+    unit_kg, unit_sure = heaviest_unit(plan if fits else None, totals)
+    panel_kg = (totals or {}).get("heaviest_panel_kg")
     handling = by_kind["handling"]
     stillage_words = list(dict.fromkeys(w for c in handling for w in c.get("unmodelled") or []))
+    # "purpose-made steel stillages" in one clause and "each stillage" in the next are the same stillages
+    stillage_words = [w for w in stillage_words if not any(o != w and o.endswith(" " + w) for o in stillage_words)]
     unmodelled_packing = bool(handling)
     if decision.get("type") is None:
         no_plan_why = decision.get("reason")
@@ -1041,18 +1644,17 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
 
         rows = [f"{cell_text(r.get('id') or r.get('name'))} ({r.get('reason')})" + (f" in row {r['sheet_row']}" if r.get("sheet_row") else "")
                 for r in (plan or {}).get("needs_human") or [] if isinstance(r, dict)]
-        no_plan_why = (f"no plan ({(plan or {}).get('error') or 'not run'}): {(plan or {}).get('detail') or ''}".strip(": ")
+        detail = (plan or {}).get("detail") or ""
+        detail = "; ".join(dict.fromkeys(str(d) for d in detail)) if isinstance(detail, (list, tuple)) else str(detail)
+        no_plan_why = (f"no plan ({(plan or {}).get('error') or 'not run'}): {detail}".strip(": ")
                        + (f"; panel-list rows a person must fix first: {', '.join(rows[:6])}" + (" ..." if len(rows) > 6 else "")
                           if rows else ""))
     ctype = (plan or {}).get("container_type") if solved else decision.get("type")
     cons = (plan or {}).get("conservation") or {}
     per = (plan or {}).get("per_container") or []
-    placed = sum(int(item.get("boxes") or 0) for item in per)
-    no_fit_why = (f"the loading plan does not fit: {len(per)} x {ctype} containers hold {placed} of the {plan.get('n_boxes')} "
-                  f"crates (the planner's lower bound is {plan.get('n0')}, binding constraint {plan.get('binding_constraint')})"
-                  if solved and not fits else "")
+    no_fit_why = _not_complete(plan, ctype, unit) if solved and not fits else ""
     if decision.get("source") == "request" and decision.get("type"):
-        type_source = "the request"
+        type_source = "a person"
     elif decision.get("source") == "tender_clause" and decision.get("type"):
         type_source = _ref_of(clauses, decision["clause"])
     else:
@@ -1060,15 +1662,25 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
 
     # container type: one row per clause that names one; a default is its own row
     deciding = next((c for c in by_kind["container_type"] if c["clause"] == decision.get("clause")), None)
-    for clause in by_kind["container_type"] or [None]:
+    naming = [c for c in by_kind["container_type"] if c.get("named") or c.get("sizes")]
+    for clause in by_kind["container_type"] if naming else [None, *by_kind["container_type"]]:
+        leave = ", ".join((clause or {}).get("by_leave") or [])
+        if clause is not None and clause not in naming:
+            # "open-top or flat rack containers only with the prior written approval": not offered, so nothing to state
+            why = f"{_ref(clause)} allows {leave} containers only with approval"
+            checks.append(_check("container_type", clause, "human_required",
+                                 _placeholder("logistics", why + (f". The plan uses {ctype} and none of them" if solved and ctype not in
+                                                                  clause["by_leave"] else "") + "; ask for the approval if one is needed"),
+                                 {"with_approval_only": leave, "plan_container_type": ctype if solved else None}, why, True))
+            continue
         named = ", ".join((clause.get("named") or []) + (clause.get("sizes") or [])) if clause else ""
         if clause is None:
             figures = {"container_type": ctype, "source": decision.get("source")}
             if solved:
-                why = (f"The ITT names no container type. The loading plan uses {ctype}, "
-                       + ("the type named in the request. " if decision.get("source") == "request" else "the planner's default. "))
+                why = (f"The program did not recognise a container type in the tender. The loading plan uses {ctype}, "
+                       + ("the type a person chose. " if decision.get("source") == "request" else "the planner's default. "))
                 checks.append(_check("container_type", None, "human_required",
-                                     why + _placeholder("logistics", "container type to be offered"
+                                     why + _placeholder("logistics", "read the tender for a container type and confirm the type to be offered"
                                                         + (f"; {no_fit_why}" if no_fit_why else "")),
                                      figures, decision["reason"], True))
             else:
@@ -1077,20 +1689,30 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             continue
         figures = {"clause_names": named, "plan_container_type": ctype if solved else None, "type_source": type_source,
                    "can_fit": plan.get("can_fit") if solved else None}
+        if leave:
+            figures["with_approval_only"] = leave
+        only_by_leave = f" {leave} containers need approval and are not offered." if leave else ""
         if solved and not fits:
             checks.append(_check("container_type", clause, "gap",
-                                 _placeholder("logistics", f"container type ({_ref(clause)} names {named}): {no_fit_why}; "
-                                                           "re-plan before the type is offered"),
+                                 _placeholder("logistics", f"container type ({_ref(clause)} names {named}): {no_fit_why}. "
+                                                           "The type is offered once a complete plan shows it"),
                                  figures, no_fit_why, True))
-        elif solved and ctype in (clause.get("allowed") or []) and decision.get("type") == ctype:
+        elif solved and _offers(clause, ctype) and decision.get("type") == ctype:
+            by_name = ctype in (clause.get("allowed") or [])
             checks.append(_check("container_type", clause, "covered",
                                  f"{_cap(_ref(clause))}: the panels will be shipped in {ctype} containers. The loading plan "
-                                 f"was computed for {ctype}, the type taken from {type_source}"
-                                 + ("." if type_source == _ref(clause) else f", which {_ref(clause)} also names."),
-                                 figures, "plan container_type equals the type the clause names", False))
+                                 f"was computed for {ctype}, "
+                                 + (f"chosen by a person; {_ref(clause)} names {named}." if type_source == "a person" else
+                                    f"the type taken from {type_source}" + ("." if type_source == _ref(clause) else
+                                                                            f", which {_ref(clause)} also names."))
+                                 + only_by_leave,
+                                 figures, "plan container_type equals the type the clause names" if by_name else
+                                 "the plan's type has the size the clause names", False))
         elif solved:
             why = (f"{_cap(_ref(clause))} names {named}; the plan was made in {ctype}"
-                   + (" (the engine changed the requested type)" if decision.get("type") and ctype != decision.get("type") else ""))
+                   + (" (the engine changed the requested type)" if decision.get("type") and ctype != decision.get("type") else "")
+                   + (f". The clause does not say whether a high cube {ctype[:2]} ft container is accepted"
+                      if ctype.endswith("HQ") and f"{ctype[:2]} ft" in (clause.get("sizes") or []) else ""))
             checks.append(_check("container_type", clause, "human_required", _placeholder("logistics", why + "."), figures, why, True))
         else:
             checks.append(_check("container_type", clause, "human_required",
@@ -1100,22 +1722,40 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
     # containers used: the count, tied to the clause the type came from
     count_clause = deciding
     if solved:
-        n, n0 = plan.get("containers_used"), plan.get("n0")
+        n = plan.get("containers_used")
+        search = plan.get("search") or {}
         types = sorted({t for item in plan.get("per_container") or [] for t in (item.get("box_types") or {})})
-        figures = {"containers_used": n, "container_type": ctype, "n0": n0, "pieces": cons.get("pieces_in"),
-                   "cargo_net_kg": cons.get("kg_in"), "panel_list": panel_list, "crates": plan.get("n_boxes"),
+        figures = {"containers_used": n, "container_type": ctype, "pieces": cons.get("pieces_in"),
+                   "cargo_net_kg": cons.get("kg_in"), "panel_list": panel_list, unit + "s": plan.get("n_boxes"),
                    "can_fit": plan.get("can_fit")}
+        if model.get("panels_per_unit"):
+            figures["panels_per_unit"] = model["panels_per_unit"]
+        if not fits:
+            # the number the search stopped at is no container count: it is not printed as one
+            figures.pop("containers_used")
+            figures["stopped_at"] = search.get("stopped_at") or n
+        left_out, assumed = list_caveats(((plan.get("parse") or {}).get("reading")))
         where = f"{_cap(_ref(count_clause))}: t" if count_clause else "T"
         if not fits:
             # crates are left out of the containers: no count is stated, only why
             text = _placeholder("logistics", f"number of containers for the {cons.get('pieces_in')} items "
-                                             f"({_kg(cons.get('kg_in'))} kg net) of panel list {panel_list}: {no_fit_why}; "
-                                             "re-plan before any count is stated")
-            checks.append(_check("containers_used", count_clause, "gap", text, figures, "the plan does not fit", True))
+                                             f"({_kg(cons.get('kg_in'))} kg net) of panel list {panel_list}: {no_fit_why}. "
+                                             "No count is stated until then")
+            checks.append(_check("containers_used", count_clause, "gap", text, figures, "the plan is not complete", True))
         else:
             text = (f"{where}he loading plan places the {cons.get('pieces_in')} items ({_kg(cons.get('kg_in'))} kg net) of panel list "
-                    f"{panel_list} in {n} x {ctype} containers (the planner's lower bound is {n0}); every piece and kilogram on the list is "
-                    f"in a crate (conservation check {cons.get('pieces_in')} -> {cons.get('pieces_out')} pieces).")
+                    f"{panel_list} in {n} x {ctype} containers; every piece and kilogram "
+                    + ("the program read" if left_out else "on the list")
+                    + f" is in a {unit} (conservation check {cons.get('pieces_in')} -> {cons.get('pieces_out')} pieces).")
+            if model.get("text"):
+                text += f" {_cap(str(model['text']).strip().rstrip('.'))}."
+            elif cons.get("pieces_in") and cons.get("pieces_in") == plan.get("n_boxes") and plan["n_boxes"] > (n or 0):
+                text += " The plan puts each panel in a crate of its own; stillages that hold several panels usually need fewer containers."
+            needed = search.get("needed_at_least")
+            if needed and n and needed <= n:
+                text += f" The search ended at {search.get('stopped_at') or n} containers, where everything fits; at least {needed} are needed."
+            if assumed:
+                text += " Assumed when the list was read: " + "; ".join(assumed) + "."
             status, note, placeholder = "covered", "count from the loading plan", False
             if decision.get("type") and ctype != decision["type"]:
                 status, note = "human_required", f"plan made in {ctype}, not the {decision['type']} asked for"
@@ -1124,21 +1764,36 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             else:
                 if unmodelled_packing:
                     refs = _refs(handling)
-                    text += (f" The count rests on the planner's own crate model ({plan.get('n_boxes')} crates, {len(types)} crate "
-                             f"type{'s' if len(types) != 1 else ''}, listed in {PLAN_FILE}); "
-                             + _placeholder("logistics", f"re-confirm the count once the packaging of {refs} "
-                                                         f"({', '.join(stillage_words)}) is sized - it is not modelled"))
-                    status, note = "partial", f"crate model, not the packaging {refs} asks for"
+                    if unit == "stillage":
+                        text += " " + _placeholder("the packing designer", f"confirm the stillage (size, own mass, panels per stillage) and what "
+                                                   f"else {refs} asks for ({', '.join(stillage_words)}) before the count is used - the "
+                                                   "stillage is the planner's assumption")
+                    else:
+                        text += (f" The count rests on the planner's own crate model ({plan.get('n_boxes')} crates, {len(types)} crate "
+                                 f"type{'s' if len(types) != 1 else ''}, listed in {PLAN_FILE}); "
+                                 + _placeholder("logistics", f"re-confirm the count once the packaging of {refs} "
+                                                             f"({', '.join(stillage_words)}) is sized - it is not modelled"))
+                    status, note = "partial", (f"the planner's own stillage, not a design for {refs}" if unit == "stillage" else
+                                               f"crate model, not the packaging {refs} asks for")
                 if not count_clause:
                     # the type came from the request or the default, not from a clause the count could satisfy
-                    status, note = "human_required", "no clause names the planned container type; the count answers no clause"
-                    text += " " + _placeholder("logistics", f"the ITT does not name {ctype}; confirm the container type before "
-                                                            "this count is stated")
+                    status, note = "human_required", "the program found no clause that names the planned container type"
+                    text += " " + _placeholder("logistics", f"the program found no clause that names {ctype}; confirm the container "
+                                                            "type before this count is stated")
                     placeholder = True
+                if assumed and status == "covered":
+                    status, note = "partial", "the list was read with an assumption"
+            if left_out:
+                status, note, placeholder = "human_required", "part of the panel list is not in the count", True
+                text += " " + _placeholder("logistics", "the count leaves out part of the panel list: " + "; ".join(left_out))
             checks.append(_check("containers_used", count_clause, status, text, figures, note, placeholder))
     else:
         checks.append(_check("containers_used", count_clause, "human_required",
-                             _placeholder("logistics", f"number of containers. {no_plan_why}"), {"containers_used": None}, no_plan_why, True))
+                             _placeholder("logistics", "number of containers" + (f" for panel list {panel_list} ({totals_sentence(totals)})"
+                                                                                 if totals_sentence(totals) else "") + f". {no_plan_why}"),
+                             {"containers_used": None, **({"rows": totals["rows"], "pieces": totals["pieces"],
+                                                           "cargo_net_kg": totals["total_kg"]} if totals_sentence(totals) else {})},
+                             no_plan_why, True))
 
     # gross mass per loaded container, against each limit
     for clause in by_kind["gross_mass"]:
@@ -1178,7 +1833,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 over = round(compared - limit, 1)
                 checks.append(_check("gross_mass", clause, "gap",
                                      head + f" The {label} exceeds the limit by {_kg(over)} kg: the plan does not meet "
-                                     f"{_ref(clause)}. " + _placeholder("logistics", "re-plan before this statement can be made"),
+                                     f"{_ref(clause)}. " + _placeholder("logistics", "put less in each container and plan again before this statement can be made"),
                                      figures, f"over the limit by {_kg(over)} kg", True))
             continue
         margin = round(limit - compared, 1)
@@ -1207,7 +1862,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 known_gross = f" (the plan's heaviest container: {_kg(figures['max_gross_kg'])} kg gross, tare approximate)"
         others = [c for c in by_kind["per_package_limit"] + by_kind["unplaced"]]
         checks.append(_check("gross_mass", None, "human_required",
-                             _placeholder("logistics", "no gross-mass limit per loaded container was recognised in the ITT" + known_gross
+                             _placeholder("logistics", "no gross-mass limit per loaded container was recognised in the tender" + known_gross
                                           + ". A person checks the tender for a container mass limit (VGM, payload, maximum gross "
                                             "weight, a crane or road limit) before any container mass is stated"
                                           + (f"; see also {_refs(others)}" if others else "")),
@@ -1218,14 +1873,29 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         limits = clause.get("package_limits_kg") or []
         subject = " / ".join(dict.fromkeys(_noun(w) for w in clause.get("package_subjects") or [])) or "package"
         figures = {"limit_kg": limits[0] if len(limits) == 1 else limits, "limit_per": subject,
-                   "crates": plan.get("n_boxes") if solved else None}
-        checks.append(_check("per_package_limit", clause, "human_required",
+                   unit + "s": plan.get("n_boxes") if solved else None,
+                   # what the limit is about: when a panel or a packed unit gets heavier, this statement must be read again
+                   "heaviest_panel_kg": panel_kg, "heaviest_unit_kg": unit_kg}
+        pairs = clause.get("package_pairs") or [(subject, x) for x in limits]
+        over = []
+        if panel_kg:
+            over += [f"the heaviest panel alone ({_kg(panel_kg)} kg) is over the {_kg(kg)} kg per {noun}" for noun, kg in pairs if panel_kg > kg]
+        if unit_kg and unit_sure != "at most" and not over:
+            over += [f"the heaviest {unit} of the plan ({'at least ' if unit_sure else ''}{_kg(unit_kg)} kg) is over the {_kg(kg)} kg per {noun}"
+                     for noun, kg in pairs if noun not in _ONE_PANEL and unit_kg > kg]
+        known = [f"the heaviest panel on the list weighs {_kg(panel_kg)} kg"] if panel_kg else []
+        if unit_kg:
+            known.append(f"the heaviest {unit} of the plan weighs {unit_sure + ' ' if unit_sure else ''}{_kg(unit_kg)} kg "
+                         f"(the planner's own {unit}, not a design)")
+        checks.append(_check("per_package_limit", clause, "gap" if over else "human_required",
                              _placeholder("the packing designer",
                                           f"{_ref(clause)} limits each {subject} to {' / '.join(_kg(x) + ' kg' for x in limits)}. "
                                           f"That is a limit per {subject}, not per container: it is not compared with any "
-                                          "container's gross mass. The planner reports no mass per crate, stillage or lift, so a "
-                                          "person checks each one against it"),
-                             figures, "per-package limit; not modelled", True))
+                                          "container's gross mass. "
+                                          + (_cap("; ".join(over)) + ". " if over else "")
+                                          + (_cap(" and ".join(known)) + ". " if known and not over else "")
+                                          + f"A person checks each {subject} against the limit"),
+                             figures, "over the limit" if over else "per-package limit; a person checks it", True))
 
     # not modelled: securing, handling, delivery sequence
     for clause in by_kind["securing"]:
@@ -1239,22 +1909,30 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                              figures, "not modelled", True))
     if not by_kind["securing"]:
         checks.append(_check("securing", None, "human_required",
-                             _placeholder("a competent person", "no cargo securing / lashing clause was recognised in the ITT. Every "
+                             _placeholder("a competent person", "no cargo securing / lashing clause was recognised in the tender. Every "
                                                                  "container still needs a lashing plan (CTU Code), designed and signed "
                                                                  "separately; the planner does not model securing"),
                              {"mid50": (plan or {}).get("mid50") if solved else None}, "no securing clause recognised", True))
     for clause in handling:
         words = ", ".join(clause.get("unmodelled") or [])
-        stillage = "A-frame stillages" in (clause.get("unmodelled") or [])
-        checks.append(_check("handling", clause, "human_required",
-                             _placeholder("logistics", f"{words} ({_ref(clause)}). Not modelled: "
-                                          + ("the planner has no A-frame stillage size, tare or capacity, and " if stillage else "the planner ")
-                                          + "does not model upright, no-stacking or protection rules"),
+        frame = next((re.sub(r"s(?=$| \()", "", w) for w in clause.get("unmodelled") or [] if re.search(r"stillages|A-frames|racks|steel frames", w)), "")
+        if unit == "stillage" and frame:
+            why = ("The plan stands the panels in a stillage of its own size, which is an assumption and not a design; the planner does not "
+                   "check no-stacking or protection rules")
+        else:
+            why = ("Not modelled: " + (f"the planner has no {frame} size, tare or capacity, and " if frame else "the planner ")
+                   + "does not model upright, no-stacking or protection rules")
+        checks.append(_check("handling", clause, "human_required", _placeholder("logistics", f"{words} ({_ref(clause)}). {why}"),
                              {"asks_for": words}, "not modelled", True))
     for clause in by_kind["delivery_sequence"]:
         figures = {"rows_per_container": _rows_per_container(plan) if solved else None}
+        asked = [t for t in clause.get("sequence_terms") or [] if re.match(r"just|call", t)] + (clause.get("notice_terms") or [])
+        if asked:
+            figures["asks_for"] = ", ".join(asked)
         checks.append(_check("delivery_sequence", clause, "human_required",
-                             _placeholder("the project manager", f"delivery sequence ({_ref(clause)}). Not modelled: the "
+                             _placeholder("the project manager", f"delivery sequence ({_ref(clause)}"
+                                                                   + (f"; the clause asks for {', '.join(asked)}" if asked else "")
+                                                                   + "). Not modelled: the "
                                                                    "plan loads by packing, not by the installation programme"
                                                                    + (f" (plan: {figures['rows_per_container']})" if solved else "")),
                              figures, "not modelled", True))
@@ -1262,15 +1940,26 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
     for clause in by_kind["site_access"]:
         terms = ", ".join(clause.get("access_terms") or [])
         vehicle = clause.get("vehicle_limits_kg") or []
+        gross = heaviest_container(per, ctype)["max_gross_kg"] if vehicle and fits and per else None
+        over = gross is not None and any(gross > x for x in vehicle)
         said = "; ".join(p for p in (terms, ("vehicle mass " + " / ".join(_kg(x) + " kg" for x in vehicle)) if vehicle else "") if p)
-        checks.append(_check("site_access", clause, "human_required",
+        checks.append(_check("site_access", clause, "gap" if over else "human_required",
                              _placeholder("the project manager", f"site access and delivery constraints of {_ref(clause)} ({said}). "
                                           "Not modelled: the plan does not check vehicle size or weight, delivery hours or "
                                           "loading-bay clearance"
-                                          + ("; a vehicle's gross weight includes the vehicle, so it is never compared with a "
-                                             "container's gross mass" if vehicle else "")),
-                             {"access_terms": terms or None, "vehicle_limit_kg": (vehicle[0] if len(vehicle) == 1 else vehicle) or None},
-                             "not modelled", True))
+                                          + ("; a vehicle's gross weight includes the vehicle, so a pass is never read from a "
+                                             "container's gross mass" if vehicle else "")
+                                          + (f". The heaviest planned container alone is {_kg(gross)} kg gross"
+                                             + (", already over the vehicle limit" if over else "; the truck and trailer come on top")
+                                             if gross is not None else "")),
+                             {"access_terms": terms or None, "vehicle_limit_kg": (vehicle[0] if len(vehicle) == 1 else vehicle) or None,
+                              **({"max_gross_kg": gross} if vehicle else {})},
+                             "over the vehicle limit" if over else "not modelled", True))
+    for clause in by_kind["storage"]:
+        checks.append(_check("storage", clause, "human_required",
+                             _placeholder("the project manager", f"storage ({_ref(clause)}): \"{clause['storage_text']}\". The plan does not cover "
+                                          "storage; a person decides where the panels wait between the port and the site, and who pays"),
+                             {"quoted": clause["storage_text"]}, "not modelled", True))
     for clause in by_kind["logistics_plan_submission"]:
         asked = clause.get("plan_asked") or "packing / logistics plan"
         if fits:
@@ -1362,12 +2051,44 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
 # ---------------------------------------------------------------------------------------------------------
 # stay linked: compare with the previous record
 
+#: statements a loading plan answers: with a new list and no plan they are all open again
+_HEADLINE = ("containers_used", "max_cargo_kg", "max_gross_kg", "rows", "pieces", "cargo_net_kg", "container_type", "limit_kg",
+             "heaviest_panel_kg", "heaviest_unit_kg")
+_ON_THE_PLAN = ("containers_used", "gross_mass", "per_package_limit", "crate_structure", "delivery_sequence", "logistics_plan_submission")
+
+
+def _when(stamp: Any) -> str:
+    """"2026-12-24 17:50 (UTC+8)" of a record's UTC time, on this computer's clock."""
+    try:
+        local = datetime.fromisoformat(str(stamp)).astimezone()
+    except ValueError:
+        return str(stamp or "an unknown time")
+    hours = (local.utcoffset().total_seconds() if local.utcoffset() else 0) / 3600
+    return f"{local:%Y-%m-%d %H:%M} (UTC{hours:+g})"
+
+
+def _pair(a: Any, b: Any, had: bool, has: bool) -> str:
+    """"6 -> 8" for people: a figure that is not there reads "no plan" (that run made none) or "not stated"."""
+    return " -> ".join(("no plan" if not plan else "not stated") if value is None else _kg(value) for value, plan in ((a, had), (b, has)))
+
+
+def _unread_columns_moved(previous: Dict[str, Any], current: Dict[str, Any]) -> List[str]:
+    """Columns the program does not read (楼层, Zone) whose content is not the same as in the previous run."""
+    old = (previous.get("panel_list_reading") or {}).get("unread_columns_digest")
+    new = (current.get("panel_list_reading") or {}).get("unread_columns_digest")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return []               # one of the runs did not look: nothing can be said
+    return [str(c) for c in dict.fromkeys([*new, *old]) if old.get(c) != new.get(c)]
+
+
 def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
             earlier_exports: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
     """What moved since the previous record, statement by statement. None when there is no previous record.
 
     ``earlier_exports``: Word copies an earlier run left in the folder. A Word export never overwrites (a person may
-    have edited it), so the old statements live on in them: they are named, not deleted."""
+    have edited it), so the old statements live on in them: they are named, not deleted.
+    ``compared_with`` names the earlier run (its files, its time, whether it had a plan). A list that changed while no
+    plan was made is never "no statement changed": the change could not be checked, and that is what is said."""
     if previous is None:
         return None
     if not isinstance(previous, dict) or previous.get("schema") != SCHEMA:
@@ -1377,11 +2098,16 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
                                                                        zip(ids, current.get("statements") or [])],
                 "needs_reconfirmation": ids,
                 "summary": "the previous link record could not be read: every statement (" + ", ".join(ids) + ") needs confirmation"}
+    had, has = bool(previous.get("plan")), bool(current.get("plan"))
+    files = previous.get("inputs") or {}
+    compared_with = {"panel_list": (files.get("panel_list") or {}).get("name"), "tender": (files.get("tender") or {}).get("name"),
+                     "generated_at": previous.get("generated_at"), "had_plan": had}
     inputs = []
     for key, label in (("tender", "tender"), ("panel_list", "panel list"), ("plan", "plan")):
         old, new = (previous.get("inputs") or {}).get(key) or {}, (current.get("inputs") or {}).get(key) or {}
         if old.get("sha256") != new.get("sha256"):
-            names = f" ({old.get('name')} -> {new.get('name')})" if old.get("name") != new.get("name") else ""
+            gone = "no plan" if key == "plan" else "no file"
+            names = f" ({old.get('name') or gone} -> {new.get('name') or gone})" if old.get("name") != new.get("name") else ""
             inputs.append({"input": key, "label": label + names, "old_sha256": old.get("sha256"), "new_sha256": new.get("sha256")})
     old_keys = [s.get("key") for s in previous.get("statements") or []]
     new_keys = [s.get("key") for s in current.get("statements") or []]
@@ -1390,7 +2116,7 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
         # pair would drop out of every list. Nothing is matched: every statement is re-confirmed
         ids = [s["id"] for s in current.get("statements") or []]
         doubled = sorted({k for k in old_keys if old_keys.count(k) > 1} | {k for k in new_keys if new_keys.count(k) > 1})
-        return {"previous_generated_at": previous.get("generated_at"), "inputs_changed": inputs or
+        return {"previous_generated_at": previous.get("generated_at"), "compared_with": compared_with, "inputs_changed": inputs or
                 [{"input": "record", "label": "statement keys not unique"}],
                 "changed": [], "unchanged": [], "withdrawn": [], "new": [{"id": s["id"], "key": s["key"]} for s in
                                                                          current.get("statements") or []],
@@ -1412,6 +2138,9 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
             continue
         diffs = {k: [old.get("figures", {}).get(k), v] for k, v in (new.get("figures") or {}).items()
                  if old.get("figures", {}).get(k) != v}
+        # a figure the new run cannot state (the count, when the plan is not complete) moved too
+        diffs.update({k: [v, None] for k, v in (old.get("figures") or {}).items()
+                      if k in _HEADLINE and k != "rows" and v is not None and k not in (new.get("figures") or {})})
         for k, pair in diffs.items():
             moved.setdefault(k, tuple(pair))
         changed.append({"id": new["id"], "key": key, "previous_id": old.get("id"), "figures": diffs,
@@ -1423,9 +2152,23 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
                               "label": f"earlier {old.get('id')} ({KIND_TITLE.get(old.get('kind'), old.get('kind'))}, "
                                        + (f"{old.get('cite') or 'Clause ' + str(old.get('clause'))})" if old.get("clause")
                                           else "no clause)")})
-    headline_keys = ("containers_used", "max_cargo_kg", "max_gross_kg", "pieces", "cargo_net_kg", "container_type", "limit_kg")
-    figure_line = "; ".join(f"{k.replace('_', ' ')} {_kg(a)} -> {_kg(b)}" for k, (a, b) in moved.items() if k in headline_keys)
+    unread = _unread_columns_moved(previous, current) if inputs else []
+    if unread:
+        # 楼层 or Zone was rewritten: the plan does not use the column, but the delivery sequence depends on it
+        for same in [u for u in unchanged if new_by[u["key"]].get("kind") == "delivery_sequence"]:
+            unchanged.remove(same)
+            changed.append({**same, "figures": {}, "clause_changed": False, "unread_columns": unread,
+                            "status": [old_by[same["key"]].get("status"), new_by[same["key"]].get("status")]})
+        order = {s["id"]: i for i, s in enumerate(current.get("statements") or [])}
+        changed.sort(key=lambda c: order[c["id"]])
+    figure_line = "; ".join(f"{k.replace('_', ' ')} {_pair(a, b, had or a is not None, has or b is not None)}"
+                            for k, (a, b) in moved.items() if k in _HEADLINE)
     recheck = [c["id"] for c in changed] + [a["id"] for a in added]
+    unchecked: List[str] = []
+    if inputs and not has:
+        # nothing was planned, so nothing was compared: what the plan answers is open, whatever the texts say
+        unchecked = [s["id"] for s in current.get("statements") or [] if s.get("kind") in _ON_THE_PLAN and s["id"] not in recheck]
+        recheck = [s["id"] for s in current.get("statements") or [] if s["id"] in recheck or s["id"] in unchecked]
     # statement ids are renumbered per run: where one moved, say which earlier statement it answers
     named = [c["id"] + (f" (was {c['previous_id']})" if c.get("previous_id") and c["previous_id"] != c["id"] else "")
              for c in changed] + [f"{a['id']} (new)" for a in added]
@@ -1435,12 +2178,26 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
         summary = ", ".join(i["label"] + " changed" for i in inputs)
         if figure_line:
             summary += f": {figure_line}"
-        summary += ("; statements " + ", ".join(named) + " need re-confirmation") if named else "; no statement changed"
+        if not has:
+            summary += ("; no plan was made, so the change could not be checked: read statements " + ", ".join(recheck)
+                        + " again once there is a plan")
+        elif not had:
+            summary += ("; the earlier run had no plan, so there is nothing to compare the new figures with: statements "
+                        + ", ".join(named) + " need confirmation")
+        else:
+            summary += ("; statements " + ", ".join(named) + " need re-confirmation") if named else "; no statement changed"
+        if unread:
+            from packing_assistant.tools.pack_ship_solve import cell_text
+
+            rows = [c["id"] for c in changed if c.get("unread_columns")]
+            summary += (f"; the content of {', '.join(cell_text(c) for c in unread)} changed and the program does not read "
+                        f"{'these columns' if len(unread) > 1 else 'this column'}: check the delivery sequence" + (f" ({', '.join(rows)})" if rows else ""))
         if withdrawn:
             summary += "; withdrawn (remove from the bid): " + ", ".join(w["label"] for w in withdrawn)
         if earlier_exports:
             summary += "; earlier Word copies " + ", ".join(earlier_exports) + " still hold the previous statements - do not send them"
-    return {"previous_generated_at": previous.get("generated_at"), "inputs_changed": inputs, "changed": changed,
+    return {"previous_generated_at": previous.get("generated_at"), "compared_with": compared_with, "inputs_changed": inputs,
+            "not_checked": unchecked, "unread_columns_changed": unread, "changed": changed,
             "unchanged": unchanged, "withdrawn": withdrawn, "new": added, "needs_reconfirmation": recheck,
             "stale_exports": list(earlier_exports) if inputs else [], "summary": summary}
 
@@ -1479,7 +2236,10 @@ def _cell(value: Any) -> str:
 _FIGURE_LABEL = {
     "clause_names": "clause names {}", "plan_container_type": "plan made in {}", "type_source": "type from {}",
     "source": "type source: {}", "containers_used": "{} containers used", "container_type": "type {}",
-    "n0": "lower bound {}", "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
+    "rows": "{} rows", "stopped_at": "the search stopped at {} containers", "panels_per_unit": "{} panels per stillage",
+    "stillages": "{} stillages", "heaviest_panel_kg": "heaviest panel {} kg", "heaviest_unit_kg": "heaviest packed unit about {} kg",
+    "with_approval_only": "{} only with approval", "vehicle_limit_kg": "vehicle limit {} kg", "access_terms": "{}", "limit_per": "per {}",
+    "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
     "crates": "{} crates", "limit_kg": "limit {} kg", "limit_basis": "limit on {} mass",
     "heaviest_container_no": "heaviest is container {}", "max_cargo_kg": "{} kg cargo", "container_tare_kg": "{} kg tare",
     "max_gross_kg": "{} kg gross", "containers": "of {} containers", "margin_kg": "{} kg margin",
@@ -1509,6 +2269,16 @@ def _figure_text(figures: Dict[str, Any]) -> str:
     return "; ".join(parts) or "—"
 
 
+def _compared(changes: Dict[str, Any]) -> str:
+    """The earlier run, named: "panels_A.xlsx, 2026-12-24 17:46 (UTC+8)"."""
+    run = changes.get("compared_with") or {}
+    return ", ".join(p for p in (run.get("panel_list"), _when(run.get("generated_at") or changes.get("previous_generated_at"))) if p)
+
+
+def _cites(clauses: Sequence[Dict[str, Any]], limit: int = 12) -> str:
+    return _refs(clauses[:limit]) + (f" and {len(clauses) - limit} more" if len(clauses) > limit else "")
+
+
 def logistics_section(record: Dict[str, Any]) -> str:
     """Chapter 6 of the English bid-book, written from the plan. Each statement cites its clause and figure."""
     from packing_assistant.bidbook.templates_en import STATUS_EN
@@ -1522,11 +2292,16 @@ def logistics_section(record: Dict[str, Any]) -> str:
              "written here.", "",
              f"- Tender: `{inputs['tender']['name']}` (sha256 {inputs['tender']['sha256'][:12]})",
              f"- Panel list: `{inputs['panel_list']['name']}` (sha256 {inputs['panel_list']['sha256'][:12]})",
-             f"- Loading plan: " + (f"`{PLAN_FILE}` (sha256 {inputs['plan']['sha256'][:12]})" if inputs["plan"]["sha256"] else "none - no plan was made"),
+             "- Loading plan: " + (f"`{PLAN_FILE}` (sha256 {inputs['plan']['sha256'][:12]})" if inputs["plan"]["sha256"] else "none - no plan was made"),
              f"- Container type: {decision['reason']}", ""]
     changes = record.get("changes_since_previous")
     if changes and changes.get("inputs_changed"):
-        lines += [f"> **Changed since the previous run ({changes.get('previous_generated_at')}):** {changes['summary']}.", ""]
+        lines += [f"> **Changed since the previous run ({_compared(changes)}):** {changes['summary']}.", ""]
+    skipped = record.get("clauses_not_used") or []
+    if skipped:
+        lines += [f"> **{len(skipped)} clause{'s' if len(skipped) > 1 else ''} of the tender's packing and delivery chapters "
+                  f"{'are' if len(skipped) > 1 else 'is'} not answered below:** {_cites(skipped)}. The program did not use "
+                  f"{'them' if len(skipped) > 1 else 'it'}; a person reads {'them' if len(skipped) > 1 else 'it'} (text in `{REPORT_FILE}`).", ""]
     lines += ["| Stmt | ITT clause | Check | Status | Plan figure |", "|---|---|---|---|---|"]
     for s in record["statements"]:
         status = STATUS_EN.get(s["status"], s["status"])
@@ -1543,8 +2318,10 @@ def _annex_a(record: Dict[str, Any]) -> str:
     lines = ["## Annex A — Loading plan summary", ""]
     if not plan:
         return "\n".join(lines + ["No loading plan was made; see §6.", ""])
-    for key, label in (("container_type", "Container type"), ("containers_used", "Containers used"),
-                       ("n0", "Lower bound (planner)"), ("can_fit", "All crates placed"), ("n_boxes", "Crates"),
+    complete = plan.get("can_fit") is True
+    for key, label in (("container_type", "Container type"),
+                       ("containers_used", "Containers used" if complete else "Containers filled when the search stopped (no count)"),
+                       ("can_fit", "All crates placed"), ("n_boxes", "Crates"),
                        ("utilization", "Volume utilisation"), ("weight_utilization", "Weight utilisation"),
                        ("mid50", "CTU mid-length mass share")):
         value = plan.get(key)
@@ -1565,8 +2342,12 @@ def report_markdown(record: Dict[str, Any]) -> str:
         item = record["inputs"][key]
         lines.append(f"- {key}: {item.get('name') or '—'} · sha256 {item.get('sha256') or '—'}")
     read = record.get("panel_list_reading") or {}
+    if totals_sentence(record.get("panel_list_totals")):
+        lines.append(f"- panel list holds: {totals_sentence(record['panel_list_totals'])}")
     if read.get("summary"):
         lines.append(f"- panel list read: {read['summary']}")
+    left_out, assumed = list_caveats(read)
+    lines += [f"- NOT in the plan: {text}" for text in left_out] + [f"- assumed: {text}" for text in assumed]
     if read.get("unmapped_columns"):
         from packing_assistant.tools.pack_ship_solve import cell_text
 
@@ -1577,6 +2358,11 @@ def report_markdown(record: Dict[str, Any]) -> str:
     for c in record["clauses"]:
         # the tender's words, marked as a quotation: text planted in a tender reads as quoted input, never as ours
         lines.append(f"- {c.get('cite') or 'Clause ' + c['clause']} ({', '.join(c['kinds'])}), quoted from the tender: “{c['text']}”")
+    skipped = record.get("clauses_not_used") or []
+    if skipped:
+        lines += ["", "## Clauses in the logistics chapters that were not used", "",
+                  "The program found no use for these. No statement answers them: a person reads each one.", ""]
+        lines += [f"- {c['cite']} (under: {c['heading']}), quoted from the tender: “{c['text']}”" for c in skipped]
     lines += ["", "## Response matrix (logistics)", "", "| Stmt | Clause | Check | Status | Owner | Plan figure | Note |",
               "|---|---|---|---|---|---|---|"]
     for s in record["statements"]:
@@ -1589,11 +2375,17 @@ def report_markdown(record: Dict[str, Any]) -> str:
     if not changes:
         lines.append("- first run: no previous link record in this folder.")
     else:
+        lines.append(f"- compared with: {_compared(changes)}")
         lines.append(f"- {changes['summary']}")
+        run = changes.get("compared_with") or {}
+        had, has = run.get("had_plan") is not False, bool(record.get("plan"))
         for c in changes["changed"]:
-            diffs = "; ".join(f"{k} {_kg(a)} -> {_kg(b)}" for k, (a, b) in c["figures"].items()) or "wording"
+            diffs = "; ".join(f"{k} {_pair(a, b, had or a is not None, has or b is not None)}" for k, (a, b) in c["figures"].items()) or (
+                "a column the program does not read changed" if c.get("unread_columns") else "wording")
             was = f" (was {c['previous_id']})" if c.get("previous_id") and c["previous_id"] != c["id"] else ""
             lines.append(f"- {c['id']}{was} changed ({diffs}){' - its clause text changed' if c['clause_changed'] else ''}: re-confirm")
+        for ident in changes.get("not_checked") or []:
+            lines.append(f"- {ident} could not be checked: no plan was made")
         for c in changes["new"]:
             lines.append(f"- {c['id']} is new: confirm")
         for c in changes["withdrawn"]:
@@ -1623,10 +2415,20 @@ def tender_text_limit(max_bytes: int) -> Iterator[Dict[str, int]]:
         _TEXT_LIMIT.reset(token)
 
 
+def _tender_text(path: Path, limit: int) -> str:
+    """The job folder's reader, and for Word the same reader with tabs and line breaks kept: "3.2.9<tab>The ..." is
+    clause 3.2.9 (tools/tender_ingest.docx_text)."""
+    from packing_assistant.office_job import _resolve_job_file, read_material
+    from packing_assistant.tools.tender_ingest import docx_text
+
+    target = _resolve_job_file(path)
+    return docx_text(target.read_bytes(), limit) if target.suffix.lower() == ".docx" else read_material(target, limit)
+
+
 def _read_tender(path: Path) -> str:
     from packing_assistant.office_job import DOCUMENT_FILE_CHARS, read_material_checked
 
-    body, why = read_material_checked(path, DOCUMENT_FILE_CHARS)
+    body, why = read_material_checked(path, DOCUMENT_FILE_CHARS, reader=_tender_text)
     if why:
         raise ValueError(f"the tender {path.name} could not be read: {why}")
     limit = _TEXT_LIMIT.get()
@@ -1650,29 +2452,42 @@ def earlier_exports(folder: str) -> List[str]:
 
 def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str, Any]] = None,
              project_name: str = "", now: Optional[str] = None, exports: Sequence[str] = (),
-             container_type: Optional[str] = None) -> Dict[str, Any]:
+             container_type: Optional[str] = None, panels_per_stillage: Optional[int] = None) -> Dict[str, Any]:
     """ITT + panel list -> clauses, plan, matrix rows, statements, bid-book, link record (and what changed).
 
     ``container_type``: the type the request names, when a person chose it (the ITT names none, several, or a size
-    only). It is planned as asked; a clause that names another type then reads human_required, never covered."""
+    only). It is planned as asked; a clause that names another type then reads human_required, never covered.
+    ``panels_per_stillage``: how many panels one stillage holds (1 to 30), when a person says so. The planner is told
+    about stillages when a clause asks for them or when this is given (stillage_option)."""
     from packing_assistant.bidbook.sg_facade import build_sg_facade_bidbook
-    from packing_assistant.tools.pack_ship_solve import plan_record_json, reading_sentence, run_plan, unread_columns_sentence
+    from packing_assistant.tools.pack_ship_solve import load_materials, plan_record_json, reading_sentence, run_plan
     from packing_assistant.tools.tender_parse import (_count_by, _readiness_score, build_response_matrix, open_actions,
                                                       parse_tender_text)
 
     from packing_assistant.office_job import _resolve_job_file
 
+    if panels_per_stillage is not None and (isinstance(panels_per_stillage, bool) or not isinstance(panels_per_stillage, int)
+                                            or not 1 <= panels_per_stillage <= 30):
+        raise ValueError("panels per stillage: a whole number from 1 to 30")
     # both inputs through the job folder's read guard (inside the job root, no secrets), as every job-file read
     tender, table = _resolve_job_file(Path(tender_path)), _resolve_job_file(Path(packing_list))
     text = _read_tender(tender)
-    clauses = logistics_clauses(text, source=tender.name)
+    not_used: List[Dict[str, Any]] = []
+    clauses = logistics_clauses(text, source=tender.name, not_used=not_used)
     _checkpoint()           # between phases too: a run past its deadline stops before the next one
     decision = container_decision(clauses, requested=container_type)
     plan: Optional[Dict[str, Any]] = None
+    # the list is read whether or not it is planned: its rows, pieces and mass are always stated
+    listed = load_materials(file_path=str(table))
+    _checkpoint()
+    stillage = stillage_option(clauses, panels_per_stillage)
     if decision["type"]:
-        plan = run_plan(file_path=str(table), container_type=decision["type"], lang="en")
+        plan = run_plan(file_path=str(table), container_type=decision["type"], lang="en",
+                        **({"packing_options": {"panel_stillage": stillage}} if stillage else {}))
     solved = bool(plan and plan.get("ok") and plan.get("source") == "solver")
-    checks = build_checks(clauses, decision, plan, table.name)
+    reading = ((plan or {}).get("parse") or {}).get("reading") or listed.get("reading") or {}
+    totals = list_totals(listed.get("materials") or [], reading)
+    checks = build_checks(clauses, decision, plan, table.name, totals=totals)
     keys = [c["key"] for c in checks]
     if len(set(keys)) != len(keys):
         # compare() matches statements by key: a repeated key would hide a changed statement on the next run
@@ -1686,8 +2501,13 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
         "container": decision,
         "materials_source": "panel_list",
         "clauses": [{k: c.get(k) for k in ("clause", "cite", "locator", "kinds", "text", "sha256")} for c in clauses],
-        "plan": ({k: plan.get(k) for k in ("container_type", "containers_used", "n0", "can_fit", "n_boxes", "utilization",
-                                          "weight_utilization", "mid50", "per_container", "conservation", "structure")}
+        # clauses under a packing / transport / delivery heading that no statement answers, with their text
+        "clauses_not_used": not_used,
+        "panel_list_totals": totals,
+        "stillage_request": stillage,
+        "plan": ({**{k: plan.get(k) for k in ("container_type", "containers_used", "n0", "can_fit", "n_boxes", "utilization",
+                                             "weight_utilization", "mid50", "per_container", "conservation", "structure")},
+                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search") if k in plan}}
                  if solved else None),
         "plan_refusal": None if solved else {k: (plan or {}).get(k) for k in ("source", "error", "detail", "needs_human")} if plan else
                         {"source": "not_run", "error": "container_type_undecided", "detail": decision["reason"]},
@@ -1696,15 +2516,17 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
         "confirmed_by_person": False,
         "submit_blocked": True,
     }
-    reading = ((plan or {}).get("parse") or {}).get("reading") or {}
-    read_note, unread = reading_sentence(reading), unread_columns_sentence(reading)
-    if read_note or unread:
-        # how the panel list was read, when it was more than "row 1 is the header, every column read, mm and kg"
+    read_note = reading_sentence(reading)
+    unread = [str(c) for c in reading.get("unmapped_columns") or []]
+    kept = {k: reading[k] for k in _READING_KEYS if reading.get(k) not in (None, [], {})}
+    if read_note or unread or kept:
+        # how the panel list was read, when it was more than "row 1 is the header, every column read, mm and kg", and
+        # what the reader says about sheets, rows and columns it did not use
         record["panel_list_reading"] = {
             "summary": read_note, "header_rows": reading.get("header_rows"), "name_from": reading.get("name_from"),
             "unit_conversions": [u for u in reading.get("units") or [] if u.get("to_mm", u.get("to_kg")) not in (1, 1.0)],
             "skipped_summary_rows": reading.get("skipped_summary_rows") or [],
-            "unmapped_columns": reading.get("unmapped_columns") or []}
+            "unmapped_columns": unread, **kept}
     record["changes_since_previous"] = compare(previous, record, exports)
 
     _checkpoint()
@@ -1712,7 +2534,7 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
     _checkpoint()
     reqs = list(parsed.get("requirements") or [])
     base = build_response_matrix(reqs, packing_summary=None)
-    rows = [r for r in base["rows"] if r.get("category") not in ("transport", "packaging")] + matrix_rows(checks)
+    rows = [r for r in _readable_refs(base["rows"], text, tender.name, parsed) if r.get("category") not in ("transport", "packaging")] + matrix_rows(checks)
     summary = {"n": len(rows), **{s: sum(1 for r in rows if r["status"] == s)
                                   for s in ("covered", "partial", "pending", "human_required", "gap", "review")},
                "by_owner": _count_by(rows, "owner"), "by_risk": _count_by(rows, "risk")}
@@ -1730,18 +2552,79 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
     reply = (f"Linked {tender.name} and {table.name}: {len(clauses)} logistics clauses, {len(checks)} statements "
              f"({counts['covered']} covered by the plan, {counts['partial']} partial, {counts['gap']} gap, "
              f"{counts['human_required']} for a person). "
-             + (f"Plan {plan.get('containers_used')} x {plan.get('container_type')} ({decision['reason']}) "
-                + ("" if plan.get("can_fit") is True else "DOES NOT FIT (can_fit is not true): no count or mass is stated. ")
-                if solved
-                else f"No plan: {decision['reason'] if not decision['type'] else (plan or {}).get('error')}. "
-                + _refusal_rows(plan))
+             + _plan_sentence(plan, decision, solved, checks) + " "
+             + (f"Panel list: {totals_sentence(totals)}. " if totals_sentence(totals) else "")
              + (f"Panel list read: {read_note}. " if read_note else "")
-             + (f"{unread} " if unread and not solved else "")
-             + (f"Since the previous run: {record['changes_since_previous']['summary']}. " if record["changes_since_previous"] else "")
-             + "Internal draft, submit_blocked=true; a person confirms the plan before booking.")
+             + "".join(f"Not in the plan: {t}. " for t in list_caveats(reading)[0])
+             + "".join(f"Assumed: {t}. " for t in list_caveats(reading)[1])
+             + (_unread_columns(unread, solved, plan) + " " if unread else "")
+             + (f"{len(not_used)} clause{'s' if len(not_used) > 1 else ''} of the packing and delivery chapters "
+                f"{'were' if len(not_used) > 1 else 'was'} not used: {_cites(not_used, 6)} (text in {REPORT_FILE}). " if not_used else "")
+             + (f"Since the previous run ({_compared(record['changes_since_previous'])}): "
+                f"{record['changes_since_previous']['summary']}. " if record["changes_since_previous"] else "")
+             + "Internal draft, not for submission; a person confirms the plan before booking.")
     return {"ok": True, "schema": SCHEMA, "record": record, "statements": record["statements"], "matrix": matrix,
             "handoff": parsed.get("handoff"), "bidbook_markdown": bidbook["markdown"], "deliverables": deliverables,
             "plan": plan, "reply": reply, "submit_blocked": True}
+
+
+#: what the reader says about the list besides its columns (tools/table_mapper.py, the parse's ``reading``)
+_READING_KEYS = ("sheet", "sheets_not_read", "rows_used", "pieces", "total_kg", "rows_not_used", "assumptions", "problems",
+                 "unread_columns_digest")
+
+
+def _unread_columns(columns: Sequence[str], solved: bool, plan: Optional[Dict[str, Any]]) -> str:
+    from packing_assistant.tools.pack_ship_solve import cell_text, unread_columns_sentence
+
+    if not solved and plan:
+        return unread_columns_sentence({"unmapped_columns": list(columns)})       # often why a weight or a size is "missing"
+    return (f"Columns not read: {', '.join(cell_text(c) for c in columns[:6])}" + (" ..." if len(columns) > 6 else "")
+            + "; the plan does not use what they hold.")
+
+
+_WHY_NO_PLAN = {"no_materials": "the program read no panel row in the list",
+                "physical_split_not_authorized": "one panel is heavier than a crate of the planner takes"}
+
+
+def _plan_sentence(plan: Optional[Dict[str, Any]], decision: Dict[str, Any], solved: bool, checks: Sequence[Dict[str, Any]]) -> str:
+    """The plan in one sentence. The number a search stopped at is never printed as a container count."""
+    if solved and plan and plan.get("can_fit") is True:
+        return f"Plan {plan.get('containers_used')} x {plan.get('container_type')} ({decision['reason'].rstrip('.')})."
+    if solved and plan:
+        unit = "stillage" if (plan.get("packaging_model") or {}).get("kind") == "stillage" else "crate"
+        return f"No complete plan, so no count or mass is stated: {_not_complete(plan, plan.get('container_type'), unit)}."
+    if not decision["type"]:
+        # on the page the box is there to choose in; a typed request says it in words
+        typed = "" if _TEXT_LIMIT.get() is not None else " In a typed request, name the type, for example 'in 40HQ'."
+        return f"No plan: {decision['reason']}" + (typed if _CHOOSE in decision["reason"] else "")
+    error = str((plan or {}).get("error") or "the planner gave no reason")
+    return f"No plan: {_WHY_NO_PLAN.get(error, error)}. {_refusal_rows(plan)}".strip()
+
+
+def _readable_refs(rows: Sequence[Dict[str, Any]], text: str, source: str, parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The rows of the other chapters, with "L10,L24" (lines of the converted text, which Word does not show) turned
+    into the tender's own numbers or the first words of the paragraph. Left as they are when the lines do not match."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]       # what the parse counts
+    if parsed.get("n_lines") != len(lines) or not any(re.match(r"L\d+\b", str(r.get("requirement_ref") or "")) for r in rows):
+        return list(rows)
+
+    def key(line: str) -> str:
+        return re.sub(r"\s+", " ", line).strip()[:80]
+
+    named: Dict[str, set] = {}
+    for unit in _clause_units(text, source):
+        named.setdefault(key(unit["text"]), set()).add(unit["clause"])
+    where = {}
+    for number, line in enumerate(lines, 1):
+        found = named.get(key(line)) or set()
+        # a line that stands in the tender twice under two numbers is named by its words
+        where[f"L{number}"] = next(iter(found)) if len(found) == 1 else (_explicit_ref(line) or _by_words(line))[0]
+
+    def shown(ref: str) -> str:
+        return ", ".join(dict.fromkeys(where.get(part.strip(), part.strip()) for part in ref.split(",")))
+
+    return [{**r, "requirement_ref": shown(str(r["requirement_ref"]))} if re.match(r"L\d+\b", str(r.get("requirement_ref") or "")) else r
+            for r in rows]
 
 
 def _refusal_rows(plan: Optional[Dict[str, Any]], limit: int = 4) -> str:
@@ -1749,8 +2632,11 @@ def _refusal_rows(plan: Optional[Dict[str, Any]], limit: int = 4) -> str:
     rows = [r for r in (plan or {}).get("needs_human") or [] if isinstance(r, dict)]
     if not rows:
         return ""
-    asks = " ".join(str(r.get("ask") or r.get("reason")) for r in rows[:limit])
-    more = f" ({len(rows) - limit} more in tender-packing-link.json)" if len(rows) > limit else ""
+    # one text for many rows is said once
+    said = list(dict.fromkeys(str(r.get("ask") or r.get("reason")) for r in rows))
+    asks = " ".join(said[:limit])
+    rows_more = len(said) - limit
+    more = f" ({rows_more} more in tender-packing-link.json)" if rows_more > 0 else ""
     return f"{len(rows)} panel-list row{'s' if len(rows) > 1 else ''} to fix first: {asks}{more} "
 
 
