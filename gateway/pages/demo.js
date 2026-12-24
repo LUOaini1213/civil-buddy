@@ -111,11 +111,15 @@
   function result(title, run) {
     var v = run.view[lang], read = v.reading, ch = v.changes;
     var words = (run.files || []).filter(function (f) { return /\.docx$/.test(f.name); });
+    // what changed stands right under the result: that is why somebody uploads a second list. "There is no earlier run" can wait
+    var changes = el("div", { cls: "box " + ch.tone }, [ch.title ? el("strong", { text: ch.title }) : null].concat(
+      ch.lines.map(function (x) { return el("p", { text: x }); })));
     words.sort(function (a, b) { return (/\.zh\./.test(b.name) === (lang === "zh")) - (/\.zh\./.test(a.name) === (lang === "zh")); });
     return el("section", { cls: "card" }, [
       el("h3", { text: title }),
       el("p", { cls: "headline " + v.headline.tone, text: v.headline.text }),
       el("p", { text: v.headline.next }),
+      ch.title ? changes : null,
       box("basis", t("basisTitle"), v.basis),
       el("h4", { text: t("readTitle") }),
       el("p", { cls: "hint", text: t("readHint") }),
@@ -124,8 +128,7 @@
       box("stop", t("problemsTitle"), read.problems),
       box(read.rows_missing ? "warn" : "basis", t("notUsedTitle"), read.rows_not_used),
       box(read.to_check ? "warn" : "basis", t("assumedTitle"), read.assumptions),
-      el("div", { cls: "box " + ch.tone }, [ch.title ? el("strong", { text: ch.title }) : null].concat(
-        ch.lines.map(function (x) { return el("p", { text: x }); }))),
+      ch.title ? null : changes,
       el("h4", { text: t("wordTitle") }),
       el("p", { cls: "hint", text: t("wordHint") }),
       el("p", {}, words.map(function (f, i) {
