@@ -25,7 +25,7 @@ from pathlib import Path
 
 #: the built-in example (also uploaded as the sample files): containers for list A and list B, sentences to check again
 CONTAINERS = [2, 3]
-STALE = ["S2", "S3", "S6", "S7"]
+STALE = ["S2", "S3", "S4", "S6", "S7"]
 
 
 def listing(folder: Path, skip: str | None = None) -> set[str]:

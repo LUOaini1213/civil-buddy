@@ -120,7 +120,7 @@ class FacadeDemo(unittest.TestCase):
         for kind in ("securing", "handling", "delivery_sequence", "crate_structure"):
             self.assertEqual(first[kind]["status"], "human_required", kind)
         self.assertEqual(linked["rev_b"]["plan"]["containers_used"], 3)
-        self.assertEqual(linked["changes"]["needs_reconfirmation"], ["S2", "S3", "S6", "S7"])
+        self.assertEqual(linked["changes"]["needs_reconfirmation"], ["S2", "S3", "S4", "S6", "S7"])
         self.assertTrue(linked["submit_blocked"])
         self.assertTrue(Path(linked["record"]).is_file())
         self.assertIn("since the previous run: panel list (facade_panels.xlsx -> facade_panels_rev_b.xlsx) changed", self.out.getvalue())

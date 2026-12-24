@@ -8,7 +8,7 @@ An AI workbench for civil, construction and tender work. Give it a tender and a 
 
 构件清单改了，标书回复里哪几句话要重新核对？Civil Buddy 直接标出来。它是给土木、施工和投标用的 AI 工作台：读招标文件里的物流条款，排好柜，写出回复草稿，每句话都对得上条款和数字。
 
-![The demo page: a tender and a list of 24 panels give 2 containers and a reply; the list changes to 30 panels, the plan becomes 3 containers and four sentences turn yellow](docs/assets/tender-demo.gif)
+![The demo page: a tender and a list of 24 panels give 2 containers and a reply; the list changes to 30 panels, the plan becomes 3 containers and five sentences turn yellow](docs/assets/tender-demo.gif)
 
 <sub>A real run of the `/demo` page on a made-up tender and panel list. 本机真实运行，招标文件和清单是编的。</sub>
 

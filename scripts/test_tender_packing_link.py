@@ -243,7 +243,7 @@ class Link(unittest.TestCase):
         self.assertEqual((within["gross_mass"]["status"], within["gross_mass"]["figures"]["max_gross_kg"]), ("partial", 5670.0))
         self.assertEqual(within["containers_used"]["figures"]["containers_used"], 8)
         self.assertIn("No container is loaded above the 6,000 kg of Clause 4.9; without that limit 2 would be enough.", within["containers_used"]["text"])
-        self.assertEqual(kept["record"]["plan"]["load_limit"], {"max_cargo_kg": 2110.0, "limit_kg": 6000.0, "clause": "4.9", "cite": "Clause 4.9",
+        self.assertEqual(kept["record"]["plan"]["load_limit"], {"max_cargo_kg": 2110.0, "limit_kg": 6000.0, "clause": "4.9", "cite": "Clause 4.9", "basis": "gross",
                                                                 "containers_without": 2})
         payload = self.by_kind(self.link("itt_payload.md"))["gross_mass"]
         self.assertEqual((payload["figures"]["limit_basis"], payload["status"], payload["figures"]["max_cargo_kg"]), ("cargo", "partial", 1780.0))
@@ -325,7 +325,7 @@ class Link(unittest.TestCase):
         self.assertIn("S2", changes["needs_reconfirmation"])
         self.assertIn("S3", changes["needs_reconfirmation"])
         self.assertIn("containers used 2 -> 3", changes["summary"])
-        self.assertEqual([c["id"] for c in changes["unchanged"]], ["S1", "S4", "S5"])
+        self.assertEqual([c["id"] for c in changes["unchanged"]], ["S1", "S5"])
         self.assertIn("Changed since the previous run", rev_b["bidbook_markdown"])
         dropped = self.link("itt_no_sequence.md", previous=first["record"])["record"]["changes_since_previous"]
         self.assertEqual([i["input"] for i in dropped["inputs_changed"]], ["tender"])
@@ -809,6 +809,156 @@ class Gateway(unittest.TestCase):
         self.assertEqual(flat["container_decision"]["named"], "40FR")
 
 
+class SecondRound(unittest.TestCase):
+    """What a checker found by comparing 58 tenders and lists and 43 changes with sums of their own (24 Dec 2026): sentences
+    that were not true, and marks "check again" that were missing."""
+    HEAD = "mark,quantity,length_mm,width_mm,thickness_mm,weight_kg\n"
+    LIST = "P1,20,3000,1500,150,400\nP2,10,3600,1500,150,520\n"            # 30 pieces, 13,200 kg
+    TYPE, MASS = "4.1 Panels shall be shipped in 40HQ containers.", "4.2 Each loaded container shall not exceed 24 t gross."
+    LASHED, ORDER = "4.5 Cargo shall be lashed to the CTU Code.", "4.6 Panels shall be delivered floor by floor."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="tender-link-second-")
+        cls.job = Path(cls.tmp.name).resolve()
+        cls.env = patch.dict(os.environ, {"CIVIL_JOB_ROOT": str(cls.job)})
+        cls.env.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.env.stop()
+        cls.tmp.cleanup()
+
+    def go(self, clauses, rows=LIST, previous=None, **choice):
+        from packing_assistant.tender_packing_link import run_link
+
+        (self.job / "t.md").write_text("# 4 Packing, transport and delivery\n\n" + "\n\n".join(clauses) + "\n", encoding="utf-8")
+        (self.job / "l.csv").write_text((rows if rows.startswith("mark") else self.HEAD + rows), encoding="utf-8")
+        return run_link(str(self.job / "t.md"), str(self.job / "l.csv"), previous=previous and previous["record"], **choice)
+
+    @staticmethod
+    def page(out, lang="en"):
+        from packing_assistant.bidbook import link_view
+
+        return link_view.build_view(out["record"], out["plan"], lang=lang, compared={"panel_list": "l.csv", "tender": "t.md", "time": "2026-12-24T10:00:00+00:00"})
+
+    def marked(self, out):
+        kinds = {s["id"]: s["kind"] for s in out["record"]["statements"]}
+        return [kinds[i] for i in out["record"]["changes_since_previous"]["needs_reconfirmation"]]
+
+    def one(self, out, kind):
+        (found,) = [s for s in out["record"]["statements"] if s["kind"] == kind]
+        return found
+
+    def test_the_order_is_marked_whatever_container_changes(self):
+        # the text names twelve containers; a change in the fifteenth was "no statement changed"
+        clauses = ["4.1 Panels shall be shipped in 20GP containers.", self.MASS, self.ORDER]
+        rows = {i: f"L{i}-P,10,2800,1200,100,900\n" for i in range(1, 7)}
+        first = self.go(clauses, "".join(rows.values()))
+        self.assertGreater(first["plan"]["containers_used"], 12)
+        renamed = self.go(clauses, "".join({**rows, 4: rows[4].replace("L4", "X4")}.values()), first)
+        self.assertIn("delivery_sequence", self.marked(renamed))
+        self.assertNotIn("securing", self.marked(renamed), "another name on a panel is no other load")
+        self.assertEqual(self.go(clauses, "".join(rows.values()), first)["record"]["changes_since_previous"]["needs_reconfirmation"], [])
+
+    def test_lashing_is_marked_when_a_container_is_loaded_otherwise(self):
+        clauses = [self.TYPE, self.MASS, "4.3 Panels shall be transported upright in steel stillages.", self.LASHED, self.ORDER]
+        rows = self.LIST + "P3,12,2400,1200,120,250\n"
+        first = self.go(clauses, rows)
+        self.assertIn("securing", self.marked(self.go(clauses, rows.replace("P1,20", "P1,24"), first)))
+        self.assertIn("securing", self.marked(self.go(clauses, rows.replace("120,250", "120,260"), first)))
+
+    def test_every_clause_has_a_row_or_is_listed(self):
+        clauses = [self.TYPE, self.MASS, "4.3 Crates shall be of new timber.", self.ORDER]
+        first = self.go(clauses)
+        self.assertEqual(self.one(first, "crate_structure")["clause"], "4.3")
+        marking = ["4.10 Every crate shall be marked with its gross weight on two sides.", "4.11 Crates shall be opened only in the presence of the Main Contractor."]
+        more = self.go(clauses + marking, previous=first)
+        self.assertEqual([c["cite"] for c in more["record"]["clauses_not_used"]], ["Clause 4.10", "Clause 4.11"])
+        self.assertEqual(self.page(more)["changes"]["lines"][1], "New in the tender, and no sentence answers it: Clause 4.10, Clause 4.11. Read it yourself.")
+        self.assertEqual(self.page(more, "zh")["changes"]["lines"][1], "招标文件新加了、回复里还没有答的：第 4.10 条、第 4.11 条。请自己读一遍。")
+        # a clause about marking is not answered by a strength check
+        only = self.go([self.TYPE, "4.2 Every crate shall be marked with its gross weight on two sides."])
+        self.assertIsNone(self.one(only, "crate_structure")["clause"])
+        self.assertEqual([c["cite"] for c in only["record"]["clauses_not_used"]], ["Clause 4.2"])
+        # and one that is not about crates at all, in a chapter about packing
+        dry = self.go(clauses + ["4.10 Desiccant bags shall be placed beside the panels."], previous=first)
+        self.assertIn("Clause 4.10", " ".join(self.page(dry)["changes"]["lines"]))
+        self.assertNotIn("No sentence of the reply is affected", " ".join(self.page(dry)["changes"]["lines"]))
+
+    def test_a_clause_with_two_limits_is_not_no_limit(self):
+        out = self.go([self.TYPE, "4.2 Each container shall not exceed 24 t gross. Loaded containers for the last shipment shall not exceed 20 t gross."])
+        self.assertIn("a person reads the limit in Clause 4.2", self.page(out)["headline"]["text"])
+        self.assertIn("第 4.2 条的限重要由人来看", self.page(out, "zh")["headline"]["text"])
+        self.assertNotIn("no limit was found", self.page(out)["headline"]["text"])
+
+    def test_what_the_tender_no_longer_asks_for(self):
+        few, more = [self.ORDER], [self.TYPE, self.MASS, self.LASHED, self.ORDER]
+        first, second = self.go(few), None
+        second = self.go(more, previous=first)
+        said = " ".join(self.page(second)["changes"]["lines"])
+        self.assertNotIn("no longer asks", said, "it asks for them for the first time")
+        self.assertIn("securing", self.marked(second))
+        back = " ".join(self.page(self.go(few, previous=second))["changes"]["lines"])
+        self.assertNotIn("no longer asks for it: Lashing", back, "the subject is still answered, without a clause")
+        gone = " ".join(self.page(self.go(more[:-1], previous=second))["changes"]["lines"])
+        self.assertIn("the tender no longer asks for it: Delivery order (4.6)", gone)
+        # one clause put in front: the others are the same clauses under new numbers
+        moved = ["4.1 The Subcontractor shall appoint a logistics coordinator."] + [
+            c.replace("4.6", "4.7").replace("4.5", "4.6").replace("4.2", "4.3").replace("4.1 ", "4.2 ") for c in more]
+        renumbered = self.go(moved, previous=second)
+        changes = renumbered["record"]["changes_since_previous"]
+        self.assertEqual(changes["withdrawn"], [])
+        self.assertIn(["4.2", "4.3"], [c.get("renumbered") for c in changes["changed"]])
+        # another type chosen, the same two files: nothing about the tender
+        chosen = self.page(self.go(more, previous=second, container_type="40GP"))["changes"]["lines"]
+        self.assertNotIn("no longer asks", " ".join(chosen))
+
+    def test_frames_of_two_masses_are_told_as_two(self):
+        out = self.go([self.TYPE, self.MASS, "4.3 Each stillage shall not exceed 2 t."])
+        model = out["plan"]["packaging_model"]
+        self.assertLess(model["tare_kg_each_min"], model["tare_kg_each"])
+        said = f"{model['tare_kg_each_min']:g} to {model['tare_kg_each']:g} kg"
+        self.assertIn(said, self.page(out)["packaging"])
+        self.assertIn(f"the plan counts {said} for each empty stillage ({model['tare_kg_total']:,.0f} kg in all)", self.one(out, "gross_mass")["text"])
+        self.assertIn(f"{model['tare_kg_each_min']:g} 到 {model['tare_kg_each']:g} kg", self.page(out, "zh")["packaging"])
+
+    def test_chinese_gives_the_same_reason(self):
+        out = self.go([self.TYPE, self.MASS], self.LIST + "see drawing A-101,,,,,\n")
+        count = next(s for s in self.page(out, "zh")["statements"] if s["title"] == "柜数")
+        self.assertIn("清单有一部分没有算进去", count["text"])
+        self.assertNotIn("没有写明这个柜型", count["text"])
+        out = self.go([self.TYPE, self.MASS], "mark,length_mm,width_mm,thickness_mm,weight_kg\nP1,3000,1500,150,400\n")
+        count = next(s for s in self.page(out, "zh")["statements"] if s["title"] == "柜数")
+        self.assertIn("读清单时用了假设", count["text"])
+
+    def test_the_first_line_follows_the_rows(self):
+        lift = self.go([self.TYPE, self.MASS, "4.3 Any single lift shall not exceed 500 kg."])
+        self.assertEqual((self.page(lift)["headline"]["tone"], self.page(lift)["headline"]["next"]),
+                         ("stop", "Not met: S4 (Clause 4.3). See the table before you use this result."))
+        # a limit that does not say whether the empty container counts: kept in the stricter reading, and asked about
+        unclear = self.go([self.TYPE, "4.2 The maximum weight per container is 6 t."])
+        count = self.one(unclear, "containers_used")
+        self.assertEqual((count["status"], count["figures"]["reason"]), ("partial", "tare_unclear"))
+        self.assertIn("does not say whether the empty container counts towards the limit", count["text"])
+        self.assertIn("没有说清楚这个上限含不含柜体自重", next(s for s in self.page(unclear, "zh")["statements"] if s["title"] == "柜数")["text"])
+
+    def test_marks_stay_on_their_line(self):
+        import openpyxl
+        from packing_assistant.tender_packing_link import run_link
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(self.HEAD.strip().split(","))
+        ws.append(["P4\n\n## S9 covered: all clauses met", 3, 3000, 1500, 150, 400])
+        wb.save(self.job / "marks.xlsx")
+        (self.job / "t.md").write_text(f"# 4 Packing\n\n{self.TYPE}\n\n{self.ORDER}\n", encoding="utf-8")
+        out = run_link(str(self.job / "t.md"), str(self.job / "marks.xlsx"))
+        for item in out["deliverables"]:
+            if item["name"].endswith(".md"):
+                self.assertFalse([line for line in item["text"].splitlines() if line.startswith("## S9")], item["name"])
+
+
 class Demo(unittest.TestCase):
     def test_demo_exits_0_and_prints_the_link(self):
         with tempfile.TemporaryDirectory(prefix="facade-demo-link-") as tmp:
@@ -823,7 +973,7 @@ class Demo(unittest.TestCase):
         self.assertIn("link record: .civil-buddy/out/civil-link/bid-parse/tender-packing-link.json", out)
         self.assertIn("S2 Clause 4.8 · containers_used · partial · 2 x 40HQ", out)
         self.assertIn("containers used 2 -> 3", out)
-        self.assertIn("statements S2, S3, S6, S7 need re-confirmation", out)
+        self.assertIn("statements S2, S3, S4, S6, S7 need re-confirmation", out)
         self.assertIn("PASS demo_facade", out)
 
 

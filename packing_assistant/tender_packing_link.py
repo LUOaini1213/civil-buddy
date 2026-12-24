@@ -1531,7 +1531,8 @@ def container_cap(clauses: Sequence[Dict[str, Any]], container_type: str) -> Opt
             continue
         cargo = limits[0] if clause.get("basis") == "cargo" else limits[0] - tare
         if cargo > 0:
-            caps.append({"max_cargo_kg": round(cargo, 1), "limit_kg": limits[0], "clause": clause["clause"], "cite": _ref(clause)})
+            caps.append({"max_cargo_kg": round(cargo, 1), "limit_kg": limits[0], "clause": clause["clause"], "cite": _ref(clause),
+                         "basis": clause.get("basis") or "unstated"})
     return min(caps, key=lambda c: c["max_cargo_kg"], default=None)
 
 
@@ -1648,11 +1649,39 @@ def _packed(plan: Dict[str, Any]) -> Dict[str, Any]:
     return {"crates": plan.get("n_boxes")}
 
 
+def _loads(plan: Optional[Dict[str, Any]], *, rows: bool) -> Optional[str]:
+    """A fingerprint of what stands in each container: its units and cargo mass, or (rows) which rows of the list went into
+    it. In the figures of the statements that rest on it, so that a change in container 15 is seen although the text
+    names the first twelve, and a heavier container asks for its lashing to be looked at again."""
+    per = (plan or {}).get("per_container")
+    if not per:
+        return None
+    whole = [[c.get("container_no"), sorted((c.get("rows") or {}).items())] if rows else
+             [c.get("container_no"), c.get("boxes"), c.get("cargo_kg"), sorted((c.get("box_types") or {}).items())] for c in per]
+    return _sha(json.dumps(whole, ensure_ascii=False, default=str).encode("utf-8"))[:16]
+
+
+def _tare_words(model: Dict[str, Any]) -> str:
+    """"430 kg for each empty stillage", "340 to 390 kg for each empty stillage (2,530 kg in all)"."""
+    most, least, total = model.get("tare_kg_each"), model.get("tare_kg_each_min"), model.get("tare_kg_total")
+    if least is None or least == most:
+        return f"{_kg(most)} kg for each empty stillage"
+    return f"{_kg(least)} to {_kg(most)} kg for each empty stillage" + (f" ({_kg(total)} kg in all)" if total else "")
+
+
+#: "Crates shall be of new timber, strong enough for ...": a crate clause the strength row answers. Marking, opening,
+#: returning a crate is another matter
+_STRENGTH_RE = re.compile(r"(?i)strength|strong|structur|design|robust|sturd|rigid|adequate|capable|withstand|calculat|engineer|load|timber|plywood|steel|"
+                          r"materials?\b|强度|刚度|结构|设计|牢固|坚固|承载|承重|计算|木材|材质|钢")
+
+
 def _rows_per_container(plan: Dict[str, Any], limit: int = 12) -> str:
+    from packing_assistant.tools.pack_ship_solve import cell_text
+
     parts = []
     per = plan.get("per_container") or []
     for item in per[:limit]:
-        rows = ", ".join(f"{row} x {n}" for row, n in (item.get("rows") or {}).items())
+        rows = ", ".join(f"{cell_text(row)} x {n}" for row, n in (item.get("rows") or {}).items())
         parts.append(f"{item.get('container_no')}: {rows or '(no rows)'}")
     more = f"; (+{len(per) - limit} more in {PLAN_FILE})" if len(per) > limit else ""
     return "; ".join(parts) + more
@@ -1846,6 +1875,10 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 fewer = held.get("containers_without")
                 text += (f" No container is loaded above the {_kg(held['limit_kg'])} kg of {held['cite']}"
                          + (f"; without that limit {fewer} would be enough." if fewer and fewer < (n or 0) else "."))
+                if held.get("basis") == "unstated":
+                    # the stricter reading costs containers: which one is meant is worth a question
+                    text += " " + _placeholder("logistics", f"{held['cite']} does not say whether the empty container counts towards the limit. "
+                                                            "The plan takes it that it does; if only the cargo counts, fewer containers may be enough")
             if assumed:
                 text += " Assumed when the list was read: " + "; ".join(assumed) + "."
             status, note, placeholder = "covered", "count from the loading plan", False
@@ -1873,8 +1906,13 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                     text += " " + _placeholder("logistics", f"the program found no clause that names {ctype}; confirm the container "
                                                             "type before this count is stated")
                     placeholder = True
+                if held and held.get("basis") == "unstated" and status == "covered":
+                    status, note = "partial", "the clause does not say whether its limit includes the empty container"
+                    figures["reason"] = "tare_unclear"
                 if assumed and status == "covered":
                     status, note = "partial", "the list was read with an assumption"
+            figures["reason"] = ("left_out" if left_out else "no_clause" if not count_clause else "type_changed" if placeholder else
+                                 "packaging" if unmodelled_packing else figures.get("reason") or ("assumed" if assumed else None))
             if left_out:
                 status, note, placeholder = "human_required", "part of the panel list is not in the count", True
                 text += " " + _placeholder("logistics", "the count leaves out part of the panel list: " + "; ".join(left_out))
@@ -1905,6 +1943,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             why = (("several mass figures in one clause: " + ", ".join(_kg(x) for x in limits)) if len(limits) != 1 else
                    f"no tare for {ctype}" if tare is None else
                    "another sentence of the clause has too many figures to read one by one; a person reads it first")
+            figures["reason"] = "several" if len(limits) != 1 else "no_tare" if tare is None else "dense"
             checks.append(_check("gross_mass", clause, "human_required",
                                  _placeholder("logistics", f"gross mass per container ({_ref(clause)}): {why}"), figures, why, True))
             continue
@@ -1920,6 +1959,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         if compared > limit:
             if basis == "unstated" and cargo <= limit:
                 why = "the clause does not say whether the limit includes the tare: cargo is within it, gross is not"
+                figures["reason"] = "tare_unclear"
                 checks.append(_check("gross_mass", clause, "human_required", head + " " + _placeholder("logistics", why), figures, why, True))
             else:
                 over = round(compared - limit, 1)
@@ -1935,7 +1975,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             refs = _refs(handling)
             if unit == "stillage":
                 # the frames are in the figure, with a mass the planner assumed
-                text += " " + _placeholder("logistics", f"the plan counts {_kg(model.get('tare_kg_each'))} kg for each empty stillage, which is "
+                text += " " + _placeholder("logistics", f"the plan counts {_tare_words(model)}, which is "
                                                         "an assumption, and no dunnage; confirm both against the "
                                                         f"{_kg(margin)} kg margin before the VGM is signed")
                 note = "within the limit by the plan's figures; the mass of the empty stillages is assumed"
@@ -1999,7 +2039,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
     # not modelled: securing, handling, delivery sequence
     for clause in by_kind["securing"]:
         terms = ", ".join(clause.get("securing_terms") or [])
-        figures = {"mid50": (plan or {}).get("mid50") if solved else None}
+        figures = {"mid50": (plan or {}).get("mid50") if solved else None, "loads": _loads(plan, rows=False) if solved else None}
         checks.append(_check("securing", clause, "human_required",
                              _placeholder("a competent person", f"cargo securing / lashing to {_ref(clause)}"
                                                                  + (f" (the clause's terms: {terms})" if terms else "") + ". "
@@ -2011,7 +2051,8 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                              _placeholder("a competent person", "no cargo securing / lashing clause was recognised in the tender. Every "
                                                                  "container still needs a lashing plan (CTU Code), designed and signed "
                                                                  "separately; the planner does not model securing"),
-                             {"mid50": (plan or {}).get("mid50") if solved else None}, "no securing clause recognised", True))
+                             {"mid50": (plan or {}).get("mid50") if solved else None, "loads": _loads(plan, rows=False) if solved else None},
+                             "no securing clause recognised", True))
     for clause in handling:
         words = ", ".join(clause.get("unmodelled") or [])
         frame = next((re.sub(r"s(?=$| \()", "", w) for w in clause.get("unmodelled") or [] if re.search(r"stillages|A-frames|racks|steel frames", w)), "")
@@ -2030,7 +2071,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 status, note = "gap", "more panels in one stillage than the clause allows"
         checks.append(_check("handling", clause, status, _placeholder("logistics", f"{words} ({_ref(clause)}). {why}"), figures, note, True))
     for clause in by_kind["delivery_sequence"]:
-        figures = {"rows_per_container": _rows_per_container(plan) if solved else None}
+        figures = {"rows_per_container": _rows_per_container(plan) if solved else None, "loads": _loads(plan, rows=True) if solved else None}
         asked = [t for t in clause.get("sequence_terms") or [] if re.match(r"just|call", t)] + (clause.get("notice_terms") or [])
         if asked:
             figures["asks_for"] = ", ".join(asked)
@@ -2110,14 +2151,15 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
 
     # crate structure: the plan's own verdict per crate; a pending design is a person's job, never a pass
     # (always one row, so a re-run without a plan names this statement as changed, not withdrawn)
-    crate_clause = (by_kind["crating"] or handling or [None])[0]
+    crate_clause = next((c for c in by_kind["crating"] if _STRENGTH_RE.search(c["text"])), None) or (handling or [None])[0]
     if not solved:
         checks.append(_check("crate_structure", crate_clause, "human_required",
                              _placeholder("the packing designer", f"crate structure. {no_plan_why}"),
                              {"n_boxes": None}, no_plan_why, True))
     else:
         st = plan.get("structure") or {}
-        figures = {k: st.get(k) for k in ("n_boxes", "pass", "needs_reinforcement", "fail", "pending_design")}
+        figures = {**{k: st.get(k) for k in ("n_boxes", "pass", "needs_reinforcement", "fail", "pending_design")},
+                   "heaviest_unit_kg": unit_kg if fits else None}
         if st.get("n_boxes") and st.get("pass") == st.get("n_boxes") and unmodelled_packing:
             # the check is on the planner's own crates; the tender asks for packaging the planner does not model
             refs = _refs(handling)
@@ -2128,7 +2170,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                  figures, f"planner's crates pass; packaging of {refs} not modelled", False))
         elif st.get("n_boxes") and st.get("pass") == st.get("n_boxes"):
             checks.append(_check("crate_structure", crate_clause, "covered",
-                                 f"All {st.get('n_boxes')} crates pass the planner's structural check.", figures, "structure check", False))
+                                 f"All {st.get('n_boxes')} crates pass" if st.get("n_boxes") != 1 else "The one crate passes",
+                                 figures, "structure check", False))
+            checks[-1]["text"] += " the planner's structural check."
         else:
             found = [f"{st[key]} {word}" for key, word in (("pass", "pass"), ("needs_reinforcement", "need reinforcement"), ("fail", "fail"),
                                                            ("pending_design", "pending detailed design")) if st.get(key)]
@@ -2187,6 +2231,15 @@ def _unread_columns_moved(previous: Dict[str, Any], current: Dict[str, Any]) -> 
     return [str(c) for c in dict.fromkeys([*new, *old]) if old.get(c) != new.get(c)]
 
 
+def _without_number(text: Any) -> str:
+    """A clause by its words: "4.2 Each container ..." and "4.3 Each container ..." are the same clause renumbered."""
+    return re.sub(r"\s+", " ", _REF_RE.sub("", str(text or ""), count=1)).strip(" .:-–—\t").lower()
+
+
+def _clause_of(key: Any) -> str:
+    return str(key).partition("@")[2].split("#")[0]
+
+
 def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
             earlier_exports: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
     """What moved since the previous record, statement by statement. None when there is no previous record.
@@ -2232,10 +2285,20 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
                              f"run: every statement ({', '.join(ids)}) needs re-confirmation"}
     old_by = {s["key"]: s for s in previous.get("statements") or []}
     new_by = {s["key"]: s for s in current.get("statements") or []}
+    # a clause put in front moves every number behind it: the statements are compared with those of the same clause, and
+    # not told as "the tender no longer asks for it"
+    words = [{str(c.get("clause")): _without_number(c.get("text")) for c in r.get("clauses") or [] if isinstance(c, dict)} for r in (previous, current)]
+    was: Dict[str, str] = {}
+    for key in [k for k in new_by if k not in old_by]:
+        said = words[1].get(_clause_of(key))
+        twin = next((k for k in old_by if k not in new_by and k not in was.values() and k.partition("@")[0] == key.partition("@")[0]
+                     and said and words[0].get(_clause_of(k)) == said), None)
+        if twin:
+            was[key] = twin
     changed, unchanged, withdrawn, added = [], [], [], []
     moved: Dict[str, Tuple[Any, Any]] = {}
     for key, new in new_by.items():
-        old = old_by.get(key)
+        old = old_by.get(key) or old_by.get(was.get(key, ""))
         if old is None:
             added.append({"id": new["id"], "key": key})
             continue
@@ -2251,13 +2314,22 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
             moved.setdefault(k, tuple(pair))
         changed.append({"id": new["id"], "key": key, "previous_id": old.get("id"), "figures": diffs,
                         "clause_changed": old.get("clause_sha256") != new.get("clause_sha256"),
+                        **({"renumbered": [_clause_of(was[key]), _clause_of(key)]} if key in was else {}),
                         "status": [old.get("status"), new.get("status")]})
+    tender_changed = any(i["input"] == "tender" for i in inputs)
     for key, old in old_by.items():
-        if key not in new_by:
-            withdrawn.append({"id": old.get("id"), "key": key, "text": old.get("text"),
+        if key not in new_by and key not in was.values():
+            # the subject is still answered, under another clause or another choice: the new statement takes its place
+            instead = [s["id"] for k, s in new_by.items() if k.partition("@")[0] == key.partition("@")[0] and k not in old_by and k not in was]
+            withdrawn.append({"id": old.get("id"), "key": key, "text": old.get("text"), "replaced_by": instead,
+                              "not_asked_any_more": bool(tender_changed and not instead and old.get("clause")),
                               "label": f"earlier {old.get('id')} ({KIND_TITLE.get(old.get('kind'), old.get('kind'))}, "
                                        + (f"{old.get('cite') or 'Clause ' + str(old.get('clause'))})" if old.get("clause")
                                           else "no clause)")})
+    # a requirement that is new in the tender and that no statement answers: "no sentence is affected" would hide it
+    known = {_without_number(c.get("text")) for r in (previous.get("clauses"), previous.get("clauses_not_used")) for c in r or [] if isinstance(c, dict)}
+    unanswered = [str(c.get("cite") or c.get("clause")) for c in current.get("clauses_not_used") or [] if _without_number(c.get("text")) not in known] \
+        if tender_changed else []
     unread = _unread_columns_moved(previous, current) if inputs else []
     if unread:
         # 楼层 or Zone was rewritten: the plan does not use the column, but the delivery sequence depends on it
@@ -2270,6 +2342,7 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
     figure_line = "; ".join(f"{k.replace('_', ' ')} {_pair(a, b, had or a is not None, has or b is not None)}"
                             for k, (a, b) in moved.items() if k in _HEADLINE)
     recheck = [c["id"] for c in changed] + [a["id"] for a in added]
+    recheck = [s["id"] for s in current.get("statements") or [] if s["id"] in recheck]          # in the order of the table
     unchecked: List[str] = []
     if inputs and not has:
         # nothing was planned, so nothing was compared: what the plan answers is open, whatever the texts say
@@ -2298,12 +2371,17 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
             rows = [c["id"] for c in changed if c.get("unread_columns")]
             summary += (f"; the content of {', '.join(cell_text(c) for c in unread)} changed and the program does not read "
                         f"{'these columns' if len(unread) > 1 else 'this column'}: check the delivery sequence" + (f" ({', '.join(rows)})" if rows else ""))
-        if withdrawn:
-            summary += "; withdrawn (remove from the bid): " + ", ".join(w["label"] for w in withdrawn)
+        gone, replaced = [w for w in withdrawn if not w["replaced_by"]], [w for w in withdrawn if w["replaced_by"]]
+        if gone:
+            summary += "; withdrawn (remove from the bid): " + ", ".join(w["label"] for w in gone)
+        if replaced:
+            summary += "; replaced: " + ", ".join(f"{w['label']} by {', '.join(w['replaced_by'])}" for w in replaced)
+        if unanswered:
+            summary += "; new in the tender and answered by no statement: " + ", ".join(unanswered[:12]) + (" ..." if len(unanswered) > 12 else "")
         if earlier_exports:
             summary += "; earlier Word copies " + ", ".join(earlier_exports) + " still hold the previous statements - do not send them"
     return {"previous_generated_at": previous.get("generated_at"), "compared_with": compared_with, "inputs_changed": inputs,
-            "not_checked": unchecked, "unread_columns_changed": unread, "changed": changed,
+            "not_checked": unchecked, "unread_columns_changed": unread, "unanswered_new": unanswered, "changed": changed,
             "unchanged": unchanged, "withdrawn": withdrawn, "new": added, "needs_reconfirmation": recheck,
             "stale_exports": list(earlier_exports) if inputs else [], "summary": summary}
 
@@ -2366,10 +2444,14 @@ def _figure_value(key: str, value: Any) -> str:
     return str(_kg(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value)
 
 
+#: figures for programs: a fingerprint and a code. They decide what must be checked again; nobody reads them
+_NOT_PRINTED = ("loads", "reason")
+
+
 def _figure_text(figures: Dict[str, Any]) -> str:
     parts = []
     for k, v in figures.items():
-        if v in (None, "", [], {}):
+        if v in (None, "", [], {}) or k in _NOT_PRINTED:
             continue
         text = _figure_value(k, v)
         parts.append(text if k == "can_fit" else _FIGURE_LABEL.get(k, k.replace("_", " ") + " {}").format(text))
@@ -2428,15 +2510,18 @@ def _annex_a(record: Dict[str, Any]) -> str:
     complete = plan.get("can_fit") is True
     for key, label in (("container_type", "Container type"),
                        ("containers_used", "Containers used" if complete else "Containers filled when the search stopped (no count)"),
-                       ("can_fit", "All crates placed"), ("n_boxes", "Crates"),
+                       ("can_fit", "Everything placed"), ("n_boxes", "Crates and stillages"),
                        ("utilization", "Volume utilisation"), ("weight_utilization", "Weight utilisation"),
                        ("mid50", "CTU mid-length mass share")):
         value = plan.get(key)
         lines.append(f"- {label}: " + ({True: "yes", False: "no"}[value] if isinstance(value, bool) else
                                        _figure_value(key, value) if key == "mid50" and value is not None else str(value)))
+    from packing_assistant.tools.pack_ship_solve import cell_text
+
+    what = "stillages or crates" if (plan.get("packaging_model") or {}).get("kind") == "stillage" else "crates"
     for item in plan.get("per_container") or []:
-        lines.append(f"- container {item.get('container_no')}: {item.get('boxes')} crates, {_kg(item.get('cargo_kg'))} kg cargo "
-                     f"(panels + crates), rows {', '.join(f'{r} x {n}' for r, n in (item.get('rows') or {}).items())}")
+        lines.append(f"- container {item.get('container_no')}: {item.get('boxes')} {what}, {_kg(item.get('cargo_kg'))} kg cargo "
+                     f"(panels + {what}), rows {', '.join(f'{cell_text(r)} x {n}' for r, n in (item.get('rows') or {}).items())}")
     return "\n".join(lines) + "\n"
 
 
@@ -2596,6 +2681,10 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
     reading = ((plan or {}).get("parse") or {}).get("reading") or listed.get("reading") or {}
     totals = list_totals(listed.get("materials") or [], reading)
     checks = build_checks(clauses, decision, plan, table.name, totals=totals)
+    # a clause the reader sorted ("a crate is mentioned") and no statement answers is in front of a person like the others
+    answered = {c["clause"] for c in checks}
+    not_used += [{"clause": c["clause"], "cite": c.get("cite"), "locator": c.get("locator"), "heading": _quote(c.get("heads") or "", 160),
+                  "text": _quote(c["text"], _QUOTE_CHARS)} for c in clauses if c["clause"] not in answered]
     keys = [c["key"] for c in checks]
     if len(set(keys)) != len(keys):
         # compare() matches statements by key: a repeated key would hide a changed statement on the next run

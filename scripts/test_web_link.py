@@ -6,7 +6,7 @@
   upload     a tender (.md / .docx / .pdf) and a panel list (.xlsx / .csv) in a job folder of their own under the data
              volume: the same tender.packing_link statements as the CLI (S1-S7, 1 covered / 2 partial / 4 for a person,
              6 x 40HQ from Clause 4.8), sha256 of the bytes sent, submit_blocked, the four deliverables
-  stale      a second upload in the same session (rev B) names the statements that went stale (S2, S3, S6, S7) and the
+  stale      a second upload in the same session (rev B) names the statements that went stale (S2, S3, S4, S6, S7) and the
              previous job; another session compares with nothing
   refusals   type allow-list, bytes that do not match the extension, empty, too large (file, request, unzipped),
              no Content-Length, not multipart, bad session / container type, missing file, too many files, busy
@@ -251,7 +251,7 @@ class UploadTests(Case):
         second = self.upload(panel=("facade_panels_rev_b.xlsx", REV_B), session_id="judge-2").json()
         self.assertTrue(second["ok"], second)
         self.assertEqual(first["job_id"], second["previous_job_id"])
-        self.assertEqual(["S2", "S3", "S6", "S7"], second["stale_statements"])
+        self.assertEqual(["S2", "S3", "S4", "S6", "S7"], second["stale_statements"])
         self.assertEqual(COUNT_B, second["plan"]["containers_used"])
         self.assertIn("panel list", second["changes_since_previous"]["summary"])
         self.assertEqual(first["inputs"]["tender"]["sha256"], second["inputs"]["tender"]["sha256"])
@@ -391,7 +391,7 @@ class DemoTests(Case):
         self.assertEqual(d["rev_a"]["job_id"], d["rev_b"]["previous_job_id"])
         self.assertEqual(COUNT_A, d["rev_a"]["plan"]["containers_used"])
         self.assertEqual(COUNT_B, d["rev_b"]["plan"]["containers_used"])
-        self.assertEqual(["S2", "S3", "S6", "S7"], d["stale_statements"])
+        self.assertEqual(["S2", "S3", "S4", "S6", "S7"], d["stale_statements"])
         self.assertEqual(sha(REV_B), d["rev_b"]["inputs"]["panel_list"]["sha256"])
         self.assertEqual(before, {p.name: sha(p.read_bytes()) for p in EX.iterdir() if p.is_file()})
         self.assertEqual(2, len(list((self.root / d["session_id"]).iterdir())))
@@ -1130,7 +1130,7 @@ class PeopleTests(Case):
         changes = after["view"]["en"]["changes"]
         self.assertIn("Compared with P_ok.xlsx, ", changes["title"])
         self.assertIn(f"containers {COUNT_A} \u2192 {COUNT_B}", " ".join(changes["lines"]))
-        self.assertEqual(["S2", "S3", "S6", "S7"], after["stale_statements"])
+        self.assertEqual(["S2", "S3", "S4", "S6", "S7"], after["stale_statements"])
         only_slips = self.upload(panel=("P_noweight.csv", b"Mark,Qty,Length,Width,Height\nP1,2,3000,1500,200\n"), session_id="slips")
         self.assertIsNone(self.upload(session_id="slips").json()["compared_with"], only_slips.text[:200])
 

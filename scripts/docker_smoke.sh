@@ -120,9 +120,9 @@ a, b, demo = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:4])
 ids = [s["id"] for s in a["statements"]]
 if ids != [f"S{i}" for i in range(1, 8)] or a["plan"]["containers_used"] != 2 or a["submit_blocked"] is not True:
     sys.exit(f"FAIL: upload link gave {ids}, plan {a.get('plan')}, submit_blocked {a.get('submit_blocked')}")
-if b["previous_job_id"] != a["job_id"] or b["stale_statements"] != ["S2", "S3", "S6", "S7"]:
+if b["previous_job_id"] != a["job_id"] or b["stale_statements"] != ["S2", "S3", "S4", "S6", "S7"]:
     sys.exit(f"FAIL: rev B upload: previous {b.get('previous_job_id')}, stale {b.get('stale_statements')}")
-if demo["stale_statements"] != ["S2", "S3", "S6", "S7"] or demo["rev_b"]["plan"]["containers_used"] != 3:
+if demo["stale_statements"] != ["S2", "S3", "S4", "S6", "S7"] or demo["rev_b"]["plan"]["containers_used"] != 3:
     sys.exit(f"FAIL: demo route: stale {demo.get('stale_statements')}")
 print(f"ok   linked upload: {len(ids)} statements, 2 x 40HQ; rev B stale {', '.join(b['stale_statements'])}; demo route the same")
 PY

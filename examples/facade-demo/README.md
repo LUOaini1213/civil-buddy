@@ -61,7 +61,7 @@ assumption. So the count (S2) and the heaviest container's gross mass, 11,010 kg
 (S3), are *partial* until a person confirms the stillage. Securing to the CTU Code (S4), the stillage and protection
 rules (S5), the structure of the stillages (S6, 8 of 8 pending detailed design) and delivery sequencing (S7) go to a
 named person. (Until September each panel had a crate of its own: 6 × 40HQ for the same list.) Re-run with
-`facade_panels_rev_b.xlsx` and it reports `containers used 2 -> 3 … statements S2, S3, S6, S7 need re-confirmation`
+`facade_panels_rev_b.xlsx` and it reports `containers used 2 -> 3 … statements S2, S3, S4, S6, S7 need re-confirmation`
 and names the earlier Word copies that still hold the old statements. Nothing is booked or submitted:
 `submit_blocked` stays true and a person confirms the plan before booking.
 
