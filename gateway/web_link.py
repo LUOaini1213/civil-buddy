@@ -78,7 +78,8 @@ MAX_PLAN_ROWS = 400
 CONTAINER_TYPES = ("20GP", "40GP", "40HQ", "45HQ")
 #: panels on one stillage a person may enter
 STILLAGE_PANELS = (1, 30)
-KEEP_JOBS_PER_SESSION = 10
+#: (on one's own computer all runs are one session: the trial's starter raises the first number to the second)
+KEEP_JOBS_PER_SESSION = max(1, int(os.getenv("CIVIL_LINK_KEEP_JOBS") or 10))
 KEEP_JOBS_TOTAL = 200
 KEEP_DEMO_SESSIONS = 5
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -513,15 +514,24 @@ def _load_record(path: Path) -> Dict[str, Any]:
 SAME_WORK_S = 12 * 3600
 
 
-def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str, Tuple[Path, str]]] = None) -> Optional[Path]:
+def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str, Tuple[Path, str]]] = None,
+                     container_type: str = "", panels_per_stillage: Optional[int] = None) -> Optional[Path]:
     """The record of the latest earlier job in the same session that had a plan in which everything fits: what the new
     statements are compared with. A slip in between (a list without weights, a plan that stopped half way) gives no
     count, so comparing with it says "nothing -> 8" and marks every sentence.
 
-    ``files``: the tender and the panel list of the new run, each with the name its owner gave it. On one's own computer a
-    session goes on for weeks: the latest run with the same tender comes first, then one with the same list, and a run
-    that shares neither only when it is a few hours old."""
+    ``files``: the tender and the panel list of the new run, each with the name its owner gave it; ``container_type`` and
+    ``panels_per_stillage``: what a person chose for it. On one's own computer a session goes on for weeks and holds
+    several jobs: a run of the same tender comes first, a run that shares neither file only when it is a few hours old."""
     from packing_assistant.tender_packing_link import LINK_FILE
+
+    def chosen_otherwise(record: Dict[str, Any]) -> bool:
+        """Another container type or number of panels than that run had: then the choice is what changed."""
+        box = record.get("container") or {}
+        return (bool(container_type) and container_type != box.get("type")
+                or bool(panels_per_stillage) != bool((record.get("stillage_request") or {}).get("panels_per_stillage"))
+                or bool(panels_per_stillage) and panels_per_stillage != (record.get("stillage_request") or {}).get("panels_per_stillage")
+                or not container_type and box.get("source") == "request")
 
     earlier = []
     for job in reversed(_jobs(session_dir)):
@@ -533,19 +543,28 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
     if not files:
         return earlier[0][0] if earlier else None
     digests = {role: hashlib.sha256(path.read_bytes()).hexdigest() for role, (path, _name) in files.items()}
-    # the same two files again (to read the result once more, or in the other language): what changed is what changed
-    # since the run before them
-    others = [(p, r) for p, r in earlier if any(((r.get("inputs") or {}).get(role) or {}).get("sha256") != digests[role] for role in digests)]
-    if others and len(others) < len(earlier) and earlier[0] not in others:
-        earlier = others
-    for role in ("tender", "panel_list"):
-        path, name = files[role]
-        digest = digests[role]
-        for found, record in earlier:
-            old = (record.get("inputs") or {}).get(role) or {}
-            if old.get("sha256") == digest or (name and name == (old.get("original_name") or old.get("name"))):
-                return found
-    return next((p for p, _record in earlier if time.time() - p.stat().st_mtime < SAME_WORK_S), None)
+
+    def shares(record: Dict[str, Any], role: str, by_name: bool = False) -> bool:
+        old = (record.get("inputs") or {}).get(role) or {}
+        return (files[role][1] == (old.get("original_name") or old.get("name"))) if by_name else old.get("sha256") == digests[role]
+
+    def recent(path: Path) -> bool:
+        return time.time() - path.stat().st_mtime < SAME_WORK_S
+
+    # the same two files with the same choices once more (to read the result again, or in the other language): what
+    # changed is what changed since the run before them - if there is one of the same work
+    same = [p for p, r in earlier if shares(r, "tender") and shares(r, "panel_list")]
+    others = [(p, r) for p, r in earlier if p not in same]
+    if same and earlier[0][0] == same[0] and not chosen_otherwise(earlier[0][1]):
+        work = next((p for p, r in others if shares(r, "tender") or shares(r, "tender", True)), None)
+        return work or same[0]
+    # the tender's own bytes say most, then its name; a list found by its name alone is the same work only for a while
+    for fits in (lambda p, r: shares(r, "tender"), lambda p, r: shares(r, "tender", True), lambda p, r: shares(r, "panel_list"),
+                 lambda p, r: shares(r, "panel_list", True) and recent(p), lambda p, r: recent(p)):
+        found = next((p for p, r in earlier if fits(p, r)), None)
+        if found:
+            return found
+    return None
 
 
 def _prune(root: Path) -> None:
@@ -698,7 +717,8 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
 
     t0 = time.perf_counter()
     shown = shown or {"tender": tender.name, "panel_list": panel.name}
-    previous = _previous_record(job.parent, job, {"tender": (tender, shown["tender"]), "panel_list": (panel, shown["panel_list"])})
+    previous = _previous_record(job.parent, job, {"tender": (tender, shown["tender"]), "panel_list": (panel, shown["panel_list"])},
+                                container_type, panels_per_stillage)
     before = _load_record(previous) if previous else {}
     before_inputs = {k: dict((before.get("inputs") or {}).get(k) or {}) for k in ("tender", "panel_list")}
     before_names = {k: str(v.get("original_name") or v.get("name") or "") for k, v in before_inputs.items()}

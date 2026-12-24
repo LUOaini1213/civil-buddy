@@ -57,6 +57,8 @@ class Starter(unittest.TestCase):
             out = START.prepare(Path(tmp))
             self.assertTrue(out.is_dir())
             self.assertEqual([k for k in START.KEYS if k in os.environ], [])
+            # everything a person does on their own computer is one series of runs: as many are kept as the folder holds
+            self.assertEqual("200", os.environ["CIVIL_LINK_KEEP_JOBS"])
             for name in ("PACKING_OUTPUT_DIR", "PACKING_TRACE_DIR", "CB_DB_PATH"):
                 self.assertTrue(os.environ[name].startswith(str(out)), name)
 
@@ -117,6 +119,23 @@ class Starter(unittest.TestCase):
             # another program on that port is not ours
             (out / START.RUNNING).write_text(json.dumps({"port": port, "mark": "mark-2"}), encoding="utf-8")
             self.assertIsNone(START.running_page(out, seconds=0))
+            # and one that does not even speak HTTP (the port of an old window belongs to anything by now)
+            import socket
+
+            talker = socket.create_server(("127.0.0.1", 0))
+            self.addCleanup(talker.close)
+
+            def talk():
+                with contextlib.suppress(OSError):
+                    while True:
+                        line, _ = talker.accept()
+                        line.sendall(b"SSH-2.0-x\r\n")
+                        line.close()
+
+            threading.Thread(target=talk, daemon=True).start()
+            (out / START.RUNNING).write_text(json.dumps({"port": talker.getsockname()[1], "mark": "mark-1"}), encoding="utf-8")
+            self.assertIsNone(START.running_page(out, seconds=0))
+            self.assertFalse(START.tell_when_ready(f"http://127.0.0.1:{talker.getsockname()[1]}/demo", out, False, seconds=1))
             first.close()
             again = START.only_copy(out)
             self.assertIsNotNone(again, "after the first is closed the folder starts again")

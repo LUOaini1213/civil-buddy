@@ -169,7 +169,7 @@ class Stillages(unittest.TestCase):
         self.assertEqual(model["panels"], 12)
         self.assertGreater(model["crates"], 0)
         self.assertEqual(len(boxes), model["units"] + model["crates"])
-        self.assertIn("80 pieces of the list are not flat panels and are planned in", model["text"])
+        self.assertIn("80 pieces of the list were not taken for flat panels (MU, SC) and are planned in", model["text"])
         self.assertTrue(plan["can_fit"])
         for m, flat in ((row("a", 4200, 1500, 250, 1), True), (row("a", 1200, 900, 10, 1), True), (row("a", 3000, 150, 100, 1), False),
                         (row("a", 1200, 1200, 1000, 1), False), (row("a", 6000, 200, 50, 1), False)):
@@ -204,13 +204,42 @@ class Stillages(unittest.TestCase):
         self.assertEqual(why("转角单元板块", 3600, 900, 900), "name")
         corner = _solve_boxes([{**row("ZJ", 3600, 900, 900, 420, 12), "name": "Corner unitised panel"}], packing_options=option())["plan"]
         self.assertEqual((corner["containers_used"], corner["packaging_model"]["units"], corner["packaging_model"]["stacked"]), (2, 12, 0))
-        self.assertEqual(why("Glass G1", 3000, 1500, 40), "shape")
+        self.assertEqual(why("Sheet G1 east", 3000, 1500, 40), "shape")
         self.assertEqual(why("Type east", 3850, 1480, 205), "shape")
         self.assertEqual(why("Type east", 3850, 900, 290, [(3900, 900, 290)]), "size")      # as large as the named panels beside it
         self.assertEqual(why("Type east", 3850, 900, 290), "")
         named = _solve_boxes([row("CW-1", 3900, 1500, 200, 450, 4), {**row("CW-2", 3900, 1500, 40, 300, 4), "name": "Laminated G1 east"}],
                              packing_options=option())["plan"]["packaging_model"]
         self.assertIn("Taken for flat panels by their shape alone: CW-2.", named["text"])
+
+    def test_glass_and_corner_panels_stand_up_and_machines_do_not(self):
+        def why(name, long, wide, high, ident="X9"):
+            return stillage.panel_by({"name": name, "id": ident, "外尺寸_mm": {"长": long, "宽": wide, "高": high}}, ())
+
+        for name, *size in (("Glass pane", 1500, 900, 12), ("玻璃", 1500, 900, 12), ("Vision glass", 1500, 900, 24), ("Double glazed unit", 1400, 1000, 32),
+                            ("中空玻璃", 1500, 900, 32), ("开启扇", 1200, 900, 80), ("Facade element", 3600, 1500, 400), ("外墙板", 3600, 1500, 350),
+                            ("Return panel 90 deg", 3600, 900, 900), ("Corner module", 3600, 900, 900), ("转角幕墙", 3600, 900, 900),
+                            ("Unitised panel with fixing brackets", 3600, 1500, 250), ("单元板块（含支座）", 3600, 1500, 250)):
+            self.assertEqual(why(name, *size), "name", name)
+        for name, *size in (("空调单元", 1200, 900, 400), ("Control panel", 2000, 800, 400), ("Distribution panel", 2000, 800, 400), ("控制单元", 2000, 800, 400),
+                            ("Window cleaning machine", 2000, 1000, 500), ("Panel trolley", 2000, 1000, 500), ("吊篮单元", 2000, 1200, 600),
+                            ("Batteries", 2000, 1500, 300), ("Paint, liquid", 2000, 1200, 250), ("发电机", 2000, 1200, 300), ("油漆", 2000, 1200, 250),
+                            ("Fixing brackets for panels", 1200, 800, 300)):
+            self.assertEqual(why(name, *size), "", name)
+        for mark in ("CTN-01", "PLT-02", "Kit 3"):
+            self.assertEqual(why("", 1200, 800, 400, mark), "", mark)
+        self.assertEqual((why("", 3600, 1500, 250, "W-01"), why("", 3600, 1500, 400, "W-01")), ("mark", "shape"))       # the thick one is named for a person
+
+    def test_the_program_builds_its_crates_for_the_door(self):
+        # light panels of 1.7 m were stacked in a crate as high as the container is inside, and then refused at its door
+        for rows in ([row("P1", 3600, 1500, 250, 400, 8), {**row("A1", 2200, 1700, 150, 56, 16), "name": "Cladding panel"}],
+                     [{**row("A1", 1700, 2200, 200, 90, 10), "name": "Cladding panel"}]):
+            solved = _solve_boxes(rows, container_type="40HQ")
+            self.assertTrue(solved["plan"]["can_fit"], solved["plan"].get("unpacked_reason"))
+            self.assertLessEqual(max(b["outer_size_mm"]["height"] for b in solved["boxes"]), stillage.door_opening_mm("40HQ")[1])
+            self.assertEqual(stillage.crates_too_tight(solved["boxes"]), [])
+        tight = [{"box_id": "B1", "outer_size_mm": {"length": 2200, "width": 500, "height": 1700}, "contents": [{"outer_size_mm": {"length": 2150, "width": 1500, "height": 100}}]}]
+        self.assertEqual(stillage.crates_too_tight(tight), ["B1"])
 
     def test_a_crate_that_misses_the_door_is_asked_about(self):
         # a container is higher inside than its door: these crates stood in it and never got in

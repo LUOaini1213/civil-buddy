@@ -82,12 +82,12 @@ def _container_cab_mm(container_type: str = "40HQ") -> Tuple[float, float, float
     """柜内净空 mm (L, W, H)，作为外廓进柜硬卡上限。"""
     ct = (container_type or "40HQ").upper()
     try:
-        from packing_assistant.knowledge import container_inner_mm
+        from packing_assistant.knowledge import container_inner_mm, within_crate_height
 
         m = container_inner_mm().get(ct) or {}
         L = float(m.get("L") or 0)
         W = float(m.get("W") or 0)
-        H = float(m.get("H") or 0)
+        H = within_crate_height(float(m.get("H") or 0))
         if L > 0 and W > 0 and H > 0:
             return L, W, H
     except Exception:

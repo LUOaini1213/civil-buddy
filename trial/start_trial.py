@@ -6,6 +6,7 @@ go into the "output" folder next to the start file. One folder runs once: a seco
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import secrets
@@ -69,7 +70,8 @@ def prepare(home: Path) -> Path:
         raise Stop("\n  The program cannot save files in this folder. Move the whole folder to a place of your own, for example C:\\CivilBuddy."
                    "\n  这个文件夹不能保存文件。请把整个文件夹移到自己能写的地方，例如 C:\\CivilBuddy。\n") from None
     os.environ.update(PACKING_OUTPUT_DIR=str(out), PACKING_TRACE_DIR=str(out / "traces"),
-                      CB_DB_PATH=str(out / "civilbuddy.db"), PACKING_SKIP_SKJOLBER="1", PYTHON_DOTENV_DISABLED="1")
+                      CB_DB_PATH=str(out / "civilbuddy.db"), PACKING_SKIP_SKJOLBER="1", PYTHON_DOTENV_DISABLED="1",
+                      CIVIL_LINK_KEEP_JOBS="200")
     for name in KEYS:
         os.environ.pop(name, None)
     return out
@@ -115,8 +117,8 @@ def running_page(out: Path, seconds: float = STARTS_WITHIN_S + 30) -> str | None
             with ask(base + WHO, timeout=3) as answer:
                 if answer.read(100).decode("ascii", "replace") == told["mark"]:
                     return base + "/demo"
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            pass                                   # the port of an old window may belong to anything by now
         if time.time() >= end:
             return None
         time.sleep(0.3)
@@ -150,7 +152,7 @@ def tell_when_ready(page: str, out: Path, browser: bool, seconds: float = STARTS
             with ask(page, timeout=3) as answer:
                 if answer.status == 200:
                     break
-        except OSError:
+        except (OSError, http.client.HTTPException):
             time.sleep(0.3)
     else:
         return False

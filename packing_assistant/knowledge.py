@@ -176,6 +176,24 @@ def within_load_limit(payload_kg: float) -> float:
     return min(float(payload_kg), limit) if limit else float(payload_kg)
 
 
+#: The most a crate that the program builds itself may be high, when it has to pass a door lower than the container is inside.
+_CRATE_HEIGHT_MM: ContextVar[Optional[float]] = ContextVar("crate_height_limit_mm", default=None)
+
+
+@contextmanager
+def crate_height_limit(mm: Optional[float]) -> Iterator[None]:
+    token = _CRATE_HEIGHT_MM.set(float(mm) if mm else None)
+    try:
+        yield
+    finally:
+        _CRATE_HEIGHT_MM.reset(token)
+
+
+def within_crate_height(inner_height_mm: float) -> float:
+    limit = _CRATE_HEIGHT_MM.get()
+    return min(float(inner_height_mm), limit) if limit else float(inner_height_mm)
+
+
 def container_inner_mm() -> Dict[str, Dict[str, float]]:
     out: Dict[str, Dict[str, float]] = {}
     for ctype, spec in (load_kb().get("containers") or {}).items():

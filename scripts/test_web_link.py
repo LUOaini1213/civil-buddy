@@ -661,8 +661,8 @@ class HardeningTests(Case):
         from packing_assistant.tools import packing
 
         self.assertTrue(self.upload(session_id="warm").json()["ok"])     # imports loaded, as on a running server
-        # without Clause 4.7 nothing asks for stillages: the panels go into crates, and that is where the search is
-        crates = b"\n".join(line for line in ITT.splitlines() if not line.startswith(b"4.7 "))
+        # Clause 4.7 asks for crates instead of stillages: that is where the search is
+        crates = b"\n".join(b"4.7 Panels shall be packed in timber crates." if line.startswith(b"4.7 ") else line for line in ITT.splitlines())
         self.assertNotIn(b"stillage", crates)
         wb = openpyxl.load_workbook(io.BytesIO(REV_A))
         ws = wb["materials"]
@@ -1155,6 +1155,31 @@ class PeopleTests(Case):
         self.assertIsNotNone(run(("new.md", fresh[0]), ("new.csv", fresh[1]), ""))
         with patch.object(web_link, "SAME_WORK_S", -1):
             self.assertIsNone(run(("newer.md", fresh[0] + b"\n4.2 Floor by floor.\n"), ("newer.csv", fresh[1] + b"Q2,3,3000,1500,200,400\n"), ""))
+
+    def test_two_jobs_with_files_of_the_same_name(self) -> None:
+        def run(tender, panel, session, **more):
+            return self.upload(tender=tender, panel=panel, session_id=session, **more).json()
+
+        a, b = ITT, ITT.replace(b"20,000 kg", b"18,000 kg")
+        # both tenders are called tender.md: the same bytes say more than the same name
+        first = run(("tender.md", a), ("a.xlsx", REV_A), "names")
+        run(("tender.md", b), ("b.xlsx", REV_B), "names")
+        self.assertEqual(first["job_id"], run(("tender.md", a), ("a2.xlsx", REV_B), "names")["compared_with"]["job_id"])
+        # the same two files, another container type: the type is what changed, not the other job
+        run(("hall.md", b), ("b.xlsx", REV_B), "types")
+        tower = run(("tower.md", a), ("a.xlsx", REV_A), "types")
+        other = run(("tower.md", a), ("a.xlsx", REV_A), "types", container_type="45HQ")
+        self.assertEqual(tower["job_id"], other["compared_with"]["job_id"])
+        said = " ".join(other["view"]["en"]["changes"]["lines"])
+        self.assertIn("container type 40HQ → 45HQ", said)
+        self.assertNotIn("the tender", said.split(";")[0])
+        # and run once more, with nothing changed at all: still not the hall
+        self.assertEqual(other["job_id"], run(("tower.md", a), ("a.xlsx", REV_A), "types", container_type="45HQ")["compared_with"]["job_id"])
+        # a list that only has the name of an old one is another job, weeks later
+        fresh = b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n"
+        run(("hall.md", b), ("panels.xlsx", REV_B), "weeks")
+        with patch.object(web_link, "SAME_WORK_S", -1):
+            self.assertIsNone(run(("tower.md", fresh), ("panels.xlsx", REV_A), "weeks")["compared_with"])
 
     def test_a_tender_about_something_else_is_questioned(self) -> None:
         paint = b"# Painting of staircases\n\n1.1 Working hours are 08:00 to 18:00.\n\n1.2 Payment is due within 30 days.\n"

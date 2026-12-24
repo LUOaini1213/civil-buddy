@@ -288,6 +288,27 @@ def check_conservation(
     }
 
 
+def layout_violations(layout: Sequence[Dict[str, Any]], boxes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The loading plan against the crates themselves: every slot takes its crate, and no two slots of a container share
+    room. A grid of equal slots once gave crates of 2,150 mm slots of 2,000 mm: the count looked right and was not."""
+    real = {str(b.get("box_id")): _sorted_dims(b.get("outer_size_mm") or {}) for b in boxes or []}
+    out: List[Dict[str, Any]] = []
+    seen: Dict[Any, List[Any]] = defaultdict(list)
+    for p in layout or []:
+        size, at, box_id = p.get("size") or {}, p.get("position") or {}, str(p.get("box_id"))
+        slot = [float(size.get(k) or 0) for k in ("dx", "dy", "dz")]
+        if len(real.get(box_id) or []) == 3 and any(room < need - 1.5 for room, need in zip(sorted(slot), sorted(real[box_id]))):
+            out.append({"kind": "slot_smaller_than_box", "box_id": box_id, "container_no": p.get("container_no"),
+                        "slot_mm": sorted(slot, reverse=True), "box_outer_mm": sorted(real[box_id], reverse=True)})
+        low = [float(at.get(k) or 0) for k in ("x", "y", "z")]
+        for other_id, a, b in seen[p.get("container_no")]:
+            if all(low[i] < b[i] - 1.5 and a[i] < low[i] + slot[i] - 1.5 for i in range(3)):
+                out.append({"kind": "boxes_overlap", "box_id": box_id, "other": other_id, "container_no": p.get("container_no")})
+                break
+        seen[p.get("container_no")].append((box_id, low, [low[i] + slot[i] for i in range(3)]))
+    return out
+
+
 def violation_sentences(result: Dict[str, Any], limit: int = 8) -> List[str]:
     """违例写成人能核对的句子：数字只抄，不下结论。"""
     out: List[str] = []
@@ -309,6 +330,11 @@ def violation_sentences(result: Dict[str, Any], limit: int = 8) -> List[str]:
             out.append(f"{label}：{where} {c} mm 大于所在箱 {v.get('box_id') or ''} 的外廓 {o} mm，箱进得了柜、货进不了箱。")
         elif kind == "unreadable_row":
             out.append(f"{label}：数量或重量读不出来（{v.get('detail')}）。")
+        elif kind == "slot_smaller_than_box":
+            o, r = ("×".join(f"{x:g}" for x in v[k]) for k in ("box_outer_mm", "slot_mm"))
+            out.append(f"第 {v.get('container_no')} 柜的箱 {v.get('box_id')} 外廓 {o} mm，排柜只给它留了 {r} mm，这个柜数不能用。")
+        elif kind == "boxes_overlap":
+            out.append(f"第 {v.get('container_no')} 柜的箱 {v.get('box_id')} 和箱 {v.get('other')} 占了同一块地方，这个柜数不能用。")
     more = len(result.get("violations") or []) - len(out)
     if more > 0:
         out.append(f"另有 {more} 条。")

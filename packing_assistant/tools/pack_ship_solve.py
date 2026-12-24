@@ -977,8 +977,8 @@ def _solve_boxes(
     """跑工作台那两个 agent，返回原始产物（boxes / container_plan / booking）。"""
     from packing_assistant.agents.box_scheme import agent_box_scheme
     from packing_assistant.agents.loader import agent_loader
-    from packing_assistant.knowledge import container_load_limit
-    from packing_assistant.tools.stillage import crates_over_the_door
+    from packing_assistant.knowledge import container_load_limit, crate_height_limit
+    from packing_assistant.tools.stillage import crates_over_the_door, crates_too_tight, highest_frame_mm
 
     state: Dict[str, Any] = {
         "materials": list(materials),
@@ -989,30 +989,45 @@ def _solve_boxes(
         # 拼柜器读的是 state.max_containers（用户封顶）；原先写进 packing_options.n_max，没有任何代码读它。
         state["max_containers"] = int(max_containers)
 
-    scheme = agent_box_scheme(state)
-    if (packing_options or {}).get("no_stacking"):
-        # the tender forbids it: no crate goes on another one either
-        for box in scheme.get("boxes") or []:
-            box.update(stackable=False, max_stack_layers=1)
-    after_boxes = dict(state)
-    after_boxes.update(scheme)
-    # packing_options["max_cargo_kg"]: the most one container may carry (goods and their packaging). A single unit above it
-    # cannot be helped by more containers: then the limit is left to the check that names it
-    limit = float((packing_options or {}).get("max_cargo_kg") or 0)
-    if limit and any(float(b.get("gross_weight_kg") or 0) > limit for b in scheme.get("boxes") or []):
-        limit = 0.0
-    with container_load_limit(limit or None):
-        loaded_plan = agent_loader(after_boxes)
+    asked = packing_options or {}
+
+    def packed(crate_height: Optional[float]):
+        with crate_height_limit(crate_height):
+            made = agent_box_scheme(state)
+        for box in made.get("boxes") or []:
+            if asked.get("no_stacking"):
+                box.update(stackable=False, max_stack_layers=1)         # the tender forbids it: no crate goes on another one either
+            if asked.get("keep_upright"):
+                box["keep_upright"] = True
+        both = {**state, **made}
+        # packing_options["max_cargo_kg"]: the most one container may carry (goods and their packaging). A single unit above
+        # it cannot be helped by more containers: then the limit is left to the check that names it
+        limit = float(asked.get("max_cargo_kg") or 0)
+        if limit and any(float(b.get("gross_weight_kg") or 0) > limit for b in made.get("boxes") or []):
+            limit = 0.0
+        with container_load_limit(limit or None):
+            loaded = agent_loader(both)
+        return made, both, loaded, crates_over_the_door(loaded.get("container_plan") or {}, made.get("boxes") or [], container_type)
+
+    scheme, after_boxes, loaded_plan, stuck = packed(None)
+    if stuck:
+        # the program builds its crates as high as the container is inside, and the door is lower: build them lower
+        lower = packed(highest_frame_mm(container_type))
+        if not lower[3] and not crates_too_tight(lower[0].get("boxes") or []):
+            scheme, after_boxes, loaded_plan, stuck = lower
 
     plan = loaded_plan.get("container_plan") or {}
-    crates_over_the_door(plan, scheme.get("boxes") or [], container_type)
     merged = dict(after_boxes)
     merged.update(loaded_plan)
     merged["container_plan"] = plan
-    from packing_assistant.tools.cargo_conservation import check_conservation
+    from packing_assistant.tools.cargo_conservation import check_conservation, layout_violations
 
+    conservation = check_conservation(materials, scheme.get("boxes") or [])
+    misplaced = layout_violations(plan.get("layout") or [], scheme.get("boxes") or [])
+    if misplaced:
+        conservation = {**conservation, "ok": False, "violations": [*(conservation.get("violations") or []), *misplaced]}
     return {
-        "conservation": check_conservation(materials, scheme.get("boxes") or []),
+        "conservation": conservation,
         "boxes": scheme.get("boxes") or [],
         "plan": plan,
         "booking": loaded_plan.get("booking") or plan.get("booking") or {},

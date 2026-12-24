@@ -80,6 +80,38 @@ class Search(unittest.TestCase):
         for word in NOT_FOR_PEOPLE:
             self.assertNotIn(word, text)
 
+    def test_every_crate_gets_a_slot_of_its_own_size(self):
+        # crates of the same volume and another shape shared one grid: 2,150 mm long ones lay in slots of 2,000 mm
+        from unittest.mock import patch
+
+        from packing_assistant.tools import bin3d
+        from packing_assistant.tools.cargo_conservation import layout_violations
+
+        rows = [row("SP", 2000, 450, 450, 1151, 5), row("AB", 1500, 1050, 800, 1220, 11)]
+        solved = _solve_boxes(rows)
+        self.assertEqual(layout_violations(solved["plan"]["layout"], solved["boxes"]), [])
+        self.assertTrue(solved["conservation"]["ok"])
+
+        def by_volume(items, tol=0.08):
+            vols = [it.dx * it.dy * it.dz for it in items]
+            return len(items) >= 8 and all(abs(v - vols[0]) / vols[0] <= tol for v in vols)
+
+        # and should it ever come back, there is no plan instead of a wrong count
+        with patch.object(bin3d, "_is_near_uniform", by_volume), patch.object(bin3d, "replace", lambda item, **_sizes: item):
+            broken = _solve_boxes(rows)
+        self.assertFalse(broken["conservation"]["ok"])
+        self.assertIn("slot_smaller_than_box", {v["kind"] for v in broken["conservation"]["violations"]})
+        self.assertEqual([v["kind"] for v in layout_violations(
+            [{"box_id": i, "container_no": 1, "position": {"x": x, "y": 0, "z": 0}, "size": {"dx": 1000, "dy": 1000, "dz": 1000}} for i, x in (("a", 0), ("b", 900), ("c", 2000))], [])],
+            ["boxes_overlap"])
+
+    def test_goods_keep_their_way_up_when_asked(self):
+        boxes = [row("AB", 1800, 1000, 700, 300, 10)]
+        free, held = _solve_boxes(boxes), _solve_boxes(boxes, packing_options={"keep_upright": True})
+        height = {b["box_id"]: b["outer_size_mm"]["height"] for b in held["boxes"]}
+        self.assertEqual({p["size"]["dz"] - height[p["box_id"]] for p in held["plan"]["layout"]}, {0})
+        self.assertGreaterEqual(held["plan"]["containers_used"], free["plan"]["containers_used"])
+
     def test_the_search_goes_on_past_nine_containers(self):
         # one panel in a crate, 4 crates in a 40HQ: 40 panels need 10 (they "did not fit" in 9), 500 need 125
         for pieces, containers in ((36, 9), (40, 10), (80, 20), (500, 125)):

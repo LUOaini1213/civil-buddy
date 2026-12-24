@@ -58,22 +58,29 @@ _PANEL_MAX_THICK_MM = 500.0
 _PANEL_MIN_RATIO = 2.0
 #: A row that calls itself a panel may be as thick as a frame takes: an L-shaped corner panel is 1500 x 600 and stands too.
 _NAMED_PANEL_MAX_THICK_MM = float(FRAME_WIDTH_MM - 2 * FRAME_SIDE_MM - 2 * PANEL_GAP_MM)
-#: What a facade panel is called: the noun itself, and words that also stand before clips, brackets and samples.
-_PANEL_NOUNS = re.compile(r"(?<![a-z])(?:panels?|unitised|unitized|spandrels?|IGUs?|DGUs?|windows?|shadow[\s-]*box(?:es)?|"
-                          r"(?:corner|fa[cç]ade|curtain[\s-]*wall|CW)\s+units?)(?![a-z])|板块|单元板|单元体|单元|面板|玻璃板|窗", re.I)
+#: What a facade panel is called. (A "control panel" is a cabinet and an "空调单元" a machine: the goods words go first.)
+_PANEL_NOUNS = re.compile(r"(?<![a-z])(?:panels?|panes?|unitised|unitized|spandrels?|IGUs?|DGUs?|glass|glazing|glazed|cladding|windows?|vision|lites?|"
+                          r"curtain[\s-]*wall|fa[cç]ades?|shadow[\s-]*box(?:es)?|(?:corner|edge|CW)\s+(?:units?|modules?|elements?))(?![a-z])"
+                          r"|板块|单元板|单元体|单元|面板|墙板|铝板|玻璃|幕墙|窗|开启扇", re.I)
 #: Goods that keep their own way up. A crate of brackets of 1200 x 800 x 400 has the shape of a panel and is none.
-_GOODS_WORDS = re.compile(r"(?<![a-z])(?:crates?|cartons?|cases?|box(?:es)?|pallets?|bundles?|packs?|drums?|rolls?|brackets?|anchors?|channels?|bolts?|"
-                          r"screws?|fixings?|fasteners?|clips?|fittings?|hinges?|handles?|shims?|angles?|slabs?|mullions?|transoms?|profiles?|"
-                          r"extrusions?|gaskets?|sealants?|silicones?|accessories|hardware|spares?|loose|samples?|tools?)(?![a-z])"
-                          r"|箱|托盘|支座|支架|埋件|螺栓|螺丝|型材|立柱|横梁|胶条|密封胶|硅胶|配件|五金|工具|样品|散件", re.I)
+_GOODS_WORDS = re.compile(r"(?<![a-z])(?:crates?|cartons?|ctns?|cases?|box(?:es)?|pallets?|plts?|kits?|bundles?|packs?|drums?|rolls?|brackets?|anchors?|channels?|"
+                          r"bolts?|screws?|fixings?|fasteners?|clips?|fittings?|hinges?|handles?|shims?|angles?|slabs?|mullions?|transoms?|profiles?|"
+                          r"extrusions?|gaskets?|sealants?|silicones?|accessories|hardware|spares?|loose|samples?|tools?|machines?|trolleys?|cabinets?|"
+                          r"control|electrical|distribution|switch\w*|motors?|gondolas?|AHUs?|air[\s-]*condition\w*|generators?|batter(?:y|ies)|paints?|"
+                          r"liquids?|chemicals?)(?![a-z])"
+                          r"|箱|托盘|支座|支架|埋件|螺栓|螺丝|型材|立柱|横梁|胶条|密封胶|硅胶|配件|五金|工具|样品|散件|空调|控制|电源|配电|机|设备|吊篮|电池|油漆|涂料", re.I)
+#: "Panel with fixing brackets", "板块（含支座）": what comes along is not what the row is.
+_ALONG = re.compile(r"(?<![a-z])(?:with|w/|incl\w*\.?|complete\s+with|c/w)(?![a-z]).*$|[（(]?(?:含|带|附|连).*$", re.I)
 _SHADOW_BOX = re.compile(r"shadow[\s-]*box(?:es)?", re.I)
 #: An L-shaped corner unit (900 x 900 in plan) is as thick as it is high on its frame, and stands on one all the same.
-_CORNER = re.compile(r"(?<![a-z])(?:corner|L[\s-]?shaped?)(?![a-z])|转角|阴角|阳角|L\s?[形型]", re.I)
+_CORNER = re.compile(r"(?<![a-z])(?:corner|return|L[\s-]?shaped?)(?![a-z])|90\s*(?:deg|°)|转角|阴角|阳角|L\s?[形型]", re.I)
 _GOODS_MIN_RATIO = 3.0
 #: A name that says neither ("Rockwool", "Item 7 east"): only the proportions of a panel make it one, and it is said.
-_UNKNOWN_MAX_THICK_MM = 300.0
+_UNKNOWN_MAX_THICK_MM = 220.0
 _UNKNOWN_MIN_RATIO = 4.0
 _UNKNOWN_MIN_FACE_M2 = 1.5
+#: Rows with a bare mark ("CTN-01") that are thicker than most panels are named for a person as well.
+_MARK_NAMED_FROM_MM = 300.0
 
 
 def stillage_options(packing_options: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -127,7 +134,7 @@ def panel_by(m: Dict[str, Any], sizes: Sequence[Tuple[float, float, float]] = ()
     if high < _PANEL_MIN_HEIGHT_MM or thick <= 0:
         return ""
     name, ident = str(m.get("name") or "").strip(), str(m.get("id") or "").strip()
-    said = " ".join([name, ident, *(str(m.get(k) or "") for k in ("category", "spec", "规格"))])
+    said = " ".join([_ALONG.sub("", name) or name, ident, *(str(m.get(k) or "") for k in ("category", "spec", "规格"))])
     noun, goods = bool(_PANEL_NOUNS.search(said)), bool(_GOODS_WORDS.search(_SHADOW_BOX.sub(" ", said)))
     if noun and not goods and _CORNER.search(said) and thick <= _NAMED_PANEL_MAX_THICK_MM:
         return "name"
@@ -140,7 +147,7 @@ def panel_by(m: Dict[str, Any], sizes: Sequence[Tuple[float, float, float]] = ()
     if any(all(abs(mine - other) <= 0.05 * other for mine, other in zip((long, high, thick), size)) for size in sizes):
         return "size"
     if name == ident or not re.search(r"[A-Za-z]{4}|[\u3400-\u9fff]", name):
-        return "mark" if thick <= _PANEL_MAX_THICK_MM else ""
+        return ("mark" if thick < _MARK_NAMED_FROM_MM else "shape") if thick <= _PANEL_MAX_THICK_MM else ""
     return ("shape" if thick <= _UNKNOWN_MAX_THICK_MM and high >= _UNKNOWN_MIN_RATIO * thick
             and long * high / 1e6 >= _UNKNOWN_MIN_FACE_M2 else "")
 
@@ -622,8 +629,11 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
     if shaped:
         parts.append(f"Taken for flat panels by their shape alone: {_names(shaped)}.")
     if crates:
-        parts.append(f"{_n(sum(_pieces_in(b) for b in crates), 'piece')} of the list {'is' if sum(_pieces_in(b) for b in crates) == 1 else 'are'} "
-                     f"not flat panels and {'is' if sum(_pieces_in(b) for b in crates) == 1 else 'are'} planned in {_n(len(crates), 'crate')}.")
+        pieces = sum(_pieces_in(b) for b in crates)
+        named = list(dict.fromkeys(str(c.get("source_material_id") or c.get("material_id") or c.get("name") or "")
+                                   for b in crates for c in b.get("contents") or b.get("content") or []))
+        parts.append(f"{_n(pieces, 'piece')} of the list {'was' if pieces == 1 else 'were'} not taken for flat panels ({_names(named)}) and "
+                     f"{'is' if pieces == 1 else 'are'} planned in {_n(len(crates), 'crate')}.")
     door_w, door_h = door_opening_mm(ctype)
     assumed = f"The size and mass of the frames and the door opening of the container ({door_w:,} x {door_h:,} mm)"
     assumed += (f" are assumptions, and so is the limit of {limit:,.0f} kg for a loaded stillage" if opts["max_gross_assumed"]
@@ -636,6 +646,7 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
         "tare_kg_each": max(tares), "tare_kg_each_min": min(tares), "tare_kg_total": round(sum(tares), 1),
         "max_gross_kg": limit, "max_gross_assumed": opts["max_gross_assumed"],
         "heaviest_unit_kg": round(max(gross), 1),
+        "heaviest_crate_kg": round(max((float(b.get("gross_weight_kg") or 0) for b in crates), default=0.0), 1) or None,
         "largest_unit_mm": [max(s["length"] for s in sizes), max(s["width"] for s in sizes), max(s["height"] for s in sizes)],
         "door_opening_mm": list(door_opening_mm(ctype)),
         "panels_per_stillage_asked": wanted, "max_panels": most, "limits_hit": limits_hit,
@@ -668,6 +679,26 @@ def crates_over_the_door(plan: Dict[str, Any], boxes: Sequence[Dict[str, Any]], 
             other_types=[t for t in sorted(DOOR_OPENING_MM) if high <= DOOR_OPENING_MM[t][1] and wide <= DOOR_OPENING_MM[t][0] and long <= _inner(t)[0]])
         marked += 1
     return marked
+
+
+#: Both walls of a crate, or its base and lid.
+_CRATE_WALLS_MM = 80.0
+
+
+def crates_too_tight(boxes: Sequence[Dict[str, Any]]) -> List[str]:
+    """Crates that a piece of theirs does not go into, whichever way it lies: made lower to pass the door, a crate can end
+    up smaller than its goods."""
+    out = []
+    for box in boxes:
+        if is_stillage(box) or str(box.get("base_box_type")) == "crate_passthrough":
+            continue
+        inside = sorted(float(v or 0) - _CRATE_WALLS_MM for v in (box.get("outer_size_mm") or {}).values())
+        for c in box.get("contents") or box.get("content") or []:
+            piece = sorted(float(v or 0) for v in (c.get("outer_size_mm") or {}).values())
+            if len(piece) == len(inside) == 3 and any(p > room + 1.0 for p, room in zip(piece, inside)):
+                out.append(str(box.get("box_id")))
+                break
+    return out
 
 
 def _roomy(boxes: Sequence[Dict[str, Any]], plan: Optional[Dict[str, Any]], container_type: str) -> int:
