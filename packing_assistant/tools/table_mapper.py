@@ -1838,9 +1838,9 @@ def _settle_floors(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
         pairs = [(q, x) for q, x in zip(pieces, times) if q and x]
         if not any(x > 1 for _q, x in pairs) or _fits_the_weights(found, cargo, [float(q) if q else None for q in pieces]):
             continue
-        if _MAYBE_TIMES_RE.fullmatch(low) and len(pairs) > 1 and _is_serial(sorted(x for _q, x in pairs)):
-            continue
-        if all(q % x == 0 for q, x in pairs):
+        floors = sorted({x for _q, x in pairs})
+        one_each = _MAYBE_TIMES_RE.fullmatch(low) and len(floors) == len(pairs) > 2 and floors[-1] - floors[0] == len(floors) - 1
+        if one_each or all(q % x == 0 for q, x in pairs):
             if not any(x["used"] == h for x in out.said):
                 out.say("quantity_column_used", h, [], (f"not multiplied by {_cell_words(other)}", f"没有再乘 {_cell_words(other)}"), check=True)
         else:

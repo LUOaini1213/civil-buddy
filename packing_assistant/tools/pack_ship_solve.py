@@ -98,6 +98,11 @@ def _row_label_zh(m: Dict[str, Any], sheet_row: Optional[int]) -> str:
     return f"{cell_text(raw)} 这一行" if raw else "有一行"
 
 
+def _this_row(m: Dict[str, Any], sheet_row: Optional[int]) -> str:
+    """"第 4 行（DY-02）" where the sheet row is known, else 这一行 - the name of the row stands beside the question then."""
+    return _row_label_zh(m, sheet_row) if sheet_row else "这一行"
+
+
 def _located(entry: Dict[str, Any], rows: Optional[Sequence[Optional[int]]], index: int) -> Dict[str, Any]:
     """Add the sheet row the entry came from, when the caller read a sheet and knows it."""
     if rows is not None and index < len(rows) and rows[index]:
@@ -116,8 +121,8 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
     `单重 12.5 + 总重 'abc'` 引擎会崩，`单重 12.5 + 总重 -3` 引擎会拿 -3 当总重。
     两项重量都为正时，总重须与单重乘数量一致；不替来源决定哪项才正确。
 
-    lang="en" writes the question in English and names the sheet row (sheet_rows, one per material, from the
-    parse record); the Chinese question is unchanged.
+    lang="en" writes the question in English. Both name the sheet row and the mark where sheet_rows (one per material,
+    from the parse record) gives the row.
     """
     out: List[Dict[str, Any]] = []
     for index, m in enumerate(materials or []):
@@ -128,7 +133,7 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
         unusable = any(math.isnan(c) or c < 0 for c in cells)
         has_weight = any(c > 0 for c in cells if not math.isnan(c))
         if meta.get("weight_missing") or unusable or not has_weight:
-            ask = ("这一行没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。" if lang != "en" else
+            ask = (f"{_this_row(m, _sheet_row(sheet_rows, index))}没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。" if lang != "en" else
                    f"{_row_label(m, _sheet_row(sheet_rows, index))} has no usable weight: give a gross weight above 0 "
                    "(kg or t), or delete the row if it is not shipped.")
             out.append(_located(
@@ -257,7 +262,13 @@ def reading_sentence(reading: Optional[Dict[str, Any]]) -> str:
                           for s in skipped[:6])
         parts.append(f"{len(skipped)} total/subtotal row{'s' if len(skipped) > 1 else ''} not packed ({where}"
                      + (" ..." if len(skipped) > 6 else "") + ")")
-    unused = r.get("rows_not_used") or []
+    # headings, notes and signatures are no goods: named by their number only
+    passed = [x for x in r.get("rows_not_used") or [] if x.get("kind") in ("heading", "note", "signature")]
+    unused = [x for x in r.get("rows_not_used") or [] if x not in passed]
+    if passed:
+        where = ", ".join(str(x["row"]) for x in passed[:12] if x.get("row"))
+        parts.append(f"{len(passed)} heading{'s' if len(passed) > 1 else ''}, note{'s' if len(passed) > 1 else ''} or signature line{'s' if len(passed) > 1 else ''} passed over"
+                     + (f" (row{'s' if len(passed) > 1 else ''} {where}{' ...' if len(passed) > 12 else ''})" if where else ""))
     if unused:
         where = ", ".join((f"row {x.get('row')} " if x.get("row") else "") + (f"{cell_text(x.get('mark'))}: " if x.get("mark") else "") + str(x.get("why"))
                           for x in unused[:6])
@@ -305,7 +316,8 @@ def rows_missing_dimensions(materials: Sequence[Dict[str, Any]], *, lang: str = 
     for index, m in enumerate(materials or []):
         missing = [key for key, short, cn in _DIMENSION_SOURCES if _dimension_mm(m, key, short, cn) is None]
         if missing:
-            ask = ("这一行缺少外形尺寸（" + "、".join(missing) + "），请补齐长宽高（mm），或确认它不参与装箱。" if lang != "en" else
+            names = {key: cn for key, _short, cn in _DIMENSION_SOURCES}
+            ask = (f"{_this_row(m, _sheet_row(sheet_rows, index))}缺少外形尺寸（" + "、".join(names[k] for k in missing) + "），请补齐长宽高（mm），或确认它不参与装箱。" if lang != "en" else
                    f"{_row_label(m, _sheet_row(sheet_rows, index))} has no usable "
                    + ", ".join(k.replace("_mm", "") for k in missing)
                    + ": give length, width and height in mm, or delete the row if it is not shipped.")
@@ -358,11 +370,11 @@ def rows_invalid_quantity(materials: Sequence[Dict[str, Any]], *, lang: str = "z
                 "id": m.get("id") or "",
                 "name": m.get("name") or "",
                 "reason": NEEDS_HUMAN_INVALID_QUANTITY,
-                "ask": "这一行的数量不是正整数，请改成实际件数，或确认它不参与装箱。",
+                "ask": f"{_this_row(m, _sheet_row(sheet_rows, index))}的数量不是正整数，请改成实际件数，或确认它不参与装箱。",
             }
             if meta.get("quantity_invalid") and meta.get("quantity_raw") not in (None, ""):
                 row["raw"] = str(meta["quantity_raw"])
-                row["ask"] = f"这一行的数量写的是「{row['raw']}」，不是正整数，请改成实际件数，或确认它不参与装箱。"
+                row["ask"] = f"{_this_row(m, _sheet_row(sheet_rows, index))}的数量写的是「{row['raw']}」，不是正整数，请改成实际件数，或确认它不参与装箱。"
             if lang == "en":
                 written = f" '{row['raw']}'" if row.get("raw") else ""
                 row["ask"] = (f"{_row_label(m, _sheet_row(sheet_rows, index))}: the quantity{written} is not a whole number "

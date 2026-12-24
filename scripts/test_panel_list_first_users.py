@@ -152,7 +152,8 @@ class FirstUsers(unittest.TestCase):
         self.assertEqual([(r["row"], r["mark"]) for r in self.reading["rows_not_used"]],
                          [(3, "LEVEL 5"), (7, "Level 6"), (11, "Notes:"), (12, "1. All panels to be shipped upright"), (13, "Prepared by")])
         self.assertEqual([r["row"] for r in self.reading["skipped_summary_rows"]], [10])      # a total row without a label
-        self.assertIn("5 other rows not used", reading_sentence(self.reading))
+        self.assertIn("5 headings, notes or signature lines passed over (rows 3, 7, 11, 12, 13)", reading_sentence(self.reading))       # they are no goods left out
+        self.assertEqual([r["kind"] for r in self.reading["rows_not_used"]], ["heading", "heading", "note", "note", "signature"])
         # quantity 0 is written, so it is no question; it is listed
         self.assertPlans(self.plan([HEAD, *ROWS, ["P05", "Panel L9", 0, 450, 4200, 1500, 250]]), 24, 10800.0)
         self.assertEqual([(r["row"], r["why"]) for r in self.reading["rows_not_used"]], [(6, "the quantity is 0")])
