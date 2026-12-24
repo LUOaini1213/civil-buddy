@@ -69,6 +69,8 @@ def cell_text(value: Any, limit: int = 60) -> str:
 def _row_label(m: Dict[str, Any], sheet_row: Optional[int]) -> str:
     """How an English question names a row: its sheet row and mark, so a person can find it in the file."""
     raw = str(m.get("id") or m.get("name") or "").strip()
+    if re.fullmatch(r"row \d+", raw):          # the list gives no mark: the name says which piece it is
+        raw = str(m.get("name") or "").strip()
     ident = cell_text(raw) if raw else ""
     if sheet_row:
         return f"Row {sheet_row}" + (f" ({ident})" if ident else "")
@@ -107,7 +109,7 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
         if meta.get("weight_missing") or unusable or not has_weight:
             ask = ("这一行没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。" if lang != "en" else
                    f"{_row_label(m, _sheet_row(sheet_rows, index))} has no usable weight: give a gross weight above 0 "
-                   "(kg or t), or confirm the row is not shipped.")
+                   "(kg or t), or delete the row if it is not shipped.")
             out.append(_located(
                 {
                     "id": m.get("id") or "",
@@ -128,9 +130,8 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
                 and not math.isclose(unit * quantity, total, rel_tol=1e-8, abs_tol=0.01)):
             ask = ("这一行的总重与单重乘以数量不一致。请保留两项原始数值，核对重量及其口径后再成箱；未选择或覆盖任何一项。"
                    if lang != "en" else
-                   "The declared total weight does not match unit weight multiplied by quantity. "
-                   "Preserve both source values and confirm the correct weights and their scope "
-                   "before automatic boxing; neither value has been chosen or overwritten.")
+                   f"{_row_label(m, _sheet_row(sheet_rows, index))}: the total weight is {total:,.10g} kg, but {quantity:,.0f} x {unit:,.10g} kg "
+                   f"= {unit * quantity:,.10g} kg. Correct the one that is wrong; the program does not choose between them.")
             out.append(_located({"id": m.get("id") or "", "name": m.get("name") or "",
                                  "reason": NEEDS_HUMAN_WEIGHT_MISMATCH,
                                  "source_material": deepcopy(m), "ask": ask}, sheet_rows, index))
@@ -151,14 +152,17 @@ def load_materials(
     if file_path:
         pr = parse_table_file(file_path)
         mats = pr.get("materials") or []
+        reading = dict(pr.get("reading") or {})
         return {
+            # row by row, for the questions; reading["problems"] is the same as a person reads it
+            "problems_by_row": reading.pop("problems_by_row", None) or [],
             "ok": bool(pr.get("ok")) and bool(mats),
             "materials": mats,
             "column_map": pr.get("column_map") or {},
             "stats": pr.get("stats") or {},
             "errors": pr.get("errors") or [],
             "source": "file",
-            "reading": pr.get("reading") or {},
+            "reading": reading,
         }
     if isinstance(materials, list):
         return {
@@ -188,18 +192,29 @@ _PARSE_KEYS = ("column_map", "stats", "source", "reading")
 
 def unread_columns_sentence(reading: Optional[Dict[str, Any]], limit: int = 6) -> str:
     """The columns of the panel list that were not read, in English, for a question to a person. Empty if none."""
+    # what the list lacks as a whole says it exactly, and names the unread columns itself
+    whole = [str(p.get("text")) for p in (reading or {}).get("problems") or []
+             if p.get("code") in ("missing_mark_column", "missing_weight_column", "missing_size_column")]
     cols = [str(c) for c in (reading or {}).get("unmapped_columns") or []]
+    if whole:
+        said = [text.split(" Columns not read: ")[0] for text in whole]
+        return " ".join(said) + (f" Columns not read: {', '.join(cell_text(c) for c in cols[:limit])}"
+                                 + (f" and {len(cols) - limit} more" if len(cols) > limit else "") + "." if cols else "")
     if not cols:
         return ""
     shown = ", ".join(cell_text(c) for c in cols[:limit]) + (f" and {len(cols) - limit} more" if len(cols) > limit else "")
-    return (f"Columns not read: {shown}. If one of them holds the weight, size or count, rename its header "
-            "(e.g. 'Unit Wt (kg)', 'Length (mm)', 'Qty') or give the values.")
+    return f"Columns not read: {shown}."
 
 
 def reading_sentence(reading: Optional[Dict[str, Any]]) -> str:
     """What the reader did to the sheet beyond reading row 1 as-is, in English; empty when it did nothing special."""
     r = reading or {}
     parts: List[str] = []
+    others = [x for x in r.get("sheets_not_read") or [] if str(x.get("name")).strip().lower() != "readme"]
+    if others:
+        named = ", ".join(f"{cell_text(x.get('name'))} ({x.get('rows')} rows)" for x in others[:6]) + (
+            f" and {len(others) - 6} more" if len(others) > 6 else "")
+        parts.append(f"sheet {cell_text(r.get('sheet'))} read ({r.get('rows_used')} rows); not read: {named}")
     rows = r.get("header_rows") or []
     if r.get("header_detected") or len(rows) > 1:
         parts.append(f"header read from row{'s' if len(rows) > 1 else ''} {' and '.join(str(x) for x in rows) or r.get('header_row')}")
@@ -215,6 +230,12 @@ def reading_sentence(reading: Optional[Dict[str, Any]]) -> str:
                           for s in skipped[:6])
         parts.append(f"{len(skipped)} total/subtotal row{'s' if len(skipped) > 1 else ''} not packed ({where}"
                      + (" ..." if len(skipped) > 6 else "") + ")")
+    unused = r.get("rows_not_used") or []
+    if unused:
+        where = ", ".join((f"row {x.get('row')} " if x.get("row") else "") + (f"{cell_text(x.get('mark'))}: " if x.get("mark") else "") + str(x.get("why"))
+                          for x in unused[:6])
+        parts.append(f"{len(unused)} other row{'s' if len(unused) > 1 else ''} not used ({where}" + (" ..." if len(unused) > 6 else "") + ")")
+    parts += [str(a.get("text")).rstrip(".") for a in r.get("assumptions") or []]
     return "; ".join(parts)
 
 
@@ -260,7 +281,7 @@ def rows_missing_dimensions(materials: Sequence[Dict[str, Any]], *, lang: str = 
             ask = ("这一行缺少外形尺寸（" + "、".join(missing) + "），请补齐长宽高（mm），或确认它不参与装箱。" if lang != "en" else
                    f"{_row_label(m, _sheet_row(sheet_rows, index))} has no usable "
                    + ", ".join(k.replace("_mm", "") for k in missing)
-                   + ": give length, width and height in mm, or confirm the row is not shipped.")
+                   + ": give length, width and height in mm, or delete the row if it is not shipped.")
             out.append(_located(
                 {
                     "id": m.get("id") or "",
@@ -274,7 +295,7 @@ def rows_missing_dimensions(materials: Sequence[Dict[str, Any]], *, lang: str = 
 
 #: 数量写了但不能用。引擎的读法是 int(x or 1)：0 和 False 变成 1 件，-3 变成 1 件，
 #: 2.7 变成 2 件，NaN / inf 直接崩在 adapters 里——没有一种是装箱单上写的那个意思。
-#: 没写数量（None / ""）仍按 1 件，这是装箱单逐箱列行时的通行写法。
+#: 没写数量（None / ""）：直接传进来的行仍按 1 件；从文件读的表，有数量列而这一格空着，由 plan_blockers 停下来问。
 NEEDS_HUMAN_INVALID_QUANTITY = "invalid_quantity"
 
 #: 这一件任何朝向都进不了所选柜型。引擎会把箱外廓钳到柜内净空再报 can_fit=True：
@@ -318,7 +339,7 @@ def rows_invalid_quantity(materials: Sequence[Dict[str, Any]], *, lang: str = "z
             if lang == "en":
                 written = f" '{row['raw']}'" if row.get("raw") else ""
                 row["ask"] = (f"{_row_label(m, _sheet_row(sheet_rows, index))}: the quantity{written} is not a whole number "
-                              "of pieces: write the count, or confirm the row is not shipped.")
+                              "of pieces: write the count, or delete the row if it is not shipped.")
             out.append(_located(row, sheet_rows, index))
     return out
 
@@ -431,6 +452,98 @@ def rows_blocking_plan(
     if container_type:
         rows += rows_oversize_for_container(materials, container_type, **where)
     return rows
+
+
+#: a problem of the reader -> the gate that asks about the same cell, when the row is among the materials
+_GATE_OF = {"weight": NEEDS_HUMAN_MISSING_WEIGHT, "size": NEEDS_HUMAN_MISSING_DIMENSIONS, "length_mm": NEEDS_HUMAN_MISSING_DIMENSIONS,
+            "width_mm": NEEDS_HUMAN_MISSING_DIMENSIONS, "height_mm": NEEDS_HUMAN_MISSING_DIMENSIONS, "quantity": NEEDS_HUMAN_INVALID_QUANTITY}
+_FIELD_OF = {NEEDS_HUMAN_MISSING_WEIGHT: "weight", NEEDS_HUMAN_WEIGHT_MISMATCH: "weight", NEEDS_HUMAN_MISSING_DIMENSIONS: "size",
+             NEEDS_HUMAN_INVALID_QUANTITY: "quantity", NEEDS_HUMAN_OVERSIZE: "size", NEEDS_HUMAN_PACKAGING: "mark"}
+
+
+def _gate_entries(materials: Sequence[Dict[str, Any]], container_type: str, lang: str,
+                  sheet_rows: Optional[Sequence[Optional[int]]]) -> List[List[Dict[str, Any]]]:
+    """rows_blocking_plan row by row: for each material the gates that stop it."""
+    out: List[List[Dict[str, Any]]] = []
+    for index, m in enumerate(materials):
+        where = {"lang": lang, "sheet_rows": [_sheet_row(sheet_rows, index)] if sheet_rows is not None else None}
+        out.append(rows_blocking_plan([m], **where))
+    if container_type:
+        # the type is settled over the whole list, so the size gate runs over all rows; its entries come in row order
+        size_rows = list(range(1, len(materials) + 1))
+        for at, entry in zip([e["sheet_row"] - 1 for e in rows_oversize_for_container(materials, container_type, sheet_rows=size_rows)],
+                             rows_oversize_for_container(materials, container_type, lang=lang, sheet_rows=sheet_rows)):
+            out[at].append(entry)
+    return out
+
+
+def _one_question_per_row(entries: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """A row with two mistakes is one row to fix: the first reason leads, every question is kept."""
+    first = dict(entries[0])
+    if len(entries) > 1:
+        for other in entries[1:]:
+            first = {**other, **first}
+        first["reasons"] = list(dict.fromkeys(e["reason"] for e in entries))
+        first["ask"] = " ".join(dict.fromkeys(str(e["ask"]) for e in entries))
+    return first
+
+
+def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str = "zh") -> List[Dict[str, Any]]:
+    """Everything that stops a plan of a file, one entry per row: the gates (rows_blocking_plan) and what the reader
+    found in the cells - a row without weight and size, a quantity left empty, a unit that is not one, a weight of
+    0.45 kg for a panel, a second panel list in the workbook. The questions of the gates that the reader does not know
+    (too large for the container, packaging, two weights that disagree) are added to reading["problems"], so that
+    list is complete: a plan is made only when it is empty."""
+    from packing_assistant.tools.table_mapper import _grouped
+
+    mats = loaded["materials"]
+    reading = loaded.get("reading") or {}
+    rows = reading.get("rows")
+    sheet_rows = rows if isinstance(rows, list) and len(rows) == len(mats) else None
+    if loaded.get("source") != "file" or "problems" not in reading:
+        return rows_blocking_plan(mats, container_type, lang=lang, sheet_rows=sheet_rows)      # rows from no sheet: as before
+    text_key = "text" if lang == "en" else "text_zh"
+    gates = _gate_entries(mats, container_type, lang, sheet_rows)
+    found = loaded.get("problems_by_row") or []
+    english, chinese = (gates if lang == code else _gate_entries(mats, container_type, code, sheet_rows) for code in ("en", "zh"))
+    per_row: List[tuple] = []
+    more: List[Dict[str, Any]] = []
+    no_size_column = any(p["code"] == "missing_size_column" for p in found)
+    for index, m in enumerate(mats):
+        mine = [p for p in found if p.get("item") == index]
+        entries: List[Dict[str, Any]] = []
+        used: set = set()
+        for n, entry in enumerate(gates[index]):
+            if entry["reason"] == NEEDS_HUMAN_OVERSIZE and any(p["code"] == "implausible_size" for p in mine):
+                continue        # 4,200 m is a wrong unit, not a panel too large for the container
+            same = [p for p in mine if _GATE_OF.get(p["field"]) == entry["reason"] and not p["code"].startswith("implausible")]
+            used.update(id(p) for p in same)
+            if same:
+                # the reader names the cell and the column; for an empty weight cell both say the same
+                if lang == "en" or any(p["code"] not in ("missing_weight", "invalid_quantity", "missing_size") for p in same):
+                    entry = {**entry, "ask": " ".join(p[text_key] for p in same)}
+            elif entry["reason"] == NEEDS_HUMAN_MISSING_DIMENSIONS and no_size_column and lang == "en":
+                entry = {**entry, "ask": f"{_row_label(m, _sheet_row(sheet_rows, index))}: a size is missing, because the list has no column for it."}
+            elif entry["reason"] in (NEEDS_HUMAN_OVERSIZE, NEEDS_HUMAN_PACKAGING, NEEDS_HUMAN_WEIGHT_MISMATCH, NEEDS_HUMAN_INVALID_QUANTITY):
+                more.append({"row": _sheet_row(sheet_rows, index), "mark": str(m.get("id") or m.get("name") or "")[:80],
+                             "field": _FIELD_OF[entry["reason"]], "value": None, "code": entry["reason"], "item": index,
+                             "text": english[index][n]["ask"], "text_zh": chinese[index][n]["ask"]})
+            entries.append(entry)
+        entries += [_located({"id": m.get("id") or "", "name": m.get("name") or "", "reason": p["code"], "ask": p[text_key]}, sheet_rows, index)
+                    for p in mine if id(p) not in used]
+        if entries:
+            per_row.append((_sheet_row(sheet_rows, index) or 0, _one_question_per_row(entries)))
+    for p in found:
+        if p.get("item") is None and (p["row"] or p["code"] in ("several_lists", "quantity_column_unclear")):
+            entry = {"id": p["mark"], "name": p["mark"] or ("the panel list" if lang == "en" else "装箱单"), "reason": p["code"], "ask": p[text_key]}
+            per_row.append((p["row"] or 0, {**entry, "sheet_row": p["row"]} if p["row"] else entry))
+    reading["problems"] = [*reading["problems"], *_grouped(more)]
+    return [entry for _row, entry in sorted(per_row, key=lambda x: x[0])]
+
+
+def _whole_list_problems(reading: Dict[str, Any], lang: str) -> List[str]:
+    """The sentences about the list as a whole (a column or a sheet), not about one row."""
+    return [str(p["text" if lang == "en" else "text_zh"]) for p in reading.get("problems") or [] if not p.get("row")]
 
 
 def needs_human_sentences(rows: Sequence[Dict[str, Any]], limit: int = 20) -> List[str]:
@@ -560,6 +673,39 @@ def _no_boxes(n_rows: int) -> Dict[str, Any]:
     }
 
 
+def _no_materials(loaded: Dict[str, Any], container_type: str, lang: str) -> Dict[str, Any]:
+    """No row could be read: which column is missing, or which rows have no figures - never only "no rows parsed"."""
+    reading = loaded.get("reading") or {}
+    whole = _whole_list_problems(reading, lang)
+    rows = plan_blockers(loaded, container_type, lang=lang) if loaded.get("source") == "file" else []
+    out = {
+        "ok": False,
+        "solver_connected": False,
+        "source": "unparsed",
+        "error": "no_materials",
+        "detail": (" ".join(whole) if lang == "en" else whole) if whole else loaded["errors"] if not rows else [],
+        "parse": {k: loaded[k] for k in _PARSE_KEYS},
+    }
+    if rows:
+        out["needs_human"] = rows
+    return out
+
+
+def _against_the_file(loaded: Dict[str, Any], conservation: Dict[str, Any]) -> Dict[str, Any]:
+    """The pieces in the crates against the pieces written in the file, not only against the rows that were read:
+    "every piece on the list is in a crate" is true only for the file. Empty for rows that came from no file."""
+    reading = loaded.get("reading") or {}
+    if reading.get("pieces_on_list") is None:
+        return {}
+    on_list, packed = int(reading["pieces_on_list"]), conservation["pieces_in"]
+    record = {"rows_on_list": reading.get("rows_used"), "pieces_on_list": on_list, "rows_not_used": len(reading.get("rows_not_used") or [])}
+    if on_list == packed:
+        return record
+    return {**record, "ok": False,
+            "text": f"The file lists {on_list:,} pieces, but only {packed:,} were read. No plan is made. Check the rows of the list.",
+            "text_zh": f"文件里写了 {on_list:,} 件，只读到 {packed:,} 件，因此不出方案。请核对清单各行。"}
+
+
 def run_plan(
     *,
     materials: Any = None,
@@ -581,25 +727,16 @@ def run_plan(
     loaded = load_materials(materials, file_path)
     mats = loaded["materials"]
     if not loaded["ok"]:
-        return {
-            "ok": False,
-            "solver_connected": False,
-            "source": "unparsed",
-            "error": "no_materials",
-            "detail": loaded["errors"],
-            "parse": {k: loaded[k] for k in _PARSE_KEYS},
-        }
+        return _no_materials(loaded, container_type, lang)
 
     unknown = _unknown_container(container_type)
     if unknown:
         unknown["parse"] = {k: loaded[k] for k in _PARSE_KEYS}
         return unknown
 
-    sheet_rows = loaded.get("reading", {}).get("rows")
-    if not isinstance(sheet_rows, list) or len(sheet_rows) != len(mats):
-        sheet_rows = None
-    needs_human = rows_blocking_plan(mats, container_type, lang=lang, sheet_rows=sheet_rows)
+    needs_human = plan_blockers(loaded, container_type, lang=lang)
     if needs_human:
+        whole = _whole_list_problems(loaded.get("reading") or {}, lang)
         # 硬闸门：有行不知道重量或尺寸就不出方案。宁可停下来问，也不给一个
         # 看起来可以直接拿去订舱、实际算在零质量或零体积上的柜型结论。
         return {
@@ -608,6 +745,8 @@ def run_plan(
             "source": "needs_human",
             "error": needs_human[0]["reason"],
             "needs_human": needs_human,
+            # a missing column is said once here, not once per row
+            **({"detail": " ".join(whole)} if whole else {}),
             # header cells the reader did not map: often the reason a weight or size is "missing"
             "unread_columns": list(loaded.get("reading", {}).get("unmapped_columns") or []),
             "n_rows": len(mats),
@@ -634,6 +773,11 @@ def run_plan(
         lost["elapsed_s"] = round(time.time() - t0, 3)
         return lost
     conservation = solved["conservation"]
+    on_file = _against_the_file(loaded, conservation)
+    if on_file.get("ok") is False:
+        return {"ok": False, "solver_connected": True, "source": "solver", "error": "cargo_not_conserved", "n_rows": len(mats),
+                "detail": [on_file["text" if lang == "en" else "text_zh"]], "conservation": conservation,
+                "parse": {k: loaded[k] for k in _PARSE_KEYS}, "elapsed_s": round(time.time() - t0, 3)}
 
     return {
         "ok": bool(plan),
@@ -658,8 +802,10 @@ def run_plan(
         # 逐箱结构验算结论；can_fit 不含这一项
         "structure": structure_summary(boxes),
         # 每次求解后独立核对过的账：装箱单上的件数与净重，全部在箱里
-        "conservation": {k: conservation[k] for k in
-                         ("ok", "pieces_in", "pieces_out", "kg_in", "kg_out", "per_row_checked", "mass_split_rows")},
+        "conservation": {**{k: conservation[k] for k in
+                            ("ok", "pieces_in", "pieces_out", "kg_in", "kg_out", "per_row_checked", "mass_split_rows")},
+                         # the rows and pieces written in the file, counted before any row was left out
+                         **{k: v for k, v in on_file.items() if k != "ok"}},
         # 单件截面大于任何标准箱外廓、改按货定制的箱：不是标准箱，做箱要另行下料，得让人看见
         "custom_section_boxes": _custom_section_boxes(boxes),
         "cargo_feasibility": {
@@ -823,12 +969,11 @@ def _prepared(materials: Any, file_path: str, container_type: str = "40HQ") -> D
     loaded = load_materials(materials, file_path)
     mats = loaded["materials"]
     if not loaded["ok"]:
-        return {"ok": False, "error": "no_materials", "detail": loaded["errors"],
-                "solver_connected": False, "source": "unparsed"}
+        return {k: v for k, v in _no_materials(loaded, container_type, "zh").items() if k != "parse"}
     unknown = _unknown_container(container_type)
     if unknown:
         return unknown
-    needs = rows_blocking_plan(mats, container_type)
+    needs = plan_blockers(loaded, container_type)
     if needs:
         return {"ok": False, "error": needs[0]["reason"], "needs_human": needs,
                 "solver_connected": False, "source": "needs_human", "n_rows": len(mats)}

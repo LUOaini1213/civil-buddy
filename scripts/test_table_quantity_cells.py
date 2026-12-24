@@ -19,7 +19,7 @@ run_plan 照出方案、ok=True。#49 的 rows_invalid_quantity 只看得到调�
                     唯一的显式 0 是 G8 的全零占位行。
   负数/小数/非数值 → 行有尺寸或重量时留下，meta.quantity_invalid + quantity_raw，quantity 留 0；
                     既无尺寸又无重量的仍按全零占位行丢弃。
-  没写            → 1 件，不变。
+  没写            → 整张表没有数量列时每行 1 件；有数量列而这一格空着，run_plan 停下来问（2026-12-24 起）。
 
 用法：python scripts/test_table_quantity_cells.py            （CI，约 2 s）
       python scripts/test_table_quantity_cells.py --numbers  （另外打印夹具前后对比的计数）
@@ -128,13 +128,22 @@ def test_every_entry_point_asks_instead_of_packing() -> None:
 
 def test_corrected_file_plans_the_written_counts() -> None:
     fixed = [HEADER, "A,件A,3,50,1200,400,300", "B,件B,0,50,1200,400,300",
-             "C,件C,3 EA,50,1200,400,300", "D,件D,,50,1200,400,300"]
+             "C,件C,3 EA,50,1200,400,300", "D,件D,1,50,1200,400,300"]
+    # 2026-12-24 起：表里有数量列而某一行没写，不再按 1 件算（首批用户：24 件的清单出了 14 件的方案，没有任何提示），
+    # 而是停下来问这一行。整张表没有数量列时仍按每行 1 件，并写进 reading["assumptions"]。
+    path = _csv([*fixed[:-1], "D,件D,,50,1200,400,300"])
+    try:
+        out = run_plan(file_path=path)
+        assert out["ok"] is False and out["error"] == "missing_quantity", out
+        assert [r["id"] for r in out["needs_human"]] == ["D"] and "第 5 行" in out["needs_human"][0]["ask"], out["needs_human"]
+    finally:
+        Path(path).unlink(missing_ok=True)
     path = _csv(fixed)
     try:
         assert ingest_tool(file_path=path)["ok"] is True
         out = run_plan(file_path=path)
         assert out["ok"] is True, out
-        # 3 + 3 + 1（没写 = 1 件）；B 明写 0 不发。修复前 "3 EA" 读成 1 件，这里是 5 件 / 250 kg
+        # 3 + 3 + 1；B 明写 0 不发。修复前 "3 EA" 读成 1 件，这里是 5 件 / 250 kg
         assert out["conservation"]["pieces_in"] == 7 and out["conservation"]["kg_in"] == 350.0, out["conservation"]
         assert out["parse"]["stats"]["n_skip_zero_qty"] == 1 and out["parse"]["stats"]["n_invalid_quantity"] == 0
     finally:
