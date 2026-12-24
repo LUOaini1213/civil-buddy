@@ -776,7 +776,9 @@ def statements_block(record: Dict[str, Any], stale: Iterable[str], lang: str) ->
                     "status": status, "status_label": STATUS[lang].get(status, status),
                     "owner": str(s.get("owner") or "") if lang == "en" else _OWNER_ZH.get(str(s.get("owner")), str(s.get("owner") or "")),
                     "figure": _figures(s.get("figures") or {}, lang),
-                    "text": text if lang == "en" else zh, "text_en": text if lang == "zh" else "", "reply": reply_sentence(s, record, lang),
+                    "text": text if lang == "en" else zh, "reply": reply_sentence(s, record, lang),
+                    # on the Chinese page: the sentence for an English reply, else what the program says in English
+                    "text_en": (reply_sentence(s, record, "en") or text) if lang == "zh" else "",
                     "quote": _short(quotes.get(str(s.get("clause"))), 900) if s.get("clause") else "",
                     "stale": s.get("id") in again})
     return out

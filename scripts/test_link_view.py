@@ -297,7 +297,7 @@ class Statements(unittest.TestCase):
         self.assertEqual("第 3.2.4 条：清单上的 160 件（净重 10,720 kg）全部装进 2 个 40HQ 柜。柜数按程序假设的箱或架计算，和招标要求的包装不一定相同，请物流和包装方核实。", rows[1]["text"])
         self.assertIn("离上限还有 11,790 kg", rows[2]["text"])
         self.assertEqual("有资格的绑扎人员", rows[3]["owner"])
-        self.assertEqual("English sentence 2.", rows[1]["text_en"])
+        self.assertEqual("We plan 2 x 40HQ for 160 pieces (10,720 kg net) (Clause 3.2.4). [confirm: logistics]", rows[1]["text_en"])
         self.assertIn("English sentence 5.", rows[4]["text"], "a kind without Chinese words is shown in English, not dropped")
 
     def test_every_kind_of_the_link_has_words_in_both_languages(self):
