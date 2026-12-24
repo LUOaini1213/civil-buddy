@@ -137,7 +137,8 @@ class Link(unittest.TestCase):
     def test_no_type_in_the_tender_is_the_default_said_so(self):
         out = self.link("itt_no_type.md")
         self.assertEqual(out["record"]["container"]["source"], "default")
-        self.assertIn("No container type (20GP / 40GP / 40HQ / 45HQ / OT / FR) was found in the ITT", out["record"]["container"]["reason"])
+        self.assertIn("The program did not recognise a container type in the tender", out["record"]["container"]["reason"])
+        self.assertIsNone(re.search(r"ITT names no|ITT does not name|was found in the ITT", out["bidbook_markdown"]))    # it may well name one
         row = self.by_kind(out)["container_type"]
         self.assertEqual(row["status"], "human_required")
         self.assertIn("planner's default", row["text"])
@@ -159,7 +160,8 @@ class Link(unittest.TestCase):
 
     def test_a_plan_that_does_not_fit_evidences_nothing(self):
         # 24 panels in 20GP: the engine stops at 9 containers holding 18 of 24 crates (N0 = 12), can_fit False.
-        # Before the review fix S1 read "covered" and S2 said every piece was placed in 9 x 20GP.
+        # Before the review fix S1 read "covered" and S2 said every piece was placed in 9 x 20GP. The first users read "9 x
+        # 20GP (DOES NOT FIT)" as nine containers: the number the search stopped at is no longer printed as a plan
         out = self.link("itt_20gp.md")
         self.assertIs(out["plan"]["can_fit"], False)
         kinds = self.by_kind(out)
@@ -171,7 +173,11 @@ class Link(unittest.TestCase):
         self.assertEqual(kinds["gross_mass"]["status"], "human_required")
         self.assertNotIn("max_gross_kg", kinds["gross_mass"]["figures"])
         self.assertFalse([s for s in out["statements"] if s["status"] == "covered"], out["statements"])
-        self.assertIn("DOES NOT FIT", out["reply"])
+        self.assertIn("No complete plan, so no count or mass is stated", out["reply"])
+        self.assertIn("The program stopped at 9 containers", out["reply"])
+        self.assertNotIn("containers_used", kinds["containers_used"]["figures"])
+        for text in [out["reply"], out["bidbook_markdown"], *(s["text"] for s in out["statements"])]:
+            self.assertIsNone(re.search(r"(?i)does not fit|can_fit|geom_slot|lower bound|Plan 9 x", text), text[:300])
 
     def test_a_size_or_a_negated_sentence_is_not_a_type_to_plan_in(self):
         size = self.link("itt_size_only.md")
@@ -272,7 +278,8 @@ class Link(unittest.TestCase):
             self.assertNotIn(raw, book)
         self.assertIn("| Specialist method statement named in the tender |", book)
         self.assertIn("pending detailed design", book)
-        self.assertIn("lower bound 6; 24 pieces; 10,800 kg net", book)
+        self.assertIn("6 containers used; type 40HQ; 24 pieces; 10,800 kg net", book)
+        self.assertNotIn("ower bound", book)                               # the planner's figure is an estimate, not a bound
         self.assertEqual((book.count("[TO FILL]"), book.count("S$ [TO FILL]")), (50, 12))       # qualifications and price
         from packing_assistant.bidbook.sg_facade import build_sg_facade_bidbook
         real = build_sg_facade_bidbook(tender_text="# INVITATION TO TENDER\n# Facade Works for Harbour Tower\n")
@@ -504,6 +511,210 @@ class Link(unittest.TestCase):
         self.assertEqual((refused["ok"], refused["error_code"]), (False, "unknown_container_type"), refused.get("reply"))
         both = run_task("按 facade_panels.xlsx 装柜，柜型 20GP 或 40HQ", session_id="pack-two")
         self.assertEqual((both["ok"], both["error_code"], both["wrote"]), (False, "ambiguous_container_type", False))
+
+
+class FirstUsers(Link):
+    """The first three users' problems that need a plan or two runs (24 Dec 2026). The engine's packaging model and search
+    record (contracts 2 and 3) are stubbed: run_plan is wrapped, everything else is the real run."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import openpyxl
+
+        limits = ("3.2 Packing, Transport and Delivery to Site\n\n3.2.3 Panels shall be packed upright in steel stillages.\n\n3.2.4 Panels shall be "
+                  "delivered in {type} containers.\n\n3.2.5 The gross mass of each loaded container including tare shall not exceed 24 tonnes. Any single "
+                  "stillage including contents shall not exceed 2,500 kg.\n\n3.2.6 The gross vehicle weight on the temporary deck shall not exceed 30 "
+                  "tonnes.\n\n3.2.8 Deliveries shall be floor by floor.\n\n3.2.9 The gate is kept clean.\n")
+        for name, kind in (("users_hq.md", "40' high cube"), ("users_sizes.md", "20' or 40'")):
+            (cls.job / name).write_text(limits.replace("{type}", kind), encoding="utf-8")
+        (cls.job / "users_plain.md").write_text("4.7 Panels shall be packed in crates.\n\n4.8 Panels shall be shipped in 40HQ containers.\n\n4.9 Each crate "
+                                                "shall not exceed 2,000 kg.\n\n4.10 Each panel shall not exceed 100 kg to suit the site hoist.\n", encoding="utf-8")
+        for name, heavy, rows in (("users_a.xlsx", 78, 4), ("users_heavier.xlsx", 118, 4), ("users_more.xlsx", 78, 5)):
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["id", "name", "quantity", "weight_kg", "length_mm", "width_mm", "height_mm", "Zone"])
+            for i in range(rows):
+                ws.append([f"A{i}", f"Panel type 1 no {i}", 6, heavy, 1800, 1200, 120, "A"])
+                ws.append([f"B{i}", f"Panel type 2 no {i}", 6, 64, 1500, 1200, 120, "B"])
+            wb.save(cls.job / name)
+
+    def stubbed(self, change, *args, **kwargs):
+        """run_link with ``change(plan, options)`` applied to what the planner returns; the options it was given."""
+        from packing_assistant.tender_packing_link import run_link
+        from packing_assistant.tools import pack_ship_solve
+
+        real, given = pack_ship_solve.run_plan, []
+
+        def run_plan(**call):
+            given.append(call.get("packing_options"))
+            plan = real(**call)
+            change(plan)
+            return plan
+
+        with patch.object(pack_ship_solve, "run_plan", run_plan):
+            out = run_link(str(self.job / args[0]), str(self.job / args[1]), **kwargs)
+        return out, given
+
+    def test_t1_heavier_panels_mark_every_limit(self):
+        first = self.link("users_hq.md", "users_a.xlsx")
+        kinds = self.by_kind(first)
+        self.assertEqual(kinds["per_package_limit"]["figures"]["heaviest_panel_kg"], 78.0)
+        self.assertGreater(kinds["per_package_limit"]["figures"]["heaviest_unit_kg"], 78.0)
+        self.assertEqual(kinds["site_access"]["figures"]["max_gross_kg"], kinds["gross_mass"]["figures"]["max_gross_kg"])
+        self.assertIn("The heaviest panel on the list weighs 78 kg", kinds["per_package_limit"]["text"])
+        changes = self.link("users_hq.md", "users_heavier.xlsx", previous=first["record"])["record"]["changes_since_previous"]
+        for kind in ("per_package_limit", "site_access", "gross_mass"):
+            self.assertIn(kinds[kind]["id"], changes["needs_reconfirmation"], (kind, changes["summary"]))
+        self.assertIn("heaviest panel kg 78 -> 118", changes["summary"])
+        self.assertNotIn(kinds["container_type"]["id"], changes["needs_reconfirmation"])             # the type did not move
+        same = self.link("users_hq.md", "users_a.xlsx", previous=first["record"])["record"]["changes_since_previous"]
+        self.assertEqual(same["needs_reconfirmation"], [])
+
+    def test_t1_a_panel_over_the_limit_is_a_gap(self):
+        rows = {s["clause"]: s for s in self.link("users_plain.md", "users_heavier.xlsx")["statements"] if s["kind"] == "per_package_limit"}
+        self.assertEqual((rows["4.9"]["status"], rows["4.10"]["status"]), ("human_required", "gap"))
+        self.assertIn("The heaviest panel alone (118 kg) is over the 100 kg per panel", rows["4.10"]["text"])
+        light = {s["clause"]: s["status"] for s in self.link("users_plain.md", "users_a.xlsx")["statements"] if s["kind"] == "per_package_limit"}
+        self.assertEqual(light["4.10"], "human_required")             # within it: still a person's check, never covered
+
+    def test_t5_the_size_the_tender_names_is_not_denied(self):
+        out = self.link("users_sizes.md", "users_a.xlsx", container_type="20GP")
+        kinds = self.by_kind(out)
+        self.assertEqual((kinds["container_type"]["status"], kinds["containers_used"]["clause"]), ("covered", "3.2.4"))
+        self.assertIn("Clause 3.2.4 names 20 ft, 40 ft", kinds["container_type"]["text"])
+        self.assertNotIn("no clause that names", out["bidbook_markdown"])
+        high = self.by_kind(self.link("users_sizes.md", "users_a.xlsx", container_type="40HQ"))["container_type"]
+        self.assertEqual(high["status"], "human_required")
+        self.assertIn("does not say whether a high cube 40 ft container is accepted", high["text"])
+
+    def test_t10_a_changed_list_without_a_plan_is_not_unchanged(self):
+        first = self.link("users_sizes.md", "users_a.xlsx")
+        self.assertIsNone(first["plan"])
+        self.assertIn("Panel list: 8 rows, 48 pieces, 3,408 kg.", first["reply"])
+        again = self.link("users_sizes.md", "users_more.xlsx", previous=first["record"])
+        changes = again["record"]["changes_since_previous"]
+        self.assertIn("pieces 48 -> 60", changes["summary"])
+        self.assertIn("no plan was made, so the change could not be checked", changes["summary"])
+        self.assertNotIn("no statement changed", changes["summary"])
+        ids = {s["kind"]: s["id"] for s in again["statements"]}
+        self.assertTrue({ids["containers_used"], ids["gross_mass"], ids["delivery_sequence"]} <= set(changes["needs_reconfirmation"]))
+        self.assertEqual((changes["compared_with"]["panel_list"], changes["compared_with"]["had_plan"]), ("users_a.xlsx", False))
+        planned = self.link("users_hq.md", "users_a.xlsx")
+        for a, b in ((planned, "users_sizes.md"), (first, "users_hq.md")):                  # plan -> no plan, no plan -> plan
+            moved = self.link(b, "users_more.xlsx", previous=a["record"])
+            text = moved["reply"] + next(d["text"] for d in moved["deliverables"] if d["name"] == "tender-packing-link.md")
+            self.assertIn("no plan", text)
+            self.assertNotIn("None", text)
+
+    def test_t11_the_message_says_where_to_choose(self):
+        from packing_assistant.tender_packing_link import tender_text_limit
+
+        with tender_text_limit(400_000):            # as the page runs it
+            reply = self.link("users_sizes.md", "users_a.xlsx")["reply"]
+        self.assertIn("The tender allows more than one container type. Choose one in the Container type box and press the button again.", reply)
+        self.assertNotIn("request", reply)
+        self.assertNotIn("..", reply)
+        self.assertIn("'in 40HQ'", self.link("users_sizes.md", "users_a.xlsx")["reply"])       # typed in a chat there is no box
+
+    def test_c4_unused_clauses_are_in_the_report_the_record_and_the_reply(self):
+        out = self.link("users_hq.md", "users_a.xlsx")
+        self.assertEqual([c["cite"] for c in out["record"]["clauses_not_used"]], ["Clause 3.2.9"])
+        self.assertIn("1 clause of the packing and delivery chapters was not used: Clause 3.2.9", out["reply"])
+        report = next(d["text"] for d in out["deliverables"] if d["name"] == "tender-packing-link.md")
+        self.assertIn("quoted from the tender: “3.2.9 The gate is kept clean.”", report)
+        self.assertIn("not answered below:** Clause 3.2.9", out["bidbook_markdown"])
+        self.assertEqual(self.link()["record"]["clauses_not_used"], [])
+
+    def test_contract_2_the_planner_is_told_about_stillages(self):
+        nothing = lambda plan: None                                                                        # noqa: E731
+        _, given = self.stubbed(nothing, "users_hq.md", "users_a.xlsx")
+        self.assertEqual(given, [{"panel_stillage": {"max_gross_kg": 2500.0, "panels_per_stillage": None, "source": "Clause 3.2.5"}}])
+        _, given = self.stubbed(nothing, "facade_itt_doc.md", "facade_panels.xlsx")
+        self.assertEqual(given, [{"panel_stillage": {"max_gross_kg": None, "panels_per_stillage": None, "source": "Clause 4.7"}}])
+        _, given = self.stubbed(nothing, "users_plain.md", "users_a.xlsx")                              # crates: the engine as today
+        self.assertEqual(given, [None])
+        _, given = self.stubbed(nothing, "users_plain.md", "users_a.xlsx", panels_per_stillage=8)
+        self.assertEqual(given[0]["panel_stillage"]["panels_per_stillage"], 8)
+        self.assertEqual(given[0]["panel_stillage"]["max_gross_kg"], 2000.0)                            # per crate, not the 100 kg per panel
+        for wrong in (0, 31, 2.5, True):
+            with self.assertRaises(ValueError):
+                self.stubbed(nothing, "users_plain.md", "users_a.xlsx", panels_per_stillage=wrong)
+
+    def test_contracts_2_and_3_model_and_search_are_quoted(self):
+        def model(plan):
+            plan["packaging_model"] = {"kind": "stillage", "panels_per_unit": 8, "units": 6, "tare_kg_each": 300.0, "max_gross_kg": 2500.0,
+                                       "text": "Up to 8 upright panels stand in one steel stillage of 300 kg"}
+            plan["search"] = {"stopped_at": plan["containers_used"], "reason": "fits", "units_left": 0, "needed_at_least": 1}
+
+        out, _ = self.stubbed(model, "users_hq.md", "users_a.xlsx")
+        kinds = self.by_kind(out)
+        count = kinds["containers_used"]
+        self.assertIn("Up to 8 upright panels stand in one steel stillage of 300 kg.", count["text"])
+        self.assertIn("where everything fits; at least 1 are needed", count["text"])
+        self.assertIn("is in a stillage", count["text"])
+        self.assertNotIn("crate", count["text"])
+        self.assertEqual(kinds["per_package_limit"]["figures"]["heaviest_unit_kg"], 924.0)              # 8 x 78 + 300
+        self.assertEqual(out["record"]["plan"]["packaging_model"]["units"], 6)
+
+        def limit(plan):
+            plan["can_fit"] = False
+            plan["search"] = {"stopped_at": 40, "reason": "limit", "units_left": 7, "needed_at_least": 44}
+
+        out, _ = self.stubbed(limit, "users_hq.md", "users_a.xlsx")
+        self.assertIn("The program stopped at 40 containers, a limit of the program and not of the cargo; at least 44 are needed", out["reply"])
+        self.assertNotIn("not fit", out["reply"])
+
+    def test_contract_1_what_was_not_read_is_in_the_count(self):
+        def reading(plan):
+            plan["parse"]["reading"].update(rows_not_used=[{"row": 5, "mark": "P04", "why": "no weight and no size"}],
+                                            sheets_not_read=[{"name": "Level 9-12", "rows": 4, "looks_like_list": True},
+                                                             {"name": "Notes", "rows": 2, "looks_like_list": False}],
+                                            assumptions=[{"code": "quantity_column_missing", "text": "each row counted as 1 piece", "rows": [2]}])
+
+        out, _ = self.stubbed(reading, "users_plain.md", "users_a.xlsx")
+        count = self.by_kind(out)["containers_used"]
+        self.assertEqual(count["status"], "human_required")
+        for said in ("every piece and kilogram the program read", "row 5 P04 (no weight and no size)", "(4 rows) was not read", "each row counted as 1 piece"):
+            self.assertIn(said, count["text"])
+        self.assertNotIn("Notes", count["text"])
+        self.assertEqual(out["record"]["panel_list_reading"]["rows_not_used"][0]["mark"], "P04")
+        self.assertEqual(self.by_kind(self.link("users_plain.md", "users_a.xlsx"))["containers_used"]["status"], "covered")
+
+    def test_c7_a_column_that_is_not_read_marks_the_delivery_sequence(self):
+        def digest(value):
+            return lambda plan: plan["parse"]["reading"].update(unread_columns_digest={"Zone": value})
+
+        first, _ = self.stubbed(digest("a" * 64), "users_hq.md", "users_a.xlsx")
+        sequence = self.by_kind(first)["delivery_sequence"]["id"]
+        # the same rows in another file, the zones rewritten: no figure of the plan moves
+        import openpyxl
+
+        wb = openpyxl.load_workbook(self.job / "users_a.xlsx")
+        for row in wb.active.iter_rows(min_row=2, min_col=8, max_col=8):
+            row[0].value = "C"
+        wb.save(self.job / "users_zones.xlsx")
+        moved, _ = self.stubbed(digest("b" * 64), "users_hq.md", "users_zones.xlsx", previous=first["record"])
+        changes = moved["record"]["changes_since_previous"]
+        self.assertIn(sequence, changes["needs_reconfirmation"])
+        self.assertIn("the program does not read this column: check the delivery sequence", changes["summary"])
+        listed = {c["id"] for c in changes["changed"] + changes["unchanged"] + changes["new"]}
+        self.assertEqual(listed, {s["id"] for s in moved["statements"]})
+        still, _ = self.stubbed(digest("a" * 64), "users_hq.md", "users_zones.xlsx", previous=first["record"])
+        self.assertNotIn(sequence, still["record"]["changes_since_previous"]["needs_reconfirmation"])
+
+    def test_c11_no_line_numbers_of_ours_in_the_draft(self):
+        (self.job / "users_cn.md").write_text("4.3 集装箱运输\n\n4.3.1 柜型：采用40尺高柜。\n\n4.4 装柜作业应满足下列要求：\n\n（5）货物应绑扎牢固；\n\n"
+                                             "4.6 交货期：合同签订后60天内交货。\n\n货物应附装箱单，板块运输时不得叠放。\n", encoding="utf-8")
+        out = self.link("users_cn.md", "users_a.xlsx")
+        self.assertIn("4.4 (5)", [s["clause"] for s in out["statements"]])
+        self.assertIsNone(re.search(r"\bline \d|\| ?(?:ITT )?L\d", out["bidbook_markdown"]))
+
+
+# the inherited tests ran above, once
+for _name in [n for n in dir(Link) if n.startswith("test_")]:
+    if _name not in vars(FirstUsers):
+        setattr(FirstUsers, _name, None)
 
 
 class Gateway(unittest.TestCase):

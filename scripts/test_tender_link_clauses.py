@@ -7,8 +7,9 @@
                  (upper case only); including / excluding tare sets the basis; a limit on a stillage, a crate, a piece
                  or a crane lift is a per-package limit and a truck's GVW a site-access limit - neither is ever compared
                  with a container's gross mass
-  cites          4.9(a) under 4.9, "Part C Clause 12" as written, "Table 4-1, row 4.9", "line N of <file>" - never an
-                 invented "Clause L3"
+  cites          4.9(a) under 4.9, "Part C Clause 12" as written, "4.4 (5)" for a full-width （5） under 4.4, "Table 4-1, row 4.9"; a paragraph
+                 without a number by its first words, in quote marks - never an invented "Clause L3", never a line number,
+                 which Word does not show
   new kinds      a packing / logistics plan to submit (partial, the draft plan attached with its sha256), site access and
                  delivery hours (a person), "general purpose" / "dry" = GP, several allowed types stay a person's choice
   Word numbers   a DOCX whose clause numbers come from Word numbering with a start override reads 4.7-4.11, not 1.7-1.11;
@@ -328,7 +329,7 @@ class Reading(unittest.TestCase):
         # delivery hours and vehicle length, as a clause and as a table row
         hours = "4.11 Deliveries to site are limited to 08:00 to 17:00 on weekdays; vehicles no longer than 12 m."
         self.assertEqual((one(hours)["kinds"], one(hours)["access_terms"]),
-                         (["site_access"], ["delivery hours 08:00 to 17:00", "vehicle length"]))
+                         (["site_access"], ["delivery hours 08:00 to 17:00 on weekdays", "vehicle length"]))
         row = one("Table 4-1 Site logistics\n\n| Ref | Requirement |\n|---|---|\n| 4.11 | " + hours[5:] + " |")
         self.assertEqual((row["cite"], row["kinds"]), ("Table 4-1, row 4.11", ["site_access"]))
         # ... and nothing over-reaches: "30 mt long" is a length, a bin is not a shipping container, clause numbers
@@ -388,9 +389,9 @@ class Reading(unittest.TestCase):
                          [("Table 4-1, row 4.8", ["container_type"]), ("Table 4-1, row 4.9", ["gross_mass"]),
                           ("Table 4-1, row 4.10", ["securing"])])
         self.assertEqual(cite("SECTION 4 LOGISTICS\n\nThe gross weight of each container shall not exceed 20 t including tare.",
-                              "gross_mass", "tender.md"), "line 3 of tender.md")
+                              "gross_mass", "tender.md"), 'the paragraph "The gross weight of each container shall not..."')
         self.assertEqual(cite("SECTION 4 LOGISTICS\n\n(a) Containers: 40' HC only.", "container_type", "tender.md"),
-                         "item (a), line 3 of tender.md")
+                         'item (a) "Containers: 40\' HC only."')
 
     def test_a_chinese_delivery_sequence_is_read(self):
         for text in ("4.11 到货顺序须与安装进度一致，由低层到高层。", "4.11 幕墙板块的进场次序应符合经批准的安装顺序。",
@@ -420,7 +421,250 @@ class Reading(unittest.TestCase):
         self.assertEqual(container_decision(payload, known=["40HQ"])["type"], "40HQ")
 
 
+class FirstUsers(unittest.TestCase):
+    """What the first three users of the trial pack met (24 Dec 2026): T = tender coordinator in Singapore, C = logistics
+    desk in China. Each case stands next to one that must read as before."""
+
+    def one(self, text):
+        found = clauses(text)
+        self.assertEqual(len(found), 1, found)
+        return found[0]
+
+    def types(self, text):
+        c = self.one(text)
+        return c["allowed"], c["sizes"], c["refused"], c["by_leave"]
+
+    def test_t5_every_size_of_a_list_is_read(self):
+        both = ["20 ft", "40 ft"]
+        for text in ("4.8 Panels shall be delivered in 20' or 40' containers.", "4.8 Panels in 20\u2019 or 40\u2019 containers.",
+                     "4.8 Panels in 20'/40' containers.", "4.8 Use 20ft and 40ft containers.", "4.8 Use 20 ft. or 40 ft. containers.",
+                     "4.8 Use 20- or 40-foot shipping containers.", "4.8 Container size: 20ft / 40ft.", "4.8 采用20尺或40尺柜。",
+                     "4.8 应使用20/40尺集装箱。"):
+            with self.subTest(text=text):
+                self.assertEqual(self.types(text), ([], both, [], []))
+        self.assertEqual(self.types("4.8 Use 40' HC containers; 20' containers are not accepted."), (["40HQ"], [], ["20 ft"], []))
+        self.assertEqual(self.types("4.8 Use 20' or 40' HC containers."), (["40HQ"], ["20 ft"], [], []))
+        # as before: one size, and a count of containers is no size
+        self.assertEqual(self.types("4.8 Use 40-foot containers."), ([], ["40 ft"], [], []))
+        self.assertFalse([c for c in clauses("4.8 The Subcontractor shall load 20 or 40 containers of panels.") if "container_type" in c["kinds"]])
+
+    def test_t5_t11_a_size_offers_its_general_purpose_type_and_a_person_chooses(self):
+        from packing_assistant.tender_packing_link import container_decision
+
+        found = clauses("3.2.4 Panels shall be delivered in 20' or 40' containers.")
+        known = ["20GP", "40GP", "40HQ", "45HQ"]
+        open_ = container_decision(found, known)
+        self.assertIsNone(open_["type"])
+        self.assertEqual(open_["reason"], "Clause 3.2.4 names 20 ft and 40 ft containers. The tender allows more than one container type. "
+                                          "Choose one in the Container type box and press the button again.")
+        self.assertEqual([container_decision(found, known, code)["clause"] for code in ("20GP", "40GP", "40HQ", "45HQ")],
+                         ["3.2.4", "3.2.4", None, None])           # 40 ft does not say that a high cube is accepted
+        # "40' high cube" and then "each 40' container" is one type
+        same = clauses("4.8 Panels shall be shipped in 40' high cube containers.\n4.9 Each 40' container shall be sealed.")
+        self.assertEqual(container_decision(same, known)["type"], "40HQ")
+
+    def test_t9_types_that_need_approval_are_not_offered(self):
+        from packing_assistant.tender_packing_link import container_decision
+
+        text = ("3.2.4 Panels shall be delivered in 40' high cube containers. Open-top or flat rack containers may be used only with the "
+                "prior written approval of the Main Contractor.")
+        self.assertEqual(self.types(text), (["40HQ"], [], [], ["FR", "OT"]))
+        self.assertEqual(container_decision(clauses(text), ["40HQ"])["type"], "40HQ")
+        self.assertNotIn("handling", self.one(text)["kinds"])           # a flat rack is a container, not a steel rack
+        self.assertEqual(self.types("4.8 应采用40尺高柜；开顶柜未经总包单位书面同意不得使用。"), (["40HQ"], [], [], ["OT"]))
+        # an approval of something else needs no permission for the type; a plain option stays an option
+        self.assertEqual(self.types("4.8 Containers shall be 40HQ, subject to the approval of the packing plan."), (["40HQ"], [], [], []))
+        self.assertEqual(self.types("4.8 Containers shall be 40GP or 40HQ."), (["40GP", "40HQ"], [], [], []))
+
+    def test_t9_the_words_are_the_clause_s_own(self):
+        cases = {
+            "3.2.3 Panels shall be packed vertically in purpose-made steel stillages and covered with a protective film.":
+                ["purpose-made steel stillages", "upright transport", "protective film"],
+            "4.7 Panels shall be transported upright on steel A-frame stillages with the glass faces protected; panels shall not be stacked.":
+                ["steel A-frame stillages", "upright transport", "no stacking", "face protection"],
+            "4.7 Units shall travel on returnable steel racks, and nothing shall be placed on top of them.": ["returnable steel racks", "no stacking"],
+            "4.7 Crates may be stacked two high in the container.": ["stacking rules"],
+            "4.7 Panels shall be packed upright and shall not be laid flat.": ["upright transport", "not laid flat"],
+        }
+        for text, words in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.one(text)["unmodelled"], words)
+        # the subject after the figure is the limit's: "2.5 tonnes per stillage" is no limit per crane lift
+        table = "Appendix C Limits\n\n| Item | Subject | Requirement |\n|---|---|---|\n| 8 | Tower crane | Maximum 2.5 tonnes per stillage |"
+        self.assertEqual(self.one(table)["package_pairs"], [("stillage", 2500.0)])
+        self.assertEqual(self.one("4.9 The tower crane lifts a maximum of 5 tonnes.")["package_pairs"], [("lift", 5000.0)])
+        self.assertEqual(clauses("4.7 Vertical hoisting of panels is by the Main Contractor."), [])
+
+    def test_t9_hours_notice_just_in_time_and_storage(self):
+        hours = self.one("3.2.6 Deliveries are allowed between 9.30 am and 4.30 pm on weekdays and between 9.30 am and 12.30 pm on Saturdays. "
+                         "No deliveries on Sundays and public holidays.")
+        self.assertEqual(hours["access_terms"], ["delivery hours between 9.30 am and 4.30 pm on weekdays",
+                                                 "delivery hours between 9.30 am and 12.30 pm on Saturdays",
+                                                 "no deliveries on Sundays and public holidays"])
+        for said in ("Mon to Fri 9.30 am to 4.30 pm", "9.30 am to 4.30 pm (Mon-Fri)", "Mondays to Fridays: 0930 hrs to 1630 hrs"):
+            with self.subTest(said=said):
+                self.assertEqual(self.one(f"3.2.6 Deliveries: {said}.")["access_terms"], [f"delivery hours {said.rstrip(')')}"])
+        self.assertEqual(self.one("3.2.5 Crates are lifted by the tower crane at the unloading bay.")["access_terms"], ["unloading bay"])
+        notice = self.one("3.2.7 The Subcontractor shall give three working days' notice of each delivery through the booking system; deliveries "
+                          "are just-in-time.")
+        self.assertEqual((notice["notice_terms"], notice["sequence_terms"]), (["three working days' notice", "booking system"], ["just-in-time"]))
+        store = self.one("3.2.2 There is no storage on Site. The Subcontractor shall provide an off-site yard for two weeks' stock.")
+        self.assertEqual(store["kinds"], ["storage"])
+        self.assertIn("off-site yard for two weeks' stock", store["storage_text"])
+        # a notice that is no delivery's, a scale, and clause numbers are none of this
+        for text in ("9.1 Either party may terminate the Subcontract by giving 14 days' notice.", "4.5 Shop drawings at scales 1:50 to 1:20.",
+                     "4.13 Clauses 4.10 to 4.12 apply to every delivery.", "9.2 No storage of flammable liquids on site."):
+            with self.subTest(text=text):
+                self.assertEqual(clauses(text), [])
+
+    def test_c4_a_paragraph_inherits_its_heading(self):
+        text = "4.2.1 单元板块应采用钢制A字架竖直放置，玻璃面应贴膜保护，板块之间垫橡胶条，不得叠放。"
+        words = ["A-frames (A字架)", "upright transport", "no stacking", "protective film", "padding / edge protection"]
+        self.assertEqual(self.one("4.2 包装要求\n\n" + text)["unmodelled"], words)
+        self.assertEqual(self.one(text)["unmodelled"], words)
+        for said, label in (("板块应竖直放置", "upright transport"), ("板块应立式放置", "upright transport"), ("板块应直立放置", "upright transport"),
+                            ("玻璃面应贴膜", "protective film"), ("板块不得平放", "not laid flat"), ("应采用A型架", "A-frames (A型架)")):
+            with self.subTest(said=said):
+                self.assertEqual(self.one(f"4.2 包装要求\n4.2.1 {said}")["unmodelled"], [label])
+        # the heading ends where the next one begins, and packing the BID is no logistics
+        self.assertEqual(clauses("4.2 包装要求\n4.3 安装要求\n4.3.1 板块安装后应竖直。"), [])
+        self.assertEqual(clauses("3.1 Submission and delivery of tenders\n(a) The envelope shall stand upright."), [])
+
+    def test_c4_what_the_logistics_chapter_says_and_nothing_used_is_listed(self):
+        from packing_assistant.tender_packing_link import logistics_clauses
+
+        text = ("SECTION 3 CONDITIONS\n3.2 Packing, Transport and Delivery to Site\n3.2.1 The Subcontractor shall keep the gate clean.\n"
+                "3.2.2 Panels shall be packed upright.\n3.3 Payment\n3.3.1 Payment is monthly.")
+        padding = "\n\nSECTION 9 GENERAL\n" + "\n".join(f"9.{i} General words about nothing that matters to a delivery, item {i}." for i in range(150))
+        for name, tender in (("short text", text), ("document", text + padding)):
+            with self.subTest(name):
+                left = []
+                found = logistics_clauses(tender, "itt.docx", not_used=left)
+                self.assertEqual([c["clause"] for c in found], ["3.2.2"])
+                self.assertEqual([(c["cite"], c["text"]) for c in left], [("Clause 3.2.1", "3.2.1 The Subcontractor shall keep the gate clean.")])
+                self.assertIn("Packing, Transport and Delivery to Site", left[0]["heading"])
+        for title in ("Wind loading", "Vertical transportation", "Air handling units"):          # no logistics chapters
+            left = []
+            logistics_clauses(f"4.2 {title}\n4.2.1 The Subcontractor shall submit calculations.", not_used=left)
+            self.assertEqual(left, [], title)
+        left = []
+        logistics_clauses(ITT, "itt.md", not_used=left)
+        self.assertEqual(left, [])                  # the demo's section 4 is a facade specification, no logistics chapter
+
+    def test_c5_chinese_container_names(self):
+        for said, code in (("40尺高柜", "40HQ"), ("40英尺高柜", "40HQ"), ("40英尺高箱", "40HQ"), ("40尺集装箱（高柜）", "40HQ"), ("四十尺高柜", "40HQ"),
+                           ("45尺高柜", "45HQ"), ("20尺平柜", "20GP"), ("40尺普柜", "40GP"), ("20尺标准柜", "20GP"), ("40尺开顶柜", "40OT")):
+            with self.subTest(said=said):
+                self.assertEqual(self.types(f"4.3.1 柜型：采用{said}。"), ([code], [], [], []))
+        self.assertEqual(self.types("4.3.1 柜型：20尺。"), ([], ["20 ft"], [], []))
+        self.assertEqual(self.types("4.3.1 采用45尺柜运输。"), ([], ["45 ft"], [], []))
+        self.assertFalse([c for c in clauses("4.3.1 本批货物共需20个标准柜。") if c.get("allowed")])
+
+    def test_c8_entry_times_and_notice_in_chinese(self):
+        for text, terms in (("4.6 进场时间：运输车辆仅可于每日22:00至次日06:00进入工地，每批到货应提前48小时书面通知总包单位。",
+                             ["delivery hours 每日22:00至次日06:00", "提前48小时书面通知"]),
+                            ("4.6 进场时间：每日22:00至次日06:00。", ["delivery hours 每日22:00至次日06:00"]),
+                            ("4.6 车辆进场时间为夜间22点至次日6点。", ["车辆进场", "delivery hours 夜间22点至次日6点"]),
+                            ("4.6 卸货时间由总包单位安排。", ["卸货时间"]), ("4.6 市区道路白天限行。", ["限行"])):
+            with self.subTest(text=text):
+                found = self.one(text)
+                self.assertIn("site_access", found["kinds"])
+                self.assertEqual(found["access_terms"], terms)
+        self.assertEqual(clauses("4.6 施工人员进场时间以开工令为准。"), [])
+
+    def test_c9_more_ways_to_write_a_limit(self):
+        for said, kg in (("单柜载重不得大于22吨", 22000), ("每个货柜重量控制在二十二吨以内", 22000), ("每个集装箱总重不宜超过22吨", 22000),
+                         ("每个集装箱总重不高于二十二点五吨", 22500), ("单柜总重不得超过两万二千公斤", 22000), ("每个货柜毛重不大于2.2万公斤", 22000),
+                         ("每个集装箱总重不得超过二十二吨（22吨）", 22000), ("每个货柜毛重不得超过十二吨半", 12500)):
+            with self.subTest(said=said):
+                found = self.one(f"4.3.2 {said}。")
+                self.assertEqual((found["kinds"], found["limits_kg"]), (["gross_mass"], [float(kg)]))
+        self.assertEqual(self.one("4.3.3 每件重量不高于两吨半。")["package_limits_kg"], [2500.0])
+        # a lower bound, "tens of tonnes" and a plain 以下 are no limit
+        for text in ("4.3.2 每个集装箱装载不得低于二十吨。", "4.3.2 每个集装箱可装载数十吨。", "4.3.2 每个集装箱应满足以下要求：自重二吨。"):
+            with self.subTest(text=text):
+                self.assertFalse([c for c in clauses(text) if c.get("limits_kg")])
+
+    def test_c11_items_are_cited_under_their_clause(self):
+        def cites(text):
+            return [c["cite"] for c in clauses(text)]
+
+        items = "4.4 装柜作业应满足下列要求：\n\n（1）木箱须经熏蒸处理；\n\n（5）货物应绑扎牢固"
+        self.assertEqual(cites(items), ["Clause 4.4 (1)", "Clause 4.4 (5)"])
+        padding = "\n\n第九章 其他\n\n" + "\n".join(f"9.{i} 与本项目有关的一般说明文字，编号为{i}。" for i in range(500))
+        self.assertEqual(cites("第四章 运输\n\n" + items + padding), ["Clause 4.4 (1)", "Clause 4.4 (5)"])      # read as a document too
+        self.assertEqual(cites("4.4 装柜要求：\n①货物应绑扎牢固。\n②板块不得叠放。"), ["Clause 4.4 ①", "Clause 4.4 ②"])
+        self.assertEqual(cites("第五条 包装\n（二）货物应绑扎牢固。\n第六条 板块运输时不得叠放。"), ["第五条 (二)", "第六条"])
+        self.assertEqual(cites("第四章 运输\n（5）货物应绑扎牢固。"), ["第四章 (5)"])
+        self.assertEqual(cites("运输\n\n货物应绑扎牢固，防止运输途中移动，并由专人检查。"), ['the paragraph "货物应绑扎牢固，防止运输途中移动，并..."'])
+        # a new list number is not "(a)" of the clause before it
+        self.assertEqual(cites("4.9 The site is clean.\n5. Delivery\n(a) Panels shall be delivered upright."), ["item 5(a)"])
+        # "3." after 2.'s own 1. and 2. may be either's: no number is guessed
+        self.assertEqual(cites("2. Delivery\n1. Panels shall be packed upright.\n2. Crates shall not be stacked.\n3. Containers shall be lashed."),
+                         ["item 2, item 1", "item 2, item 2", 'item 3 "Containers shall be lashed."'])
+        # as before
+        self.assertEqual(cites("4.9 Limits\n(a) Gross mass per container 20 t."), ["Clause 4.9(a)"])
+        self.assertEqual(cites("4.3.1 每个集装箱毛重不得超过20吨。"), ["Clause 4.3.1"])
+
+    def test_c18_a_bare_heading_is_no_requirement(self):
+        self.assertEqual([c["clause"] for c in clauses("4.3 集装箱运输\n4.3.1 每个集装箱毛重不得超过20吨。")], ["4.3.1"])
+        self.assertEqual([c["clause"] for c in clauses("4.9 Container limits\n(a) Gross mass per container 20 t.")], ["4.9(a)"])
+        # a short line that asks for something is one, with clauses under it or not
+        self.assertEqual([c["clause"] for c in clauses("4.9 No stacking in containers\n4.9.1 Panels shall be upright in transit.")], ["4.9", "4.9.1"])
+        self.assertEqual([c["clause"] for c in clauses("4.8 40HQ containers\n4.8.1 Panels shall be upright in transit.")], ["4.8", "4.8.1"])
+
+    def test_the_new_patterns_stay_fast(self):
+        import time
+
+        n = 130_000
+        for name, text in (("hours", "4.6 deliver " + "08:00 - " * (n // 8)), ("days", "4.6 deliver 9 am to 5 pm on " + "monday, " * (n // 8)),
+                           ("spaces", "4.6 deliver" + " " * n + "x"), ("sizes", "4.8 container " + "20' or 40' / " * (n // 13)),
+                           ("chinese run-on", ("4.2 包装 " + "每日22:00至次日06:00提前48小时书面通知每件重量不得大于二十二吨，" * 4000)[:n // 3]),
+                           ("numerals", "4.2 包装重量" + "一" * (n // 3)), ("items", "4.4 包装要求：\n" + "（3）板块应竖直放置\n" * 4000)):
+            with self.subTest(name):
+                start = time.process_time()
+                clauses(text, "big.md")
+                self.assertLess(time.process_time() - start, 5.0)
+
+
 class WordNumbers(unittest.TestCase):
+    def test_t6_a_tab_or_a_line_break_after_the_clause_number(self):
+        from packing_assistant.tools.tender_ingest import decode_file, docx_text
+
+        def para(*runs):
+            # the tab STOPS in the paragraph properties are no characters
+            return ('<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
+                    + "".join(f"<w:r>{r}</w:r>" for r in runs) + "</w:p>")
+
+        def word(text):
+            return f'<w:t xml:space="preserve">{escape(text)}</w:t>'
+
+        body = (para(word("3.2"), "<w:tab/>", word("Packing and Delivery")) + para(word("3.2.4"), "<w:tab/>", word("Panels shall be in 40HQ containers."))
+                + para(word("3.2.5") + "<w:br/>" + word("Gross mass per container: max. 24 tonnes."))
+                + para(word("3.2.6 Panels shall be packed upright.") + "<w:br/>" + word("3.2.7 Crates shall not be stacked.") + "<w:br/>" + word("They stay dry."))
+                + "<w:tbl><w:tr><w:tc>" + para(word("Item")) + "</w:tc><w:tc>" + para(word("Limit")) + "</w:tc></w:tr><w:tr><w:tc>" + para(word("8"))
+                + "</w:tc><w:tc>" + para(word("Each stillage") + "<w:br/>" + word("max. 2.5 tonnes")) + "</w:tc></w:tr></w:tbl>"
+                + para(word("3.2.8  Containers shall be lashed.")))
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("[Content_Types].xml", CT)
+            z.writestr("_rels/.rels", RELS)
+            z.writestr("word/document.xml", f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W}><w:body>{body}</w:body></w:document>')
+        text = docx_text(out.getvalue(), 60_000)
+        self.assertEqual([line for line in text.splitlines() if line and "|" not in line],
+                         ["3.2 Packing and Delivery", "3.2.4 Panels shall be in 40HQ containers.", "3.2.5 Gross mass per container: max. 24 tonnes.",
+                          "3.2.6 Panels shall be packed upright.", "3.2.7 Crates shall not be stacked. They stay dry.", "3.2.8  Containers shall be lashed."])
+        self.assertIn("Each stillage max. 2.5 tonnes", text)
+        self.assertEqual([c["clause"] for c in clauses(text, "itt.docx") if not c["context"]], ["3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8"])
+        self.assertIn("3.2.4 Panels shall be in 40HQ containers.", decode_file("itt.docx", out.getvalue())["text"].splitlines())
+        # and it is the reader the link uses
+        from packing_assistant.tender_packing_link import _read_tender
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "itt.docx").write_bytes(out.getvalue())
+            with patch("packing_assistant.office_job._resolve_job_file", lambda path: path):        # the job folder's guard: other tests
+                self.assertEqual(_read_tender(Path(tmp) / "itt.docx"), text)
+
     def test_start_override_and_export_read_back(self):
         from packing_assistant.office_job import _read_docx_text
         from packing_assistant.word_export import markdown_docx_bytes

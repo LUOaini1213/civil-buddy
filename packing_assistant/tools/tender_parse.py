@@ -859,11 +859,21 @@ def build_checklist(requirements: List[Dict[str, Any]]) -> Dict[str, Any]:
 # nor a lashing / securing / CTU clause by mid50, which is the centre of gravity only.
 _PACK_ADDRESSES = {"transport_container", "weight_limit", "cog_lashing"}
 _PACK_UNMODELLED_RE = re.compile(_NO_L + r"(?:A[\s-]?frames?|stillages?|upright|vertical(?:ly)?|stack(?:ed|ing|able|s)?|fragile|"
-                                 r"protect(?:ed|ion|s)?)" + _NO_R + r"|竖放|立放|直立|竖立|堆叠|叠放|堆码|易碎|防护|防潮|防雨|熏蒸", re.I)
+                                 r"protect(?:ed|ion|s|ive)?)" + _NO_R + r"|竖放|立放|直立|竖立|竖直|立式|平放|A[字型形]架|贴膜|保护膜|"
+                                 r"堆叠|叠放|堆码|易碎|防护|防潮|防雨|熏蒸", re.I)
 _CONTAINER_RE = re.compile(
     r"(?<![A-Za-z0-9])(20|40|45)\s*(?:ft|foot|feet|['’])?[\s-]*(?i:(GP|HQ|HC|OT|FR|high[\s-]?cube|open[\s-]?top|flat[\s-]?rack))(?![A-Za-z])"
+    # "40尺高柜", "40英尺高箱", "二十尺平柜", "40高柜": the size and the Chinese trade name of the type
+    r"|(?<![\d.])(20|40|45|二十|四十五|四十)\s*(?:(?i:英尺|呎|尺|ft|foot|feet)|['’])?\s*(?:的|集装箱)?\s*[（(]?\s*"
+    r"(超?高[柜箱]|平柜|普柜|标柜|干货柜|干柜|(?<=[尺呎tT])\s*(?:标准|普通)(?:柜|集装箱)|开顶[柜箱]|框架[柜箱])"
     r"|(?<![A-Za-z0-9])(OT|FR|(?i:high[\s-]?cube|open[\s-]?top|flat[\s-]?rack))(?![A-Za-z])|(开顶|框架)(?:柜|集装箱)")
 _CONTAINER_KIND = {"HC": "HQ", "HIGHCUBE": "HQ", "OPENTOP": "OT", "FLATRACK": "FR", "开顶": "OT", "框架": "FR"}
+_CN_SIZE = {"二十": "20", "四十": "40", "四十五": "45"}
+
+
+def _cn_container_kind(name: str) -> str:
+    """The type a Chinese trade name means: 高柜 / 高箱 = high cube, 平柜 / 普柜 / 标准柜 = general purpose."""
+    return "HQ" if "高" in name else "OT" if "开顶" in name else "FR" if "框架" in name else "GP"
 _REFUSE_RE = re.compile(r"(?<![A-Za-z])(?:not|no(?!\.))(?![A-Za-z])|n't|prohibit|forbid|disallow|exclud|"
                         r"不得|不接受|不允许|不可|不能|禁止|严禁|除外", re.I)
 _LASHING_RE = re.compile(r"(?<![A-Za-z])(?:lash(?:ing|ed)?|secur(?:e|ed|ing)|CTU)(?![A-Za-z])|绑扎|捆扎|系固|加固", re.I)
@@ -872,7 +882,10 @@ _LASHING_RE = re.compile(r"(?<![A-Za-z])(?:lash(?:ing|ed)?|secur(?:e|ed|ing)|CTU
 def _container_codes(text: str) -> set:
     codes = set()
     for m in _CONTAINER_RE.finditer(text):
-        kind = re.sub(r"[\s-]", "", m.group(2) or m.group(3) or m.group(4)).upper()
+        if m.group(3):
+            codes.add(_CN_SIZE.get(m.group(3), m.group(3)) + _cn_container_kind(m.group(4)))
+            continue
+        kind = re.sub(r"[\s-]", "", m.group(2) or m.group(5) or m.group(6)).upper()
         codes.add((m.group(1) or "") + _CONTAINER_KIND.get(kind, kind))
     return codes
 

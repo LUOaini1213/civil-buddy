@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -137,6 +138,57 @@ def _csv_text(raw: bytes, delim: str) -> tuple[str, int]:
     return "\n".join(lines), (1 if n else 0)
 
 
+_W = "{" + W_NS["w"] + "}"
+#: stands for a line break while the text is put together; a private-use character no document carries
+_BREAK = "\ue000"
+#: "3.2.4 Panels ...", "(a) ...", "（5）...", "第五条 ..." right after a line break: a clause of its own
+_BREAK_BEFORE_CLAUSE = re.compile(_BREAK + r"\s*(?=(?:\d+(?:\.\d+)+(?=\s)|[（(]\s*(?:\d{1,2}|[a-z]|[一二三四五六七八九十]{1,3})\s*[)）]|"
+                                  r"第[一二三四五六七八九十百\d]+条)\s*\S)")
+
+
+def spread_breaks(root: ET.Element) -> ET.Element:
+    """Word keeps a tab and a line break as elements of their own (w:tab, w:br), not as text: read by its w:t alone,
+    "3.2.9<tab>The Subcontractor" is "3.2.9The Subcontractor" and the clause loses its number. Each becomes text here
+    (in place). Only inside a run: a w:tab in the paragraph properties is a tab stop, not a character."""
+    for run in root.iter(_W + "r"):
+        for child in run:
+            if child.tag in (_W + "tab", _W + "ptab"):
+                text = " "
+            elif child.tag in (_W + "br", _W + "cr"):
+                text = _BREAK
+            elif child.tag == _W + "noBreakHyphen":
+                text = "-"
+            else:
+                continue
+            child.tag, child.text = _W + "t", text
+            child.attrib.clear()
+    return root
+
+
+def settle_breaks(text: str) -> str:
+    """A line break before a clause number starts a new line; any other one (after the number, inside a sentence or a
+    table cell) reads as a space."""
+    if _BREAK not in text:
+        return text
+    lines = []
+    for line in text.split("\n"):
+        if _BREAK in line and not line.lstrip().startswith("|"):
+            line = _BREAK_BEFORE_CLAUSE.sub("\n\n", line.strip(" " + _BREAK))
+        lines.append(re.sub(r" ?" + _BREAK + r" ?", " ", line))
+    return "\n".join(lines)
+
+
+def docx_text(raw: bytes, limit: int) -> str:
+    """A Word tender as text, with the shared reader (document_text.docx_document_text: order, tables, Word's own clause
+    numbers), after its tabs and line breaks became text."""
+    from packing_assistant.document_text import docx_document_text
+
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        root = spread_breaks(ET.fromstring(zf.read("word/document.xml")))
+        numbering = ET.fromstring(zf.read("word/numbering.xml")) if "word/numbering.xml" in zf.namelist() else None
+    return settle_breaks(docx_document_text(root, limit, numbering))[:limit]
+
+
 def _para_text(el: ET.Element) -> str:
     bits = [t.text or "" for t in el.findall(".//w:t", W_NS)]
     return "".join(bits).strip()
@@ -148,7 +200,7 @@ def _docx_text(raw: bytes) -> tuple[str, int]:
             xml = zf.read("word/document.xml")
         except KeyError as e:
             raise ValueError("docx 缺少 document.xml") from e
-    root = ET.fromstring(xml)
+    root = spread_breaks(ET.fromstring(xml))
     body = root.find("w:body", W_NS)
     if body is None:
         raise ValueError("docx 无正文")
@@ -161,11 +213,11 @@ def _docx_text(raw: bytes) -> tuple[str, int]:
             for tr in child.findall("./w:tr", W_NS):
                 cells = []
                 for tc in tr.findall("./w:tc", W_NS):
-                    cells.append(_para_text(tc))
+                    cells.append(settle_breaks("| " + _para_text(tc))[2:])
                 if any(cells):
                     lines.append(" | ".join(cells))
         elif tag == "p":
-            t = _para_text(child)
+            t = settle_breaks(_para_text(child)).strip()
             if t:
                 lines.append(t)
     return "\n".join(lines), n_tables

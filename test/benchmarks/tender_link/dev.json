@@ -24,9 +24,9 @@
    ],
    "type": "40HQ",
    "cite": {
-    "container_type": "item (a), line 4 of P02.md"
+    "container_type": "item (a) \"Containers: 40' HC only. 20' GP containers are...\""
    },
-   "note": "no numbered parent above (a): cited by its line"
+   "note": "no numbered parent above (a): cited by its first words (a line number is not the tender's; first users' report, 2026-12-24)"
   },
   {
    "id": "P03",
@@ -801,7 +801,7 @@
    "container_limit_kg": 20000,
    "basis": "gross",
    "cite": {
-    "gross_mass": "line 3 of D13.md"
+    "gross_mass": "the paragraph \"The gross weight of each container shall not...\""
    }
   },
   {
