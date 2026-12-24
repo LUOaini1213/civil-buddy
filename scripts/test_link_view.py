@@ -156,12 +156,18 @@ class FirstLine(unittest.TestCase):
         self.assertLess(len(said(long)[0]), 520)
 
     def test_the_number_of_a_clause_is_not_quoted_and_a_figure_is(self):
-        for text, words in (("5.2 Goods shall be dry.", "Goods shall be dry."), ("5.2(a) Goods", "Goods"), ("(ii) Goods", "Goods"), ("A34/140 Goods", "Goods"),
-                            ("C2.3 Goods", "Goods"), ("3. Goods", "Goods"), ("3、板块竖放", "板块竖放"), ("3.1单元板块", "单元板块"), ("一、（二）板块竖放", "板块竖放"),
-                            ("第五条 板块竖放", "板块竖放"), ("| 4.9 | Loads | 24 t |", "Loads | 24 t"),
-                            ("20 ft containers only.", "20 ft containers only."), ("2.5 t is the limit.", "2.5 t is the limit."), ("40HQ only.", "40HQ only."),
-                            ("7.30 am to 9.30 am is closed.", "7.30 am to 9.30 am is closed.")):
-            self.assertEqual(words, link_view._own_words(text), text)
+        for text, ident, words in (
+                ("5.2 Goods shall be dry.", "5.2", "Goods shall be dry."), ("5.2(a) Goods", "5.2(a)", "Goods"), ("(ii) Goods", "5.1(b)(ii)", "Goods"),
+                ("C2.3 Goods", "C2.3", "Goods"), ("3. Goods", "5.1 item 3", "Goods"), ("3、板块竖放", "item 3", "板块竖放"), ("3.1单元板块", "3.1", "单元板块"),
+                ("（二）板块竖放", "一（二）", "板块竖放"), ("2、板块竖放", "一（二）2", "板块竖放"), ("第五条 板块竖放", "第五条", "板块竖放"), ("a) Goods", "7.2(a)", "Goods"),
+                ("(1) Pls use 40'HC only.", '(1) "Pls use 40\'HC only."', "Pls use 40'HC only."), ("1.2 Goods", "Section 6 Clause 1.2", "Goods"),
+                ("| 4.9 | Loads | 24 t |", "Table 4-1 row 4.9", "Loads | 24 t"), ("| Loads | 24 t |", "Table 4-1 row 2", "Loads | 24 t"),
+                # what looks like a second number is the tender's own word
+                ("5.3 B2 loading bay: vehicles", "5.3", "B2 loading bay: vehicles"), ("5.4 L3 deliveries only", "5.4", "L3 deliveries only"),
+                ("5.2 1.6吨是每个钢架的最大重量。", "5.2", "1.6吨是每个钢架的最大重量。"), ("5.3 8.00至17.00为送货时间", "5.3", "8.00至17.00为送货时间"),
+                ("5.2 5.2 m is the most.", "5.2", "5.2 m is the most."), ("CW01 to CW12 stand upright.", '"CW01 to CW12 stand upright."', "CW01 to CW12 stand upright."),
+                ("20 ft containers only.", '"20 ft containers only."', "20 ft containers only."), ("2.5 t is the limit.", "", "2.5 t is the limit.")):
+            self.assertEqual(words, link_view._own_words(text, ident), text)
 
     def test_two_clauses_with_one_number_keep_their_words(self):
         record = good_record()
@@ -175,17 +181,62 @@ class FirstLine(unittest.TestCase):
         # a pallet of sealant with a limit of 1,000 kg made 8 containers out of 2, on a page that looked like any other
         record = good_record()
         record["clauses"].append({"clause": "8.1", "text": "8.1 Panels shall be installed by mini crane with a capacity of 1 tonne."})
-        record["plan"].update(containers_used=8, unit_limit={"clause": "8.1", "cite": "Clause 8.1", "limit_kg": 1000.0, "containers_without": 2},
+        record["plan"].update(containers_used=8, unit_limits=[{"clause": "8.1", "cite": "Clause 8.1", "limit_kg": 1000.0, "containers_without": 2}],
                               packaging_model={"kind": "stillage", "panels_per_unit": 1, "units": 48, "tare_kg_each": 390.0})
         en, zh = self.view(record, plan_with(READING)), self.view(record, plan_with(READING), "zh")
-        self.assertEqual(("warn", "One clause decides this count: without Clause 8.1 2 containers would be enough. Read that clause first, see “What the count rests on”."),
+        self.assertEqual(("warn", "One clause decides this count: without Clause 8.1, 2 containers would be enough. Read that clause first, see “What the count rests on”."),
                          (en["headline"]["tone"], en["headline"]["next"]))
         self.assertIn("没有第 8.1 条的话，2 个柜就够", zh["headline"]["next"])
-        self.assertEqual("Clause 8.1: no stillage above 1,000 kg. Without it 2 containers would be enough. Check that the clause means the loaded stillages. “Panels shall "
-                         "be installed by mini crane with a capacity of 1 tonne.”", en["basis"][2])
-        self.assertTrue(zh["basis"][2].startswith("第 8.1 条：每架不超过 1,000 kg。没有这一条的话，2 个柜就够。请核对这一条说的是不是装好板块的架。“Panels"), zh["basis"])
-        record["plan"]["unit_limit"]["containers_without"] = 7              # a limit that costs one container is said below, not in the first line
+        self.assertEqual("Clause 8.1: no stillage above 1,000 kg. “Panels shall be installed by mini crane with a capacity of 1 tonne.” Without it, 2 containers would be "
+                         "enough. Check that the clause means the loaded stillages.", en["basis"][2])
+        self.assertEqual("第 8.1 条：每架不超过 1,000 kg。“Panels shall be installed by mini crane with a capacity of 1 tonne.”没有这一条的话，2 个柜就够。"
+                         "请核对说的是不是装好板块的架。", zh["basis"][2])
+        # two clauses that hold the count only together
+        two = [{"clause": "8.1", "cite": "Clause 8.1", "limit_kg": 1000.0}, {"clause": "3.2.5", "cite": "Clause 3.2.5", "max_panels": 1}]
+        record["plan"]["unit_limits"] = [{"clause": "8.1, 3.2.5", "cite": "Clause 8.1, 3.2.5", "together": two, "containers_without": 2}]
+        en, zh = self.view(record, plan_with(READING)), self.view(record, plan_with(READING), "zh")
+        self.assertIn("These clauses decide this count: without Clause 8.1 and Clause 3.2.5, 2 containers would be enough. Read them first", en["headline"]["next"])
+        self.assertIn("没有第 8.1 条和第 3.2.5 条的话，2 个柜就够", zh["headline"]["next"])
+        self.assertIn("Clause 3.2.5: at most 1 panel in each stillage. “Max 24 tonnes.” Without them, 2 containers would be enough.", en["basis"][2])
+        record["plan"]["unit_limits"] = [{**two[0], "containers_without": 7}]           # a limit that costs one container is said below, not in the first line
         self.assertEqual("ok", self.view(record, plan_with(READING))["headline"]["tone"])
+
+    def test_no_promise_where_the_plan_may_break_it(self):
+        def row(kind, status, more=(), **figures):
+            record = good_record()
+            record["clauses"].append({"clause": "7.1", "text": "7.1 A loaded 20 ft container shall not exceed 10 tonnes and a loaded 40 ft container 12 tonnes."})
+            record["statements"] += [statement(8, kind, status, "7.1", **figures), *more]
+            return self.view(record, plan_with(READING)), self.view(record, plan_with(READING), "zh")
+
+        several = dict(limit_kg=[10000.0, 12000.0], limit_basis="gross", max_gross_kg=12210.0, max_cargo_kg=8320.0, reason="several")
+        en, zh = row("gross_mass", "human_required", **several)
+        self.assertEqual("", en["statements"][5]["reply"])
+        self.assertEqual("warn", en["headline"]["tone"])
+        self.assertIn("The heaviest container (12,210 kg) is above a limit in Clause 7.1", en["headline"]["next"])
+        self.assertIn("超过了第 7.1 条里的一个上限", zh["headline"]["next"])
+        en, _ = row("gross_mass", "human_required", **{**several, "limit_kg": [24000.0, 26000.0]})
+        self.assertTrue(en["statements"][5]["reply"].startswith("We will comply"))
+        # another part of the clause was not placed: the bracket says so
+        en, zh = row("handling", "human_required", [statement(9, "unplaced", "human_required", "7.1", quoted="...")])
+        self.assertTrue(en["statements"][5]["reply"].endswith("[not checked against the plan; confirm: logistics]"))
+        self.assertTrue(zh["statements"][5]["reply"].endswith("［排柜没有核对这一条，请物流确认］"))
+        # panels that do not pass the door upright: no promise to ship them upright, and the hours can still be promised
+        none = refused("panel_too_high_to_stand")
+        none["clauses"].append({"clause": "7.1", "text": "7.1 Deliveries between 9 am and 4 pm."})
+        none["statements"].append(statement(8, "site_access", "human_required", "7.1", "project manager"))
+        said = [s["reply"] for s in self.view(none)["statements"]]
+        self.assertEqual(["", "", "", True], [*said[:3], said[5].startswith("We will comply with Clause 7.1: “Deliveries")])
+
+    def test_a_long_clause_is_quoted_by_its_figure(self):
+        long = ("7.1 The Sub-Contractor shall design, supply, maintain and finally remove all stillages, slings, spreaders and protective covers. " + "The register shall list the owner of each. " * 9
+                + "No loaded stillage shall weigh more than 1,000 kg. The register is handed over.")
+        record = good_record()
+        record["clauses"].append({"clause": "7.1", "text": long})
+        record["statements"].append(statement(8, "per_package_limit", "human_required", "7.1", limit_kg=1000.0, limit_per="stillage", heaviest_unit_kg=775.0, heaviest_unit="stillage"))
+        record["plan"].update(containers_used=8, unit_limits=[{"clause": "7.1", "cite": "Clause 7.1", "limit_kg": 1000.0, "containers_without": 2}])
+        view = self.view(record, plan_with(READING))
+        self.assertIn("“... No loaded stillage shall weigh more than 1,000 kg. ...”", view["basis"][-1])
+        self.assertIn("“... No loaded stillage shall weigh more than 1,000 kg. ...” The heaviest planned stillage, with its panels, is 775 kg.", view["statements"][5]["reply"])
 
     def test_what_the_count_does_not_use_is_said_beside_it(self):
         record = good_record()

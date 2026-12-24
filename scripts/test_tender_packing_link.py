@@ -244,7 +244,7 @@ class Link(unittest.TestCase):
         self.assertEqual(within["containers_used"]["figures"]["containers_used"], 8)
         self.assertIn("No container is loaded above the 6,000 kg of Clause 4.9; without that limit 2 would be enough.", within["containers_used"]["text"])
         self.assertEqual(kept["record"]["plan"]["load_limit"], {"max_cargo_kg": 2110.0, "limit_kg": 6000.0, "clause": "4.9", "cite": "Clause 4.9", "basis": "gross",
-                                                                "containers_without": 2})
+                                                                "clause_sha256": within["gross_mass"]["clause_sha256"], "containers_without": 2})
         payload = self.by_kind(self.link("itt_payload.md"))["gross_mass"]
         self.assertEqual((payload["figures"]["limit_basis"], payload["status"], payload["figures"]["max_cargo_kg"]), ("cargo", "partial", 1780.0))
         # a limit that one stillage alone breaks: no number of containers helps, and the statement says so
@@ -653,9 +653,8 @@ class FirstUsers(Link):
     def test_contract_2_the_planner_is_told_about_stillages(self):
         nothing = lambda plan: None                                                                        # noqa: E731
         _, given = self.stubbed(nothing, "users_hq.md", "users_a.xlsx")
-        limit = {"clause": "3.2.5", "cite": "Clause 3.2.5"}
-        self.assertEqual(given[0], {"panel_stillage": {"max_gross_kg": 2500.0, "panels_per_stillage": None, "holder": "stillage", "limit_from": limit,
-                                                       "source": "Clause 3.2.5"}, "keep_upright": True})
+        self.assertEqual(given[0], {"panel_stillage": {"max_gross_kg": 2500.0, "panels_per_stillage": None, "holder": "stillage", "source": "Clause 3.2.5"},
+                                    "keep_upright": True})
         self.assertIsNone(given[-1]["panel_stillage"]["max_gross_kg"])                                  # and once without it: what does the clause cost?
         _, given = self.stubbed(nothing, "facade_itt_doc.md", "facade_panels.xlsx")
         self.assertEqual(given, [{"panel_stillage": {"max_gross_kg": None, "panels_per_stillage": None, "holder": "stillage", "source": "Clause 4.7"},
@@ -1035,12 +1034,12 @@ class SecondRound(unittest.TestCase):
         free = self.go(head, self.SIX)["plan"]["containers_used"]
         for limit, key, value in (("4.4 No more than 1 panel per crate.", "max_panels", 1), ("4.4 Each crate shall not exceed 1,000 kg.", "limit_kg", 1000.0)):
             out = self.go([*head, limit], self.SIX)
-            bound = out["plan"]["unit_limit"]
+            (bound,) = out["plan"]["unit_limits"]
             self.assertEqual((bound["clause"], bound[key], bound["containers_without"]), ("4.4", value, free), limit)
             self.assertLessEqual(out["plan"]["packaging_model"]["heaviest_unit_kg"], 1000.0)            # a limit per crate is kept, as one per stillage is
-            self.assertIn(f"without it {free} would be enough", self.one(out, "containers_used")["text"])
-            self.assertIn(f"Without it {free} container", " ".join(self.page(out)["basis"]))
-        self.assertNotIn("unit_limit", self.go([*head, "4.4 Each crate shall not exceed 2,400 kg."], self.SIX)["record"]["plan"])
+            self.assertIn(f"without it, {free} would be enough", self.one(out, "containers_used")["text"])
+            self.assertIn(f"Without it, {free} container", " ".join(self.page(out)["basis"]))
+        self.assertNotIn("unit_limits", self.go([*head, "4.4 Each crate shall not exceed 2,400 kg."], self.SIX)["record"]["plan"])
 
     def test_panels_that_must_lie_flat_are_not_planned_standing(self):
         out = self.go([self.TYPE, self.MASS, "4.3 Panels shall be transported lying flat on timber bearers."])
@@ -1049,6 +1048,79 @@ class SecondRound(unittest.TestCase):
         self.assertEqual("", self.reply(out, "Number of containers"))
         leave = self.go([self.TYPE, self.MASS, "4.3 Panels shall not be laid flat."])
         self.assertEqual(self.one(leave, "containers_used")["status"], "partial")
+
+    # what two reviewers of the third round found (25 Dec 2026): 48 panels, 385 kg, 3600 x 1450 x 180, an empty stillage of 390 kg, six in a 40HQ
+    ONE = "P1,48,3600,1450,180,385\n"
+    UP = "5.1 The panels shall be shipped in 40HQ containers and packed upright in steel stillages."
+
+    def test_without_a_clause_the_next_one_still_holds(self):
+        for more, count, without in (
+                (["5.2 The gross weight of each loaded stillage shall not exceed 1,600 kg.", "5.3 No more than 2 panels shall be placed on any stillage."], 4, {"5.3": 3}),
+                (["5.2 The gross weight of each loaded stillage shall not exceed 1,000 kg.", "5.3 No more than 2 panels shall be placed on any stillage."], 8, {"5.2": 4}),
+                (["5.2 The gross weight of each loaded stillage shall not exceed 1,600 kg.", "5.3 No lift shall exceed 1,000 kg."], 8, {"5.3": 3}),
+                (["5.2 No loaded stillage shall weigh more than 1,000 kg.", "7.3 No lift shall exceed 1,100 kg."], 8, {"5.2, 7.3": 2}),
+                # the fullest stillage holds the 4 light panels that are allowed, and the heavy ones are held by the mass: 5.3 changes nothing
+                (["5.2 The gross weight of each loaded stillage shall not exceed 1,000 kg.", "5.3 No more than 4 panels shall be placed on any stillage."], 8, {"5.2": 2})):
+            out = self.go([self.UP, *more], self.ONE)
+            self.assertEqual((out["plan"]["containers_used"], {b["clause"]: b["containers_without"] for b in out["plan"]["unit_limits"]}), (count, without), more)
+            for clause, left in without.items():                # the truth: the tender without that clause
+                gone = [c for c in more if c.split(" ")[0] not in clause]
+                self.assertEqual(self.go([self.UP, *gone], self.ONE)["plan"]["containers_used"], left, more)
+        two = self.go([self.UP, "5.2 Each loaded container shall not exceed 12 tonnes gross.", "5.3 The road limit: no container above 9 tonnes gross."], self.ONE)
+        self.assertEqual((two["plan"]["containers_used"], two["plan"]["load_limit"]["clause"], two["plan"]["load_limit"]["containers_without"]), (6, "5.3", 3))
+
+    def test_a_typed_number_above_the_tender_s_does_not_cost_containers(self):
+        out = self.go([self.UP, "5.2 No more than 5 panels shall be placed on any stillage."], self.ONE, panels_per_stillage=6)
+        self.assertEqual(out["plan"]["containers_used"], 2)
+        self.assertNotIn("unit_limits", out["plan"])
+        self.assertIn("the tender allows at most 5, so the plan uses the program's own stillage with at most 4", self.one(out, "containers_used")["text"])
+
+    def test_a_limit_holds_for_what_it_is_said_of(self):
+        # brackets in crates of 1,000 kg made 8 containers of the panels in their stillages of 2,000 kg
+        out = self.go([self.UP, "5.2 Each loaded stillage shall not exceed 2,000 kg gross.",
+                       "5.3 Brackets shall be packed in timber crates of not more than 1,000 kg gross each."], self.ONE)
+        self.assertEqual((out["plan"]["containers_used"], self.page(out)["headline"]["tone"]), (2, "ok"))
+        # a crane that lifts 10 t gives nobody a stillage of 7.5 t; a limit per stillage of 5 t may be used, and it is named
+        thin = "G1,64,3000,2000,30,450\n"
+        self.assertEqual(self.go([self.UP, "5.2 No lift shall exceed 10 tonnes."], thin)["plan"]["containers_used"], 3)
+        wide = self.go([self.UP, "5.2 Each loaded stillage shall not exceed 5 tonnes."], thin)
+        self.assertEqual((wide["plan"]["containers_used"], wide["plan"]["unit_limits"][0]["containers_without"]), (2, 3))
+        self.assertIn("Without it, 3 containers would be needed", " ".join(self.page(wide)["basis"]))
+
+    def test_a_limit_that_one_panel_breaks_gives_no_count(self):
+        out = self.go([self.UP, "5.2 No lift shall exceed 700 kg."], self.ONE)
+        count = self.one(out, "containers_used")
+        self.assertEqual((count["status"], count["figures"]["reason"], self.reply(out, "Number of containers")), ("human_required", "over_limit", ""))
+        self.assertIn("Clause 5.2 is not kept: the limit is 700 kg, and the heaviest stillage of the plan is 775 kg.", " ".join(self.page(out)["basis"]))
+        self.assertIn("没有守住：上限是 700 kg", "".join(self.page(out, "zh")["basis"]))
+        self.assertNotIn("no stillage above 700 kg", count["text"])
+
+    def test_no_figure_of_an_upright_plan_answers_a_tender_for_flat_panels(self):
+        out = self.go(["5.1 The panels shall be shipped in 40HQ containers.", "5.2 Panels shall be transported lying flat on timber bearers.",
+                       "5.3 Each loaded container shall not exceed 24 tonnes gross.", "5.4 The Sub-Contractor shall submit a packing and logistics plan."], self.ONE)
+        self.assertNotIn("15,470", " ".join(s["text"] + s["reply"] for s in self.page(out)["statements"]))
+        self.assertEqual({s["kind"]: s["status"] for s in out["statements"] if s["kind"] in ("gross_mass", "logistics_plan_submission")},
+                         {"gross_mass": "human_required", "logistics_plan_submission": "human_required"})
+        self.assertEqual(self.page(out)["headline"]["text"], "48 pieces, 18,480 kg. No container count")
+
+    def test_brackets_in_a_crate_are_no_panels_on_a_stillage(self):
+        rows = "mark,description,quantity,length_mm,width_mm,thickness_mm,weight_kg\nB1,Steel bracket,400,400,200,120,6\n"
+        out = self.go([self.UP, "5.2 No more than 4 panels shall be placed on any stillage."], rows)
+        self.assertFalse([s for s in out["statements"] if s["status"] == "gap"])
+
+    def test_a_limit_that_turns_out_to_be_for_another_type_moves_no_figure(self):
+        import copy
+
+        from packing_assistant.tender_packing_link import compare
+
+        old = self.go([self.UP, "5.2 Each loaded container shall not exceed 20 tonnes gross."], self.ONE)["record"]
+        new = copy.deepcopy(old)
+        new["inputs"]["tender"]["sha256"] = "x"
+        row = next(s for s in new["statements"] if s["kind"] == "gross_mass")
+        row.update(sha256="x", clause_sha256="x", status="covered", figures={"limit_kg": 20000.0, "limit_for": "20GP", "container_type": "40HQ", "reason": "other_type"})
+        said = compare(old, new)["summary"]
+        self.assertNotIn("container type", said)
+        self.assertNotIn("max gross", said)
 
     def test_a_type_the_tender_rules_out_is_not_proposed(self):
         out = self.go(["4.1 Panels shall be shipped in 20GP containers. 40HQ containers are not accepted.", self.MASS], container_type="40HQ")

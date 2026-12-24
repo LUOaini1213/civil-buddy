@@ -1156,10 +1156,40 @@ class PeopleTests(Case):
         self.assertIsNotNone(run(("quay_Addendum 1.md", revised[0]), ("quay list (rev B).csv", revised[1]), ""))
         self.assertIsNone(run(("harbour.md", revised[0] + b"\n4.3 Dry.\n"), ("quay list rev C.csv", revised[1] + b"Q3,3,3000,1500,200,400\n"), ""))
 
+    def test_nothing_compared_is_said_and_why(self) -> None:
+        csv = "Mark,Qty,Length,Width,Thickness,Weight (kg)\nP1,{n},3600,1450,180,385\n"
+
+        def run(tender, panel, session):
+            return self.upload(tender=tender, panel=panel, session_id=session).json()
+
+        lines = lambda out, lang="en": " ".join(out["view"][lang]["changes"]["lines"])      # noqa: E731
+        spec = b"# 5 Packing\n\n5.1 The panels shall be shipped in 40HQ containers.\n\n5.2 Each loaded container shall not exceed 24 tonnes gross.\n\n5.3 Panels shall be dry.\n"
+        self.assertIn("There is no earlier run", lines(run(("Particular Spec.md", spec), ("Panels Rev A.csv", csv.format(n=48).encode()), "adds")))
+        second = run(("Particular Spec Addendum No. 1.md", spec.replace(b"24 tonnes", b"12 tonnes")), ("Panels Rev B.csv", csv.format(n=50).encode()), "adds")
+        self.assertEqual("Panels Rev A.csv", second["compared_with"]["panel_list"])
+        # two clients whose files have the same names: the clauses say that it is another job
+        other = b"# 3 Transport\n\n3.1 Ship in 20GP containers.\n\n3.2 Deliveries between 22:00 and 06:00 only.\n"
+        run(("tender.md", spec), ("list.csv", csv.format(n=48).encode()), "names")
+        third = run(("tender.md", other), ("list.csv", csv.format(n=20).encode()), "names")
+        self.assertIsNone(third["compared_with"])
+        self.assertIn("Both files are new, so this result is not compared with your earlier run (list.csv)", lines(third))
+        self.assertIn("两份文件都是新的", lines(third, "zh"))
+        self.assertEqual([], third["stale_statements"])
+        # one tender, the lists of two floors: the revised floor 12 is compared with floor 12
+        run(("t.md", spec), ("L12.csv", csv.format(n=48).encode()), "floors")
+        floor = run(("t.md", spec), ("L13.csv", csv.format(n=72).encode()), "floors")
+        self.assertIn("If this list replaces L12.csv, the Word file of that run is out of date.", lines(floor))
+        self.assertEqual("L12.csv", run(("t.md", spec), ("L12 Rev B.csv", csv.format(n=60).encode()), "floors")["compared_with"]["panel_list"])
+        same = run(("t.md", spec), ("L14.csv", csv.format(n=72).encode() + b"\n"), "floors")
+        self.assertNotIn("No sentence of the reply is affected", lines(same))
+
     def test_the_name_of_a_file_without_its_version(self) -> None:
         for one, other, same in (("T1_Cecil_Street_Particular_Spec_Sec7.docx", "T1_Cecil_Street_Particular_Spec_Sec7_Addendum1.docx", True),
                                  ("CS-CW-PS-001_RevA.xlsx", "CS-CW-PS-001 Rev B.xlsx", True), ("ITT v2 final.pdf", "ITT.pdf", True),
                                  ("招标文件-修订版.docx", "招标文件.docx", True), ("清单 第2版.xlsx", "清单.xlsx", True),
+                                 ("Particular Spec Addendum No. 1.docx", "Particular Spec.docx", True), ("招标文件（补遗一）.docx", "招标文件.docx", True),
+                                 ("清单 修改.csv", "清单.csv", True), ("ITT (1).pdf", "ITT.pdf", True),
+                                 ("Lot 5 ITT.docx", "Lot 6 ITT.docx", False), ("Contract 9101 ITT.pdf", "Contract 9202 ITT.pdf", False), ("1号楼清单.xlsx", "2号楼清单.xlsx", False),
                                  ("T1_Cecil_Street_Spec.docx", "T2_Changi_Spec.docx", False), ("塔楼清单.xlsx", "裙楼清单.xlsx", False)):
             self.assertEqual(same, web_link._work_name(one) == web_link._work_name(other), (one, web_link._work_name(one), web_link._work_name(other)))
 
@@ -1182,13 +1212,12 @@ class PeopleTests(Case):
         self.assertNotIn("the tender", said.split(";")[0])
         # and run once more, with nothing changed at all: still not the hall
         self.assertEqual(other["job_id"], run(("tower.md", a), ("a.xlsx", REV_A), "types", container_type="45HQ")["compared_with"]["job_id"])
-        # a list that only has the name of an old one is another job; a tender that only has the name of an old one is, weeks later
+        # a list that only has the name of an old one is another job
         fresh = b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n"
         run(("hall.md", b), ("panels.xlsx", REV_B), "weeks")
         self.assertIsNone(run(("tower.md", fresh), ("panels.xlsx", REV_A), "weeks")["compared_with"])
-        with patch.object(web_link, "SAME_WORK_S", -1):
-            self.assertIsNone(run(("hall.md", fresh + b"\n"), ("levels.csv", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n"),
-                                  "weeks")["compared_with"])
+        # ... and so is a tender that only has the name of an old one: its clauses are others
+        self.assertIsNone(run(("hall.md", fresh + b"\n"), ("levels.csv", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n"), "weeks")["compared_with"])
 
     def test_a_tender_about_something_else_is_questioned(self) -> None:
         paint = b"# Painting of staircases\n\n1.1 Working hours are 08:00 to 18:00.\n\n1.2 Payment is due within 30 days.\n"

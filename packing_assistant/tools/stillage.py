@@ -277,8 +277,10 @@ def stillage_boxes(materials: Sequence[Dict[str, Any]], packing_options: Optiona
         kg = total / qty
         groups.setdefault((*_sides(m), round(kg, 3)), []).extend((index, m, kg) for _ in range(qty))
 
-    # a number above the one the tender allows is not wanted any more
-    wanted = min((n for n in (opts["panels_per_stillage"], opts["max_panels"]) if n), default=None) if opts["panels_per_stillage"] else None
+    # a number above the one the tender allows is not wanted any more: the program's own frame then takes up to what is allowed. (6 typed, 5
+    # allowed: five in a wide frame that stands alone took 4 containers, four in the usual frame take 2)
+    wanted = opts["panels_per_stillage"]
+    wanted = None if wanted and opts["max_panels"] and wanted > opts["max_panels"] else wanted
     units: List[_Unit] = []
     for key in sorted(groups, key=lambda k: (-k[0], -k[1], -k[2], -k[3])):
         long, high, thick, each = key
@@ -608,7 +610,8 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
                  + ", and nothing stands on top of them.")
     limits_hit: List[str] = []
     if most:
-        parts.append((f"You asked for {_n(wanted, 'panel')} in each, but the tender allows at most {most}, and the plan keeps to that."
+        parts.append((f"You asked for {_n(wanted, 'panel')} in each, but the tender allows at most {most}, " + ("and the plan keeps to that." if max(counts) == most else
+                      f"so the plan uses the program's own {unit} with at most {max(counts)}.")
                       if wanted and wanted > most else f"The tender allows at most {_n(most, 'panel')} in each, and the plan keeps to that."))
     if wanted and most and wanted > most:
         limits_hit.append("count")

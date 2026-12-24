@@ -510,17 +510,23 @@ def _load_record(path: Path) -> Dict[str, Any]:
     return record if isinstance(record, dict) else {}
 
 
-#: An earlier run that shares only the name of its tender with the new one is the same work only when it is this recent (seconds).
-SAME_WORK_S = 12 * 3600
-#: what a file name says about the version and not about the work: "Spec_Sec7_Addendum1.docx" is "Spec_Sec7.docx" revised
-_VERSION_WORDS = re.compile(r"(?i)(?<![a-z])rev(?:ision|ised)?\s*[a-z]?(?![a-z])|(?<![a-z])(?:ver(?:sion)?|v|add(?:endum|enda)?|amend(?:ment|ed)?|final|draft|copy|new|old|updated?|issue|"
-                            r"for\s+tender)(?![a-z])\s*[a-z]?(?![a-z])|副本|修订版?|修改版?|更新版?|最终版?|终稿|初稿|新版?|旧版?|第?[一二三四五六七八九十\d]+(?:版|稿|次)|补遗|答疑")
+#: what a file name says about the version and not about the work: "Spec_Sec7_Addendum1.docx" is "Spec_Sec7.docx" revised. Only the number of
+#: the version goes with it: "Lot 5" and "Lot 6", "1号楼" and "2号楼" are two jobs
+_VERSION_WORDS = re.compile(r"(?i)(?<![a-z])(?:rev(?:ision|ised)?|ver(?:sion)?|v|add(?:endum|enda)?|amend(?:ment|ed)?|issue)\s*(?:no\s*)?(?:\d+(?:\s\d+)*|[a-z])?(?![a-z0-9])|"
+                            r"(?<![a-z])(?:final|draft|copy|new|old|updated?)(?![a-z])|"
+                            r"副本|修订版?|修改版?|更新版?|最终版?|终稿|初稿|新版|旧版|第?[一二三四五六七八九十\d]+(?:版|稿)|(?:补遗|答疑|澄清)\s*(?:第?[一二三四五六七八九十\d]+号?)?")
 
 
 def _work_name(name: Any) -> str:
-    """The name of a file without its version: "T1 Particular Spec Sec 7 (Addendum 1).docx" and "T1 Particular Spec Sec 7.docx" are one."""
-    stem = re.sub(r"[_\-.()（）\[\]\s]+", " ", Path(str(name or "")).stem)
-    return re.sub(r"[\W\d_]+", "", _VERSION_WORDS.sub(" ", stem)).lower()
+    """The name of a file without its version: "Particular Spec Sec 7 (Addendum No. 1).docx" and "Particular Spec Sec 7.docx" are one, and so is
+    the second download "Particular Spec Sec 7 (1).docx"."""
+    stem = re.sub(r"\s*\(\d{1,2}\)\s*$", "", Path(str(name or "")).stem)
+    stem = re.sub(r"[_\-.()（）\[\]\s]+", " ", stem)
+    return re.sub(r"[\W_]+", "", _VERSION_WORDS.sub(" ", stem)).lower()
+
+
+def _alike(one: Any, other: Any) -> bool:
+    return bool(one) and (str(one) == str(other) or bool(_work_name(one)) and _work_name(one) == _work_name(other))
 
 
 def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str, Tuple[Path, str]]] = None,
@@ -531,9 +537,10 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
 
     ``files``: the tender and the panel list of the new run, each with the name its owner gave it; ``container_type`` and
     ``panels_per_stillage``: what a person chose for it. On one's own computer a session goes on for weeks and holds
-    several jobs. A run that shares neither the tender nor the list is another job, also when it is ten minutes old: compared
-    with it, the second client's Word file held the first client's file name and figures, and "take out of your reply" what the
-    first tender had asked for."""
+    several jobs. A run that shares neither the tender nor the list, by its bytes or by its name, is another job, also when it is ten
+    minutes old: compared with it, the second client's Word file held the first client's file name and figures. (Two jobs can both
+    have a "tender.docx": the link itself looks at the clauses, tender_packing_link._another_project.) Of the runs with the same
+    tender the one with the same list comes first: the revised list of floor 12 is compared with floor 12, not with floor 13."""
     from packing_assistant.tender_packing_link import LINK_FILE
 
     def chosen_otherwise(record: Dict[str, Any]) -> bool:
@@ -559,11 +566,7 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
         old = (record.get("inputs") or {}).get(role) or {}
         if not by_name:
             return old.get("sha256") == digests[role]
-        before, now = str(old.get("original_name") or old.get("name") or ""), files[role][1]
-        return before == now or bool(_work_name(now)) and _work_name(before) == _work_name(now)
-
-    def recent(path: Path) -> bool:
-        return time.time() - path.stat().st_mtime < SAME_WORK_S
+        return _alike(files[role][1], old.get("original_name") or old.get("name"))
 
     # the same two files with the same choices once more (to read the result again, or in the other language): what
     # changed is what changed since the run before them - if there is one of the same work
@@ -572,13 +575,23 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
     if same and earlier[0][0] == same[0] and not chosen_otherwise(earlier[0][1]):
         work = next((p for p, r in others if shares(r, "tender") or shares(r, "tender", True)), None)
         return work or same[0]
-    # the bytes of either file say most; then both names; a tender found by its name alone ("tender.docx") only for a while
-    for fits in (lambda p, r: shares(r, "tender"), lambda p, r: shares(r, "panel_list"),
-                 lambda p, r: shares(r, "tender", True) and shares(r, "panel_list", True), lambda p, r: shares(r, "tender", True) and recent(p)):
-        found = next((p for p, r in earlier if fits(p, r)), None)
+    # the bytes of either file say most, then the names
+    for fits in (lambda r: shares(r, "tender") and shares(r, "panel_list"), lambda r: shares(r, "tender") and shares(r, "panel_list", True),
+                 lambda r: shares(r, "tender"), lambda r: shares(r, "panel_list"),
+                 lambda r: shares(r, "tender", True) and shares(r, "panel_list", True), lambda r: shares(r, "tender", True)):
+        found = next((p for p, r in earlier if fits(r)), None)
         if found:
             return found
     return None
+
+
+def _latest_with_plan(session_dir: Path, current: Path) -> Dict[str, Any]:
+    """The record of the newest earlier job that has a plan: what a result that is compared with nothing is not compared with."""
+    for job in reversed(_jobs(session_dir)):
+        record = _load_record(job / "out" / "tender-packing-link.json") if job != current else {}
+        if (record.get("plan") or {}).get("can_fit") is True:
+            return record
+    return {}
 
 
 def _prune(root: Path) -> None:
@@ -786,9 +799,18 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
             _log_failure(job, "write_deliverable " + item["name"], wrote)
             raise not_written(item["name"], str(wrote.get("error_code") or "write_failed"))
         add(item["name"])
+    if record.get("earlier_run_not_used"):
+        previous, record["earlier_run_not_used"] = None, before_names           # the same names, and another tender: nothing is compared
+    elif not previous:
+        latest = (_latest_with_plan(job.parent, job).get("inputs") or {})
+        if latest:
+            record["earlier_run_not_used"] = {k: str((latest.get(k) or {}).get("original_name") or (latest.get(k) or {}).get("name") or "") for k in ("tender", "panel_list")}
     changes = record.get("changes_since_previous")
     compared = ({"job_id": previous.parent.parent.name, "tender": before_names["tender"], "panel_list": before_names["panel_list"],
-                 "time": before.get("generated_at")} if previous else None)
+                 "time": before.get("generated_at"),
+                 # one tender, the list of another floor: that floor's Word file is as good as before
+                 "other_list": not (before_inputs["panel_list"].get("sha256") == record["inputs"]["panel_list"].get("sha256")
+                                    or _alike(shown["panel_list"], before_names["panel_list"]))} if previous else None)
     view = {}
     for lang in link_view.LANGS:
         view[lang] = names.all(link_view.build_view(record, data.get("plan"), compared=compared, lang=lang))

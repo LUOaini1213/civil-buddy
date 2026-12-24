@@ -12,7 +12,8 @@ Civil Buddy 试用版 / trial version          (English: scroll down / 英文在
   先传“中文-招标文件节选”和“中文-构件清单A”，再换成清单 B，看哪几行变黄。只用编的，或者允许使用的文件。
   先对两处，不一样就别用后面的柜数：“柜数的依据”写明用了哪几条条款；“从清单读到的内容”里的件数、总重和那几行
   要和你的表一样。
-  换一天再比较也可以：同一份招标文件，传新的清单，它会自动和上一次比。两份文件都换了，就当作新项目，不比较。
+  换一天再比较也可以：同一份招标文件，传新的清单，它会自动和上一次比。两份文件都换了，
+  程序看得出是修订版才比较，看不出来就当作新项目，网页会写明。
 
 清单要有的列（表头上面有标题、下面有合计行都可以）
   编号或名称   编号、板块编号、构件编号、名称、Panel ID、Mark、Description
@@ -49,7 +50,7 @@ Your own files: under "Your own files" choose the two files and press "Link thes
   Check two places first, or do not use the count: "What the count rests on" names the clauses that decide it, and under
   "Read from the list" the pieces, the mass and the rows shown must be those of your own sheet.
   To compare on another day, upload the new list with the same tender: it is compared with your last run. When both files
-  are new it is a new project, and nothing is compared.
+  are new, they are compared only if they are clearly a revision; the page says so.
 
 Columns the panel list needs (title lines above the header and a TOTAL row below are fine)
   Mark or name          Panel ID, Panel No, Mark, Name, Description
