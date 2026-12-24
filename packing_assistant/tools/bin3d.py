@@ -11,7 +11,7 @@ P2：可选双策略试装取优（轻量 multi-start，非完整 GRASP）
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from packing_assistant.runtime import cancel as _cancel
@@ -551,6 +551,12 @@ def try_place(bin: Bin3D, item: Item3D) -> Optional[Placement3D]:
     global_layers = int(pol.max_stack_layers or 6)
     want_stack = bool(pol.prefer_stack and item.stackable and not item.prefer_bottom)
     cog_on = bool(pol.cog_aware)
+    # A box that only stands on the floor and found no place in this container finds none for another box of the same
+    # size either, as long as nothing was added: with hundreds of equal crates that question is most of the work.
+    refused = bin.__dict__.setdefault("_refused", {}) if (item.prefer_bottom or not item.stackable) else None
+    size = (item.dx, item.dy, item.dz, item.allow_rotate, item.no_tip)
+    if refused is not None and refused.get(size) == len(bin.placements):
+        return None
 
     # 候选点：extreme points + 地面双列条带 + 中段锚点 + 已放箱邻接 + 顶面堆叠
     pts = list(bin.points)
@@ -752,6 +758,8 @@ def try_place(bin: Bin3D, item: Item3D) -> Optional[Placement3D]:
                 best_meta = (dx, dy, dz, px, py, pz, layer)
 
     if best is None or best_meta is None:
+        if refused is not None:
+            refused[size] = len(bin.placements)
         return None
     dx, dy, dz, x, y, z, layer = best_meta
     pl = Placement3D(
@@ -901,8 +909,8 @@ def _grid_pack_uniform(
     """
     if not items:
         return [], [], 0.0
-    # 选体积最大朝向下的最优网格
-    sample = items[0]
+    # 选体积最大朝向下的最优网格；格子按这一组里最大的边长开，否则稍大的那几箱放不进自己的格子
+    sample = replace(items[0], dx=max(it.dx for it in items), dy=max(it.dy for it in items), dz=max(it.dz for it in items))
     best_cfg = None  # (nx, ny, nz, dx, dy, dz, per_layer, layers)
     for dx, dy, dz in _orientations(sample):
         if dx > L or dy > W or dz > H:
@@ -983,7 +991,10 @@ def _is_near_uniform(items: List[Item3D], tol: float = 0.08) -> bool:
         return False
     vols = [it.dx * it.dy * it.dz for it in items]
     base = max(vols[0], 1)
-    return all(abs(v - base) / base <= tol for v in vols)
+    # the same volume is not the same crate: 2000 x 450 x 450 and 1000 x 1000 x 400 never share a grid
+    first = sorted((items[0].dx, items[0].dy, items[0].dz))
+    return all(abs(v - base) / base <= tol for v in vols) and all(
+        abs(mine - other) <= tol * max(other, 1) for it in items for mine, other in zip(sorted((it.dx, it.dy, it.dz)), first))
 
 
 def pack_items(
@@ -993,7 +1004,9 @@ def pack_items(
     packing_options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     ctype = container_type if container_type in CONTAINER_INNER else "40HQ"
-    spec = CONTAINER_INNER[ctype]
+    from packing_assistant.knowledge import within_load_limit
+
+    spec = {**CONTAINER_INNER[ctype], "max_load_kg": within_load_limit(CONTAINER_INNER[ctype]["max_load_kg"])}
     max_c = max(1, int(max_containers or 1))
     # 注入堆码策略（max_stack_height_mm / max_stack_layers / prefer_stack / clearance …）
     prev_pol = get_active_policy()
@@ -1460,7 +1473,7 @@ def pack_boxes_api(
             allow_rotate = False
             no_tip = True
         else:
-            no_tip = frameish or longish or L >= 2000
+            no_tip = frameish or longish or L >= 2000 or bool(b.get("keep_upright"))
             allow_rotate = True
         stackable = bool(b.get("stackable"))
         if "stackable" not in b:

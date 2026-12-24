@@ -249,11 +249,11 @@ def plan_tool(
 
 def ingest_tool(materials: Any = None, file_path: str = "") -> Dict[str, Any]:
     """只解析不装箱：行数、字段映射、以及必须人工补齐的行。"""
-    from packing_assistant.tools.pack_ship_solve import load_materials, rows_blocking_plan
+    from packing_assistant.tools.pack_ship_solve import load_materials, plan_blockers
 
     loaded = load_materials(materials, file_path)
     mats = loaded["materials"]
-    needs = rows_blocking_plan(mats)
+    needs = plan_blockers(loaded)       # what stops a plan of this file: also a second list, an empty quantity cell
     if needs:
         nxt = "先按 needs_human 逐行补齐缺的重量、尺寸，改正读不出件数的数量，再调 pack-ship__plan。"
     elif mats:

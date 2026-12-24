@@ -461,9 +461,11 @@ def run_structure_calc(
     box_id: str = "",
     design_facts: Optional[Dict[str, Any]] = None,
     require_detailed: Optional[bool] = None,
+    with_report: bool = True,
 ) -> Dict[str, Any]:
     """
     单箱完整结构计算（半严格三件套 + 几何重量）。
+    with_report=False：只要结论（合箱试算一次要问几万遍），不写计算书。
 
     design_facts：详设结构事实（截面/γ/吊点/图纸号）。
     有详设 → fidelity=detailed_design；无详设 → default_preset，且默认不可作正式出运依据。
@@ -791,6 +793,9 @@ def run_structure_calc(
             "正式出运前需包装工程师按图纸复核",
         ],
     }
+
+    if not with_report:
+        return result
 
     # 始终附带 Markdown 计算书
     try:

@@ -42,7 +42,7 @@ civil exec "按招标 facade_itt_doc.md 和装箱单 facade_panels.xlsx 出投�
 It reads the ITT's logistics clauses, takes the container type from Clause 4.8 (40HQ; a tender that names none
 gets 40HQ by default and says so; a type the planner cannot model, several types, a size with no type such as
 "40-foot", or a type in a sentence that also says *not* gets no plan and goes to a person, who can name the type in
-the request, e.g. `... write the logistics response in 40HQ`; a plan that does not fit states no type, count or
+the request, e.g. `... write the logistics response in 40HQ`; a plan that is not complete states no type, count or
 mass), plans the
 panel list through the same `run_plan` path as the packing flow (conservation check, needs-human gates) and writes,
 in `.civil-buddy/out/<session>/bid-parse/`:
@@ -55,11 +55,13 @@ in `.civil-buddy/out/<session>/bid-parse/`:
   list and the plan;
 - `pack-plan.json` — the plan the figures come from.
 
-On 2026-09-26 it printed 6 × 40HQ from Clause 4.8 (S1 covered); the count (S2) and the heaviest container's gross
-mass, 6,472.8 kg against the 20,000 kg of Clause 4.9 (S3), are *partial* because the A-frame stillages of Clause
-4.7 are not modelled; securing to the CTU Code (S4), the stillage / upright / no-stacking rules (S5), crate structure
-(S6, 24 of 24 pending detailed design) and delivery sequencing (S7) go to a named person. Re-run with
-`facade_panels_rev_b.xlsx` and it reports `containers used 6 -> 8 … statements S2, S3, S6, S7 need re-confirmation`
+On 2026-12-24 it printed 2 × 40HQ from Clause 4.8 (S1 covered). Because Clause 4.7 asks for A-frame stillages, the
+planner stands the 24 panels upright in 8 stillages of 3; the size and the 430 kg of an empty stillage are its own
+assumption. So the count (S2) and the heaviest container's gross mass, 11,010 kg against the 20,000 kg of Clause 4.9
+(S3), are *partial* until a person confirms the stillage. Securing to the CTU Code (S4), the stillage and protection
+rules (S5), the structure of the stillages (S6, 8 of 8 pending detailed design) and delivery sequencing (S7) go to a
+named person. (Until September each panel had a crate of its own: 6 × 40HQ for the same list.) Re-run with
+`facade_panels_rev_b.xlsx` and it reports `containers used 2 -> 3 … statements S2, S3, S4, S6, S7 need re-confirmation`
 and names the earlier Word copies that still hold the old statements. Nothing is booked or submitted:
 `submit_blocked` stays true and a person confirms the plan before booking.
 
@@ -71,19 +73,20 @@ from the best of the first 15 rows, so a title block is fine. It reads the usual
 header (`Dimensions (mm)` over `L / W / D`), metres and tonnes (converted and recorded), uses the mark as the name when
 there is no description column, and skips `TOTAL` / `Subtotal` / `Grand Total` rows (recorded with their row number).
 A column it cannot read stays unread: in the English linked run the reply names it and every question names the sheet
-row, e.g. `Row 3 (UCW-L6) has no usable weight`. On 2026-09-26 the mixed list printed:
+row, e.g. `Row 3 (UCW-L6) has no usable weight`. A row that says neither what a piece weighs nor how large it is, an
+empty quantity cell, a unit that is not one of mass or length, or a second panel list in the workbook stops the plan with
+a question; what was filled in or taken for granted is said (`scripts/test_panel_list_first_users.py` has the cases).
+On 2026-12-24 the mixed list printed:
 
 ```
 Linked facade_itt_doc.md and facade_panels_mixed.xlsx: 5 logistics clauses, 7 statements (1 covered by the plan,
-2 partial, 0 gap, 4 for a person). Plan 9 x 40HQ (Container type 40HQ taken from Clause 4.8.) Panel list read: header
-read from row 4; 1 total/subtotal row not packed (row 15 'TOTAL'). ...
+2 partial, 0 gap, 4 for a person). Plan 4 x 40HQ (Container type 40HQ taken from Clause 4.8). Panel list: 10 rows,
+34 pieces, 14,600 kg. Panel list read: header read from row 4; 1 total/subtotal row not packed (row 15 TOTAL). ...
 ```
 
-with 34 → 34 pieces and 14,600 → 14,600 kg in the conservation check. The bracket crate is 4 m long because it
-carries the anchor channels. A short crate (1200 × 1000 × 800 mm) beside the 4.35 m panel crates is where the loader
-is weak today: it then puts 2 crates in each 40HQ instead of 4 and the plan does not fit (measured the same day on
-this list with only BRK-01 resized to 1200 × 1000 × 800: 9 × 40HQ holding 19 of 33 crates). That limit is the loader's, not the reader's, and it is not hidden: the run says
-`DOES NOT FIT` and states no count.
+with 34 → 34 pieces and 14,600 → 14,600 kg: 32 panels, the L-shaped corner panels included, in 12 stillages, and the two
+bracket crates as crates. Without a tender the same list is planned in crates, one panel in each: 9 × 40HQ. The report
+says which of the two the count rests on.
 
 ## Run it
 
@@ -112,15 +115,15 @@ folder's top level are pasted into every draft), then the two linked requests ab
 
 ## What it does not show yet
 
-The script computes these from the drafts instead of claiming them; on 2026-09-26 it printed:
+The script computes these from the drafts instead of claiming them; on 2026-12-24 it printed:
 
 - tender.parse.md shows 0 of the 12 façade specification clauses (PMU, VMU, heat soak, water test,
   PE endorsement, warranty, A-frame delivery, 40HQ containers, gross mass, CTU Code, delivery sequence,
   insurance), and no LDs or retention row (the linked run reads the five logistics ones itself);
-- the plan was 6 × 40HQ, one panel per crate, and the same with Chinese notes, English notes and no
-  notes at all (the script packs a copy with the notes removed as the control): the notes (glass,
-  upright, no stacking) do not change it, and A-frame stillages are not modelled — that needs the
-  contractor's real stillage size, tare and capacity;
+- the plan of the packing flow, which has no tender, was 6 × 40HQ, one panel per crate, and the same with Chinese notes,
+  English notes and no notes at all (the script packs a copy with the notes removed as the control): the notes (glass,
+  upright, no stacking) do not change it. The linked run plans stillages because a clause asks for them; their size, mass
+  and capacity are assumed until the contractor gives the real ones;
 - every crate's structure check reads "pending detailed design" (待详设): the engine does not invent a pass;
 - the briefing body is generic (its cover still reads 待填); only the sign-off gate is façade-ready.
 

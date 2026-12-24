@@ -175,6 +175,13 @@ class DocxTableTests(unittest.TestCase):
         for limit in (0, 5, 30, 60, 80, 200):
             self.assertLessEqual(len(docx_document_text(document, limit)), limit)
 
+    def test_tabs_and_line_breaks_are_read_as_spaces(self) -> None:
+        # Word keeps them as elements of their own: "3.2.9<tab>The Subcontractor" was read as "3.2.9The Subcontractor"
+        document = ElementTree.fromstring(
+            f'<w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
+            '<w:r><w:t>3.2.9</w:t><w:tab/><w:t>The Subcontractor</w:t><w:br/><w:t>shall</w:t></w:r></w:p></w:body></w:document>')
+        self.assertEqual("3.2.9 The Subcontractor shall", docx_document_text(document, 10_000))
+
 
 class ConsumerTests(unittest.TestCase):
     def test_tax_rows_wider_than_the_header_are_kept(self) -> None:

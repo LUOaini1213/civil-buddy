@@ -254,7 +254,7 @@ def booking_volume_from_boxes(
 def container_spec(container_type: str = "40HQ") -> Dict[str, float]:
     """从知识库读柜；失败则 COSCO 40HQ 铭牌默认。"""
     try:
-        from packing_assistant.knowledge import load_kb
+        from packing_assistant.knowledge import load_kb, within_load_limit
 
         c = (load_kb().get("containers") or {}).get(container_type) or {}
         inner = c.get("inner_mm") or {}
@@ -262,7 +262,7 @@ def container_spec(container_type: str = "40HQ") -> Dict[str, float]:
         W = float(inner.get("width") or 2352)
         H = float(inner.get("height") or 2698)
         return {
-            "payload_kg": float(c.get("max_load_kg") or 28610),
+            "payload_kg": within_load_limit(float(c.get("max_load_kg") or 28610)),
             "tare_kg": float(c.get("tare_kg") or c.get("tare_ton_approx", 3.89) * 1000),
             "max_gross_kg": float(c.get("max_gross_kg") or 32500),
             "inner_m3": L * W * H / 1e9,

@@ -81,9 +81,9 @@ OUT="$WORK/demo.json" code -X POST -H "Cookie: $cookie" "$B/api/tender/link/demo
 python3 - "$WORK/demo.json" <<'PY' || fail "demo route"
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-assert d["ok"] and d["stale_statements"] == ["S2", "S3", "S6", "S7"], d.get("stale_statements")
-assert d["rev_a"]["plan"]["containers_used"] == 6 and d["rev_b"]["plan"]["containers_used"] == 8
-print(f"ok   POST /api/tender/link/demo through Caddy: rev A 6 x 40HQ, rev B 8 x 40HQ, stale {', '.join(d['stale_statements'])}, {d['duration_ms']} ms")
+assert d["ok"] and d["stale_statements"] == ["S2", "S3", "S4", "S6", "S7"], d.get("stale_statements")
+assert d["rev_a"]["plan"]["containers_used"] == 2 and d["rev_b"]["plan"]["containers_used"] == 3
+print(f"ok   POST /api/tender/link/demo through Caddy: rev A 2 x 40HQ, rev B 3 x 40HQ, stale {', '.join(d['stale_statements'])}, {d['duration_ms']} ms")
 PY
 PASS=$((PASS + 1))
 [ "$(OUT="$WORK/up.json" code -H "Cookie: $cookie" -F "tender=@$EX/facade_itt_doc.md" -F "panel_list=@$EX/facade_panels.xlsx" "$B/api/tender/link")" = 200 ] || fail "upload"

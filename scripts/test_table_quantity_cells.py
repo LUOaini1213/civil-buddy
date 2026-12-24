@@ -19,7 +19,7 @@ run_plan 照出方案、ok=True。#49 的 rows_invalid_quantity 只看得到调�
                     唯一的显式 0 是 G8 的全零占位行。
   负数/小数/非数值 → 行有尺寸或重量时留下，meta.quantity_invalid + quantity_raw，quantity 留 0；
                     既无尺寸又无重量的仍按全零占位行丢弃。
-  没写            → 1 件，不变。
+  没写            → 整张表没有数量列时每行 1 件；有数量列而这一格空着，run_plan 停下来问（2026-12-24 起）。
 
 用法：python scripts/test_table_quantity_cells.py            （CI，约 2 s）
       python scripts/test_table_quantity_cells.py --numbers  （另外打印夹具前后对比的计数）
@@ -71,10 +71,10 @@ def _parsed(lines: List[str]) -> Dict[str, Any]:
 
 
 def test_quantity_cell_reader() -> None:
-    ok = {3: 3, 3.0: 3, "3": 3, " 3 ": 3, "3.0": 3, "8件": 8, "10 pcs": 10, "12PCS": 12, "6托": 6,
+    ok = {3: 3, 3.0: 3, "3": 3, " 3 ": 3, "3.0": 3, "8件": 8, "10 pcs": 10, "12PCS": 12, "6 块": 6,
           "1,200": 1200, "1e3": 1000,
           # 修复前这三格因为正则留下字母 e/E、float() 失败，都被装成 1 件
-          "3 EA": 3, "2 sets": 2, "4 pieces": 4}
+          "3 EA": 3, "2 sets": 2, "4 pieces": 4, "4 nos.": 4, "5 panels": 5, "2樘": 2, "3 pc(s)": 3}
     for cell, pieces in ok.items():
         assert _quantity_cell(cell) == ("ok", pieces), (cell, _quantity_cell(cell))
     for cell in (None, "", "   ", "　"):
@@ -85,7 +85,10 @@ def test_quantity_cell_reader() -> None:
     invalid = (2.7, "2.7", -3, "-3", "abc", True, False, math.nan, math.inf, "nan", "-", "—",
                "1,5",      # 欧式小数，曾读成 15 件
                "10/12",    # 曾读成 1012 件
-               "2-3", "约5", "10件/箱", "2026-01-05 00:00:00")
+               "2-3", "约5", "10件/箱", "2026-01-05 00:00:00",
+               # 数字后面不是“件”的单位。"6托" 原先列在上面、读成 6 件，那是错的：6 托是 6 个托盘，几块板表上没写，
+               # 和 "2 pairs" 读成 2 块板（实为 4 块）是同一个错（2026-12-24）
+               "6托", "2 pairs", "3 crates", "2箱", "4对", "3 doz", "4 m2")
     for cell in invalid:
         assert _quantity_cell(cell) == ("invalid", 0), (cell, _quantity_cell(cell))
 
@@ -128,13 +131,22 @@ def test_every_entry_point_asks_instead_of_packing() -> None:
 
 def test_corrected_file_plans_the_written_counts() -> None:
     fixed = [HEADER, "A,件A,3,50,1200,400,300", "B,件B,0,50,1200,400,300",
-             "C,件C,3 EA,50,1200,400,300", "D,件D,,50,1200,400,300"]
+             "C,件C,3 EA,50,1200,400,300", "D,件D,1,50,1200,400,300"]
+    # 2026-12-24 起：表里有数量列而某一行没写，不再按 1 件算（首批用户：24 件的清单出了 14 件的方案，没有任何提示），
+    # 而是停下来问这一行。整张表没有数量列时仍按每行 1 件，并写进 reading["assumptions"]。
+    path = _csv([*fixed[:-1], "D,件D,,50,1200,400,300"])
+    try:
+        out = run_plan(file_path=path)
+        assert out["ok"] is False and out["error"] == "missing_quantity", out
+        assert [r["id"] for r in out["needs_human"]] == ["D"] and "第 5 行" in out["needs_human"][0]["ask"], out["needs_human"]
+    finally:
+        Path(path).unlink(missing_ok=True)
     path = _csv(fixed)
     try:
         assert ingest_tool(file_path=path)["ok"] is True
         out = run_plan(file_path=path)
         assert out["ok"] is True, out
-        # 3 + 3 + 1（没写 = 1 件）；B 明写 0 不发。修复前 "3 EA" 读成 1 件，这里是 5 件 / 250 kg
+        # 3 + 3 + 1；B 明写 0 不发。修复前 "3 EA" 读成 1 件，这里是 5 件 / 250 kg
         assert out["conservation"]["pieces_in"] == 7 and out["conservation"]["kg_in"] == 350.0, out["conservation"]
         assert out["parse"]["stats"]["n_skip_zero_qty"] == 1 and out["parse"]["stats"]["n_invalid_quantity"] == 0
     finally:

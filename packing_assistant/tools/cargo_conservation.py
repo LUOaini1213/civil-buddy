@@ -34,14 +34,101 @@ from typing import Any, Dict, List, Sequence
 NOT_CONSERVED = "cargo_not_conserved"
 PHYSICAL_SPLIT_NOT_AUTHORIZED = "physical_split_not_authorized"
 
+#: Pieces no plan can carry in this container type, whatever the number of containers. The boxes carry the mark
+#: (box["cannot_load"], set when they are built); each kind is asked once, with every row it concerns.
+PIECE_TOO_HEAVY = "piece_too_heavy_for_container"
+PANEL_TOO_HIGH = "panel_too_high_to_stand"
+PANEL_TOO_LONG = "panel_too_long_in_frame"
+CRATE_OVER_DOOR = "crate_too_large_for_door"
+_REFUSALS = {"too_heavy": PIECE_TOO_HEAVY, "too_high_upright": PANEL_TOO_HIGH, "too_long_in_frame": PANEL_TOO_LONG,
+             "crate_over_door": CRATE_OVER_DOOR}
+
 #: 每个箱的净重取整到 0.1 kg，逐箱最多差 0.05；再留一点给拆行时的 0.001 kg 取整。
 _KG_PER_BOX = 0.06
 _KG_BASE = 0.5
 _MM_TOL = 1.0
 
 
-def physical_split_issues(materials, boxes, *, lang="zh") -> List[Dict[str, Any]]:
-    """A conserved fractional piece is not an authorized physical cargo item.
+def _refusal_issues(materials, boxes, *, lang: str, sheet_rows) -> List[Dict[str, Any]]:
+    """One question per kind of refusal: which rows, the figure of the piece, the limit, and what to do next."""
+    rows = list(materials or [])
+    index_of: Dict[str, int] = {}
+    for index, row in enumerate(rows):
+        index_of.setdefault(str(row.get("id") or ""), index)
+    found: Dict[str, Dict[str, Any]] = {}  # kind -> row id -> (figure, mark)
+    for box in boxes or []:
+        mark = box.get("cannot_load")
+        if isinstance(mark, dict) and mark.get("kind") in _REFUSALS:
+            for source_id, figure in mark.get("pieces") or []:
+                found.setdefault(mark["kind"], {}).setdefault(str(source_id), (float(figure), mark))
+
+    out: List[Dict[str, Any]] = []
+    for kind, marks in found.items():
+        entries = []
+        for source_id, (figure, mark) in marks.items():
+            index = index_of.get(source_id)
+            row = rows[index] if index is not None else {}
+            line = sheet_rows[index] if sheet_rows and index is not None and index < len(sheet_rows) else row.get("sheet_row")
+            entries.append((source_id, line, row, mark, figure))
+        first = entries[0][3]
+        ctype = first["container_type"]
+        others = [t for t in first.get("other_types") or [] if t != ctype
+                  and all(t in (e[3].get("other_types") or []) for e in entries)]
+
+        def label(source_id, line, figure, en=lang == "en"):
+            if en:
+                return (f"row {line} ({source_id})" if line and source_id else f"row {line}" if line else source_id or "one row") + f", {figure}"
+            return (f"第 {line} 行（{source_id}）" if line and source_id else f"第 {line} 行" if line else source_id or "一行") + f" {figure}"
+
+        key, unit = ("piece_kg", "kg") if kind == "too_heavy" else ("piece_mm", "mm")
+        named = [label(e[0], e[1], f"{e[4]:,.0f} {unit}") for e in entries]
+        shown = "; ".join(named[:6]) + ((f"; and {len(named) - 6} more" if lang == "en" else f"；另有 {len(named) - 6} 行") if len(named) > 6 else "")
+        if lang == "en":
+            would = f" {' or '.join(others)} would take {'it' if len(entries) == 1 else 'them'}." if others else ""
+            if kind == "too_heavy":
+                ask = (f"Too heavy for one container: {shown}. A {ctype} takes at most {first['limit_kg']:,.0f} kg, packaging "
+                       f"included, so no plan was made.{would or ' Ask the forwarder about a flat rack or break-bulk, or give the real separate parts.'}")
+            elif kind == "too_high_upright":
+                ask = (f"Too high to stand upright: {shown} from the edge it stands on. A frame adds 200 mm, and the door of a {ctype} "
+                       f"is taken as {first['door_mm']:,.0f} mm high with 100 mm kept free, so no plan was made."
+                       f"{would or ' Ask for another position in writing, or ask the forwarder about an open top or flat rack.'}")
+            elif kind == "crate_over_door":
+                ask = (f"Too large for the door in its crate: {shown} {first['side']}. The door of a {ctype} is taken as {first['door_mm']:,.0f} mm "
+                       f"{first['side']}, so no plan was made.{would or ' Give the size of the real packing, or ask the forwarder about an open top or flat rack.'}")
+            else:
+                ask = (f"Too long for a {ctype} in a frame: {shown} long. The frame adds 200 mm and the container is "
+                       f"{first['limit_mm']:,.0f} mm long inside, so no plan was made."
+                       f"{would or ' Ask the forwarder about a flat rack.'}")
+        else:
+            would = f"可改用 {' / '.join(others)}。" if others else ""
+            if kind == "too_heavy":
+                ask = (f"单件太重，一个柜装不下：{shown}。{ctype} 最多装 {first['limit_kg']:,.0f} kg（含包装），所以没有出方案。"
+                       f"{would or '请向货代问框架柜或散杂货，或给出实际分开的件。'}")
+            elif kind == "too_high_upright":
+                ask = (f"竖放太高：{shown}（立起来的高度）。架子再加 200 mm，{ctype} 门洞按 {first['door_mm']:,.0f} mm 高、留 100 mm 算，"
+                       f"进不了门，所以没有出方案。{would or '请书面确认能否换放法，或向货代问开顶柜、框架柜。'}")
+            elif kind == "crate_over_door":
+                ask = (f"装箱后进不了柜门：{shown}（{'高' if first['side'] == 'high' else '宽'}）。{ctype} 门洞按 {first['door_mm']:,.0f} mm 算，所以没有出方案。"
+                       f"{would or '请写出实际包装的尺寸，或向货代问开顶柜、框架柜。'}")
+            else:
+                ask = (f"带架子太长：{shown}。架子再加 200 mm，{ctype} 柜内长 {first['limit_mm']:,.0f} mm，所以没有出方案。"
+                       f"{would or '请向货代问框架柜。'}")
+        row = entries[0][2]
+        issue = {"id": entries[0][0], "name": str(row.get("name") or "") if len(entries) == 1 else "", "reason": _REFUSALS[kind],
+                 "ids": [e[0] for e in entries], "source_material": deepcopy(row), "container_type": ctype, "ask": ask,
+                 "pieces": [{"id": e[0], key: e[4]} for e in entries],
+                 **{k: first[k] for k in ("limit_kg", "limit_mm") if k in first}}
+        if entries[0][1]:
+            issue["sheet_row"] = entries[0][1]
+        out.append(issue)
+    return out
+
+
+def physical_split_issues(materials, boxes, *, lang="zh", sheet_rows=None) -> List[Dict[str, Any]]:
+    """What a person must settle before these boxes are loaded: pieces cut on paper only, and pieces this container
+    type cannot take at all (box["cannot_load"]). sheet_rows: the sheet row of each material, to name it.
+
+    A conserved fractional piece is not an authorized physical cargo item.
 
     Keep candidate boxes available for audit, but require a human-reviewed
     material list or packaging design before any layout or shipping draft.
@@ -68,7 +155,7 @@ def physical_split_issues(materials, boxes, *, lang="zh") -> List[Dict[str, Any]
     return [{**record, "name": str(sources.get(source_id, {}).get("name") or ""),
              "reason": PHYSICAL_SPLIT_NOT_AUTHORIZED,
              "source_material": deepcopy(sources.get(source_id, {})), "ask": ask}
-            for source_id, record in sorted(splits.items())]
+            for source_id, record in sorted(splits.items())] + _refusal_issues(materials, boxes, lang=lang, sheet_rows=sheet_rows)
 
 
 def _row_quantity(m: Dict[str, Any]) -> int:
@@ -201,6 +288,27 @@ def check_conservation(
     }
 
 
+def layout_violations(layout: Sequence[Dict[str, Any]], boxes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The loading plan against the crates themselves: every slot takes its crate, and no two slots of a container share
+    room. A grid of equal slots once gave crates of 2,150 mm slots of 2,000 mm: the count looked right and was not."""
+    real = {str(b.get("box_id")): _sorted_dims(b.get("outer_size_mm") or {}) for b in boxes or []}
+    out: List[Dict[str, Any]] = []
+    seen: Dict[Any, List[Any]] = defaultdict(list)
+    for p in layout or []:
+        size, at, box_id = p.get("size") or {}, p.get("position") or {}, str(p.get("box_id"))
+        slot = [float(size.get(k) or 0) for k in ("dx", "dy", "dz")]
+        if len(real.get(box_id) or []) == 3 and any(room < need - 1.5 for room, need in zip(sorted(slot), sorted(real[box_id]))):
+            out.append({"kind": "slot_smaller_than_box", "box_id": box_id, "container_no": p.get("container_no"),
+                        "slot_mm": sorted(slot, reverse=True), "box_outer_mm": sorted(real[box_id], reverse=True)})
+        low = [float(at.get(k) or 0) for k in ("x", "y", "z")]
+        for other_id, a, b in seen[p.get("container_no")]:
+            if all(low[i] < b[i] - 1.5 and a[i] < low[i] + slot[i] - 1.5 for i in range(3)):
+                out.append({"kind": "boxes_overlap", "box_id": box_id, "other": other_id, "container_no": p.get("container_no")})
+                break
+        seen[p.get("container_no")].append((box_id, low, [low[i] + slot[i] for i in range(3)]))
+    return out
+
+
 def violation_sentences(result: Dict[str, Any], limit: int = 8) -> List[str]:
     """违例写成人能核对的句子：数字只抄，不下结论。"""
     out: List[str] = []
@@ -222,6 +330,11 @@ def violation_sentences(result: Dict[str, Any], limit: int = 8) -> List[str]:
             out.append(f"{label}：{where} {c} mm 大于所在箱 {v.get('box_id') or ''} 的外廓 {o} mm，箱进得了柜、货进不了箱。")
         elif kind == "unreadable_row":
             out.append(f"{label}：数量或重量读不出来（{v.get('detail')}）。")
+        elif kind == "slot_smaller_than_box":
+            o, r = ("×".join(f"{x:g}" for x in v[k]) for k in ("box_outer_mm", "slot_mm"))
+            out.append(f"第 {v.get('container_no')} 柜的箱 {v.get('box_id')} 外廓 {o} mm，排柜只给它留了 {r} mm，这个柜数不能用。")
+        elif kind == "boxes_overlap":
+            out.append(f"第 {v.get('container_no')} 柜的箱 {v.get('box_id')} 和箱 {v.get('other')} 占了同一块地方，这个柜数不能用。")
     more = len(result.get("violations") or []) - len(out)
     if more > 0:
         out.append(f"另有 {more} 条。")

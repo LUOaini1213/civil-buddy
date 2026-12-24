@@ -15,12 +15,15 @@
 
 from __future__ import annotations
 
+import contextvars
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from packing_assistant.knowledge import clearance_mm, merge_rules, standard_box_types_for_packing
 from packing_assistant.runtime.cancel import check as _cancel_check
 from packing_assistant.tools.structure_calc import (
+    cargo_envelope,
+    geometry_fit,
     orient_dims,
     run_structure_calc,
 )
@@ -58,17 +61,33 @@ SNAP_W_MODULE = 1150.0  # 半柜模块宽
 #: 标准模式下单件截面大于任何标准箱外廓、改按货定制的箱（特殊属性里的标记）
 CUSTOM_SECTION_TAG = "截面超标准箱"
 
+#: 单件净重大于该长度档的箱型上限：整件自成一箱，箱（架）怎么做由人定（特殊属性里的标记）
+HEAVY_PIECE_TAG = "单件超箱型净重"
+
+#: Tested size of one run (scripts/test_engine_limits.py): a list up to both figures gets its plan inside the 60 s of
+#: the tool engine. The page reads these two before it starts a run and refuses a longer list at once.
+MAX_ROWS = 600
+MAX_PIECES = 1000
+
+
+def list_size_issue(rows: int, pieces: int) -> str:
+    """Why a list is too long for one run, in one plain English sentence. Empty when it is not."""
+    if int(rows or 0) <= MAX_ROWS and int(pieces or 0) <= MAX_PIECES:
+        return ""
+    return (f"This list has {int(rows or 0):,} rows and {int(pieces or 0):,} pieces. The program plans up to {MAX_ROWS:,} rows and "
+            f"{MAX_PIECES:,} pieces at a time. Split the list, for example by floor or zone, and plan each part.")
+
 
 def _container_cab_mm(container_type: str = "40HQ") -> Tuple[float, float, float]:
     """柜内净空 mm (L, W, H)，作为外廓进柜硬卡上限。"""
     ct = (container_type or "40HQ").upper()
     try:
-        from packing_assistant.knowledge import container_inner_mm
+        from packing_assistant.knowledge import container_inner_mm, within_crate_height
 
         m = container_inner_mm().get(ct) or {}
         L = float(m.get("L") or 0)
         W = float(m.get("W") or 0)
-        H = float(m.get("H") or 0)
+        H = within_crate_height(float(m.get("H") or 0))
         if L > 0 and W > 0 and H > 0:
             return L, W, H
     except Exception:
@@ -342,6 +361,50 @@ def _can_merge(
     """
     # the merge search is quadratic in pieces: a run the tool engine timed out stops here, not minutes later
     _cancel_check()
+    # a piece heavier than the crate for its length has a unit of its own: nothing is added to it
+    if new_item.get("独立成箱") or any(i.get("独立成箱") for i in existing):
+        return False
+    cache = _MERGE_CACHE.get()
+    if cache is None:
+        return _can_merge_uncached(
+            existing, new_item, box_name, aggressive=aggressive, allow_reinforce=allow_reinforce,
+            max_combined_net_kg=max_combined_net_kg, dense=dense, standard=standard,
+            container_type=container_type, prefer_single_row=prefer_single_row,
+        )
+    key = (tuple(_piece_signature(i) for i in existing), _piece_signature(new_item), box_name, aggressive,
+           allow_reinforce, max_combined_net_kg, dense, standard, container_type, prefer_single_row)
+    if key not in cache:
+        cache[key] = _can_merge_uncached(
+            existing, new_item, box_name, aggressive=aggressive, allow_reinforce=allow_reinforce,
+            max_combined_net_kg=max_combined_net_kg, dense=dense, standard=standard,
+            container_type=container_type, prefer_single_row=prefer_single_row,
+        )
+    return cache[key]
+
+
+#: Answers of the merge test, for one run_packing call. Identical panels ask the same question again and again (500
+#: equal panels: 250,000 times); size, count and mass are all the test looks at, so the answer is worked out once.
+_MERGE_CACHE: contextvars.ContextVar[Optional[Dict[Any, bool]]] = contextvars.ContextVar("packing_merge_cache", default=None)
+
+
+def _piece_signature(it: Dict[str, Any]) -> Tuple[Any, ...]:
+    d = it.get("外尺寸_mm") or {}
+    return (d.get("长"), d.get("宽"), d.get("高"), it.get("数量"), it.get("单重_kg"), it.get("总重_kg"))
+
+
+def _can_merge_uncached(
+    existing: List[Dict[str, Any]],
+    new_item: Dict[str, Any],
+    box_name: str,
+    *,
+    aggressive: bool,
+    allow_reinforce: bool,
+    max_combined_net_kg: Optional[float],
+    dense: bool,
+    standard: bool,
+    container_type: str,
+    prefer_single_row: bool,
+) -> bool:
     trial = existing + [new_item]
     net = sum(float(i.get("总重_kg") or 0) for i in trial)
     if max_combined_net_kg is not None and net > float(max_combined_net_kg) + 1e-6:
@@ -385,6 +448,12 @@ def _can_merge(
     if vol_box > 0 and vol_items > vol_box * fill_cap:
         return False
 
+    # run_structure_calc 里的同一条几何判定，先做：装不下的组合占大多数，不必为它们算结构、写计算书
+    envelope = cargo_envelope(trial, inner_length_mm=inner["长"] or None, inner_width_mm=inner["宽"] or None,
+                              inner_height_mm=inner["高"] or None)
+    if envelope.get("截面可装入") is False or not geometry_fit(envelope, inner).get("尺寸适配"):
+        return False
+
     trial_struct = run_structure_calc(
         box_type=box_name,
         outer_mm=outer,
@@ -393,6 +462,7 @@ def _can_merge(
         max_payload_kg=float(spec["最大载荷_kg"]),
         is_steel_frame=bool(spec.get("铁架")),
         items=trial,
+        with_report=False,
     )
     if not trial_struct.get("几何", {}).get("尺寸适配"):
         return False
@@ -830,6 +900,10 @@ def _build_box(
         special.append("标准箱库")
     if _custom_section:
         special.append(CUSTOM_SECTION_TAG)
+    # 单件比箱型上限重：外廓按货出、占柜位照算，但这只箱（架）扛不扛得住要人来设计
+    heavy_piece = any(it.get("独立成箱") for it in items)
+    if heavy_piece:
+        special.append(HEAVY_PIECE_TAG)
     if dense and not standard:
         special.append("密装外廓")
     if not struct["几何"]["尺寸适配"]:
@@ -1045,7 +1119,7 @@ def _build_box(
         "装载内容": content,
         "特殊属性": special,
         "结构计算": struct,
-        "结构结论": struct["结论"],
+        "结构结论": "待详设" if heavy_piece else struct["结论"],
         "reinforcement": reinf,
         "crate_fill_ratio": round(fill_ratio, 4),
         "fill_outer_ratio": round(fill_outer, 4),
@@ -1156,10 +1230,16 @@ def _max_qty_for_crate(item: Dict[str, Any], max_box_net_kg: float) -> int:
 def _explode_items_by_net_cap(
     items: List[Dict[str, Any]],
     max_box_net_kg: float,
+    *,
+    whole_piece_up_to_kg: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """
     按单箱净重 + 几何可装件数拆分材料行。
     避免 2000+ 件铝型材合成 1 箱 20t / 超高堆 → 结构必败。
+
+    whole_piece_up_to_kg：单件超过 max_box_net_kg、但不超过这个数的，不切：每件自成一箱
+    （标 独立成箱），箱怎么做由人定。610 kg 的单元板块是平常货，原先因为 4.2 m 档的
+    箱型上限 560 kg 被切成两个虚拟半件、整票拒收。不给时等于 max_box_net_kg（旧行为）。
     """
     cap = float(max_box_net_kg or 0)
     if cap <= 0:
@@ -1178,6 +1258,22 @@ def _explode_items_by_net_cap(
         # 单件净重已超 cap：按质量切成多虚拟件，避免无法按件数拆。
         # 行里有几件就切几件。原先只切第一件、把「数量」丢掉：2 根 850 kg 的梁出来
         # 只剩 1 根，柜数、N0、载重利用率和 VGM 全算在少掉的质量上，且没有任何告警。
+        if unit > cap + 1e-6 and whole_piece_up_to_kg is not None and unit <= float(whole_piece_up_to_kg) + 1e-6:
+            base_name = str(it.get("名称") or "材料")
+            base_id = str(it.get("加工件编号") or it.get("id") or "M")
+            for unit_no in range(1, qty + 1):
+                chunk = dict(it)
+                chunk["数量"] = 1
+                chunk["单重_kg"] = unit
+                chunk["总重_kg"] = round(unit, 3)
+                if qty > 1:
+                    chunk["名称"] = f"{base_name}(件{unit_no}/{qty})"
+                    chunk["加工件编号"] = f"{base_id}-U{unit_no}"
+                chunk["id"] = chunk.get("加工件编号") or base_id
+                chunk["源编号"] = source_id
+                chunk["独立成箱"] = True
+                out.append(chunk)
+            continue
         if unit > cap + 1e-6:
             n_parts = max(2, int(math.ceil(unit / cap - 1e-9)))
             piece = round(unit / n_parts, 3)
@@ -1277,12 +1373,40 @@ def run_packing(
     mix_mode: bool = True,
     prefer_single_row: bool = False,
     design_facts: Optional[Dict[str, Any]] = None,
+    whole_piece_up_to_kg: Optional[float] = None,
+) -> Dict[str, Any]:
+    """装箱算法入口（见 _run_packing）；一次调用内，相同板块的合箱判定只算一遍。"""
+    token = _MERGE_CACHE.set({})
+    try:
+        return _run_packing(
+            materials, container_type=container_type, max_box_net_kg=max_box_net_kg, revision_mode=revision_mode,
+            dense_mode=dense_mode, standard_boxes=standard_boxes, mix_mode=mix_mode,
+            prefer_single_row=prefer_single_row, design_facts=design_facts, whole_piece_up_to_kg=whole_piece_up_to_kg,
+        )
+    finally:
+        _MERGE_CACHE.reset(token)
+
+
+def _run_packing(
+    materials: List[Dict[str, Any]],
+    *,
+    container_type: str,
+    max_box_net_kg: float,
+    revision_mode: bool,
+    dense_mode: bool,
+    standard_boxes: bool,
+    mix_mode: bool,
+    prefer_single_row: bool,
+    design_facts: Optional[Dict[str, Any]],
+    whole_piece_up_to_kg: Optional[float],
 ) -> Dict[str, Any]:
     """
     装箱算法入口（含结构计算）。
 
     输入: materials 列表；container_type 影响二层模块高度
     max_box_net_kg: 单箱净重上限，超则按件数拆分（结构打回后可再降）
+    whole_piece_up_to_kg: 单件重到这个数为止不切，自成一箱；默认等于 max_box_net_kg。
+      各长度档更低的上限（4.2 m 档 560 kg 等）只管「一箱装几件」，不再把一件切开
     standard_boxes: True（默认）锁知识库标准箱外廓，不贴货定制
     mix_mode: True（默认）允许短件混入更长档标准箱填空
     dense_mode: True 时外廓贴货（与 standard 互斥，standard 优先）
@@ -1305,6 +1429,7 @@ def run_packing(
     d_facts = design_facts
     # 打回改箱：更严载荷，优先结构通过
     cap = float(max_box_net_kg or 3200.0)
+    whole_up_to = float(whole_piece_up_to_kg) if whole_piece_up_to_kg is not None else cap
     if revision_mode:
         cap = min(cap, 2500.0)
     items = [_normalize_material(m, i) for i, m in enumerate(materials, start=1)]
@@ -1324,10 +1449,10 @@ def run_packing(
                 local_cap = min(cap, 700.0)
             else:
                 local_cap = cap
-            exploded.extend(_explode_items_by_net_cap([it], local_cap))
+            exploded.extend(_explode_items_by_net_cap([it], local_cap, whole_piece_up_to_kg=whole_up_to))
         items = exploded
     else:
-        items = _explode_items_by_net_cap(items, cap)
+        items = _explode_items_by_net_cap(items, cap, whole_piece_up_to_kg=whole_up_to)
     # 长件优先，但激进合箱
     items_sorted = sorted(items, key=lambda x: (-x["外尺寸_mm"]["长"], -x["总重_kg"]))
 
@@ -1337,7 +1462,8 @@ def run_packing(
         placed = False
         # 超长/超重强制独箱起步，靠后轮合并（避免一次装太满导致挠度）
         solo = (
-            it["外尺寸_mm"]["长"] >= 5000
+            bool(it.get("独立成箱"))
+            or it["外尺寸_mm"]["长"] >= 5000
             or it["总重_kg"] >= min(2500.0, cap * 0.9)
         )
         if not solo:

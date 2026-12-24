@@ -131,13 +131,13 @@ class Demo:
         if kind == "container_type":
             return f"clause names {f.get('clause_names') or '-'}; plan made in {f.get('plan_container_type') or f.get('container_type')}"
         if kind == "containers_used" and f.get("containers_used") is not None:
-            return (f"{f.get('containers_used')} x {f.get('container_type')} (N0 {f.get('n0')}) for {f.get('pieces')} pieces / "
+            return (f"{f.get('containers_used')} x {f.get('container_type')} for {f.get('pieces')} pieces / "
                     f"{f.get('cargo_net_kg'):,.0f} kg net from {f.get('panel_list')}")
         if kind == "gross_mass" and f.get("max_gross_kg") is not None:
             return (f"heaviest container {f.get('max_gross_kg'):,} kg gross ({f.get('max_cargo_kg'):,} cargo + {f.get('container_tare_kg'):,} tare)"
                     f" vs limit {f.get('limit_kg'):,.0f} kg" + (f", margin {f.get('margin_kg'):,}" if f.get("margin_kg") is not None else ""))
         if kind == "crate_structure":
-            return f"{f.get('pending_design')} of {f.get('n_boxes')} crates pending detailed design"
+            return f"{f.get('pending_design')} of {f.get('n_boxes')} crates or stillages pending detailed design"
         return f"not modelled -> {statement.get('owner')}"
 
     def link_turn(self, text: str, label: str) -> Dict[str, Any]:
@@ -269,8 +269,8 @@ class Demo:
                  + (f"they change the plan for {', '.join(changed)}" if changed else "no effect on the plan, in either language"))
         library = (ROOT / "knowledge" / "packing_knowledge_base.json").read_text(encoding="utf-8").lower()
         if "stillage" not in library and "a-frame" not in library:
-            self.say("    not modelled: A-frame stillages (the ITT asks for them). That needs the contractor's"
-                     " stillage size, tare and capacity.")
+            self.say("    this flow has no tender, so it plans crates; the linked run above plans upright stillages, because Clause"
+                     " 4.7 asks for them. Their size and mass are assumed until the contractor gives them.")
         zh = plans["facade_panels_zh.xlsx"]
         self.result["packing"] = {"plan": {k: zh.get(k) for k in (*keys, "container_type", "can_fit")},
                                   "conservation": zh.get("conservation"), "notes_change_plan": changed}

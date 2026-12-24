@@ -201,10 +201,17 @@ def test_missing_dimensions_block_is_unchanged() -> None:
     assert out["summary"]["boxes"] == 0 and out["summary"]["ship_ok"] is False
 
 
+def test_an_empty_quantity_cell_is_asked_about() -> None:
+    """有数量列、某一行没填：原来按 1 件算，上传回执还说全部可用。现在和出方案的闸门同一口径：先问这一行有几件。"""
+    body = _upload([HEADER, "A,件A,3,50,1200,400,300", "D,件D,,50,1200,400,300"], _sid())
+    assert body["ok"] is False and [(r["id"], r["reason"]) for r in body["needs_human"]] == [("D", "missing_quantity")], body
+    assert not body.get("stored"), body
+
+
 def test_corrected_table_runs_the_written_counts() -> None:
     sid = _sid()
     body = _upload([HEADER, "A,件A,3,50,1200,400,300", "B,件B,0,50,1200,400,300",
-                    "C,件C,3 EA,50,1200,400,300", "D,件D,,50,1200,400,300"], sid)
+                    "C,件C,3 EA,50,1200,400,300", "D,件D,1,50,1200,400,300"], sid)
     assert body["ok"] is True and body["stored"] is True and body["needs_human"] == [], body
     assert CLIENT.get(f"/api/session/{sid}").status_code == 200
     out = _pipeline(body["materials"], sid)
@@ -371,6 +378,7 @@ def main() -> int:
         test_every_reader_of_raw_rows_takes_the_same_three_keys,
         test_missing_weight_is_asked_about_too,
         test_missing_dimensions_block_is_unchanged,
+        test_an_empty_quantity_cell_is_asked_about,
         test_corrected_table_runs_the_written_counts,
         test_normalisation_keeps_the_evidence,
         test_box_scheme_backstop_without_the_parser,

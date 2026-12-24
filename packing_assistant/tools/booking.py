@@ -12,12 +12,98 @@ N 从 N0* 起 3D 试装直至 can_fit 或达上限；末柜偏空可尝试并回
 from __future__ import annotations
 
 import math
+import time
 from typing import Any, Dict, List, Optional, Sequence
 
 from packing_assistant.tools.volume_estimate import (
     booking_volume_from_boxes,
     estimate_containers,
 )
+
+
+#: Limits of the program, not of the goods: the search for a number of containers ends here and says so.
+MAX_CONTAINERS = 300
+#: Seconds the attempts with few containers may take before the last, large one; past that the search says that its
+#: time was up. The tool engine stops a run at 60 s; the crates, the last attempt and the files need the rest.
+SEARCH_SECONDS = 25.0
+
+
+def certain_minimum(boxes: Sequence[Dict[str, Any]], container_type: str = "40HQ") -> int:
+    """Fewer containers than this are impossible: by mass, by the volume of the boxes, and by floor when every box is
+    the same size and nothing may stand on it. Not an estimate (that is n0 / estimate_containers): no fill ratio is
+    assumed. The volume is counted at 0.9, because the packer lays a group of nearly equal boxes (within 8 per cent)
+    out by the size of one of them."""
+    from packing_assistant.knowledge import container_inner_mm
+
+    spec = container_inner_mm().get(str(container_type or "40HQ").upper())
+    if not spec or not boxes:
+        return 1
+    n = math.ceil(sum(float(b.get("gross_weight_kg") or 0) for b in boxes) / float(spec["max_load_kg"]) - 1e-9)
+    inside = float(spec["L"]) * float(spec["W"]) * float(spec["H"])
+    n = max(n, math.ceil(0.9 * sum(math.prod(_box_outer_lwh(b)) for b in boxes) / inside - 1e-9))
+    footprints = {tuple(sorted(_box_outer_lwh(b)[:2])) for b in boxes}
+    if len(footprints) == 1 and all(b.get("stackable") is False for b in boxes):
+        short, long = footprints.pop()
+        n = max(n, math.ceil(len(boxes) * short * long / (float(spec["L"]) * float(spec["W"])) - 1e-9))
+    return max(1, n)
+
+
+def units_too_large(boxes: Sequence[Dict[str, Any]], container_type: str = "40HQ") -> List[Dict[str, Any]]:
+    """Boxes that go into an empty container no way round. More containers do not help them."""
+    from packing_assistant.knowledge import container_inner_mm
+
+    spec = container_inner_mm().get(str(container_type or "40HQ").upper())
+    if not spec:
+        return []
+    inside = sorted((float(spec["L"]), float(spec["W"]), float(spec["H"])))
+    return [b for b in boxes if any(side > room + 0.5 for side, room in zip(sorted(_box_outer_lwh(b)), inside))]
+
+
+def search_record(plan: Dict[str, Any], boxes: Sequence[Dict[str, Any]], *, container_type: str, stopped_at: int,
+                  limited_by: str = "") -> Dict[str, Any]:
+    """Where the search for containers ended. reason is "fits" or "limit" and nothing else: a limit says something
+    about the program (or about a number a person fixed), never that the goods do not fit.
+
+    needed_at_least: when the plan fits, the number these loaded units cannot go under (other packaging may need
+    fewer); when the search was stopped, one more than the number it tried without placing everything (or the certain
+    minimum, if that is higher).
+    units_left: loaded units (crates or stillages) without a place.
+    text: what to tell a person when the search was stopped, in plain English; empty when everything has a place.
+    limited_by: "containers" and "time" are the program's own limits, "given" a number the caller fixed, "unit" a unit
+    that stayed out although a container was still empty.
+    """
+    left = len(plan.get("unpacked_box_ids") or [])
+    fits = plan.get("can_fit") is True
+    used = int(plan.get("containers_used") or 0)
+    least = certain_minimum(boxes, container_type)
+    total = len(boxes)
+    if fits:
+        return {"stopped_at": used or stopped_at, "reason": "fits", "units_left": 0,
+                "needed_at_least": min(least, used) if used else least, "units": total, "limited_by": "", "text": ""}
+    left = left or total
+    out = {"stopped_at": stopped_at, "reason": "limit", "units_left": left, "needed_at_least": max(least, stopped_at + 1),
+           "units": total, "limited_by": limited_by or "containers"}
+    large = units_too_large(boxes, container_type)
+    if large:
+        out["limited_by"] = "unit"
+        out["units_too_large"] = [str(b.get("box_id") or "") for b in large]
+    placed = f"{total - left:,} of the {total:,} loaded units have a place, {left:,} do not"
+    split = "Split the list, for example by floor or zone, and plan each part."
+    out["text"] = {
+        "given": f"The plan was held at {stopped_at:,} container{'s' if stopped_at != 1 else ''}, the number asked for: {placed}. Allow more containers.",
+        "unit": f"{len(large):,} of the {total:,} loaded units {'is' if len(large) == 1 else 'are'} larger than a {container_type} inside, the "
+                f"largest {' x '.join(f'{v / 1000:.2f}' for v in max(map(_box_outer_lwh, large)))} m. More containers do not help: "
+                "choose a larger container type." if large else
+                f"The program found no place for every unit, even with a container left empty: {placed}. "
+                "A person checks the size and mass of the units that were left out.",
+        "time": f"The program stopped at {stopped_at:,} containers because its time was up: {placed}. {split}",
+    }.get(out["limited_by"], f"The program stopped at {stopped_at:,} containers, its own limit: {placed}. {split}")
+    if out["limited_by"] == "unit":
+        # no number of containers solves this: name the containers that hold something, not the number tried
+        per = plan.get("per_container")
+        out["stopped_at"] = sum(1 for c in per if int(c.get("boxes") or 0)) if per else used
+        out["needed_at_least"] = max(least, out["stopped_at"])
+    return out
 
 
 def _box_outer_lwh(b: Dict[str, Any]) -> tuple:
@@ -413,8 +499,15 @@ def pack_with_auto_containers(
     priority_order: Optional[List[str]] = None,
     fill_ratio: float = 0.82,
     packing_options: Optional[Dict[str, Any]] = None,
+    extend_to: int = 0,
+    previous: Optional[Dict[str, Any]] = None,
+    deadline: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
+    extend_to：n_max 柜仍装不下时继续加柜，最多到 extend_to 柜；过了时限（deadline，time.monotonic 秒，
+    不给时为 SEARCH_SECONDS 之后）就不再续搜，并如实说明；0 = 到 n_max 为止（锁柜、用户封顶）。
+    previous：n_max 柜以内已经试过、没装下的那个方案，只做续搜。n_max 以内的试装次序与结果不变。
+
     从 N0*（或更紧的 n0_search）起递增 max_containers 直到 can_fit 或达 n_max。
     末柜偏空时多轮并回 used-1, used-2…（残料 rebalance）。
 
@@ -448,7 +541,16 @@ def pack_with_auto_containers(
 
     last = None
     tried = []
-    for n in range(start, n_max + 1):
+    deadline = time.monotonic() + SEARCH_SECONDS if deadline is None else deadline
+    stopped_at = 0
+    limited_by = "" if extend_to > n_max else "given"
+    extended = False
+    # 重量（同尺寸不可叠时连底面）都不够的柜数不必试：结果必然装不下。加不了柜时至少试一次，留下摆位给人看
+    certain = certain_minimum(boxes, container_type)
+    first = max(start, certain) if extend_to > n_max else max(start, min(certain, n_max))
+    if previous is not None:
+        last, stopped_at, first = previous, n_max, n_max + 1
+    for n in range(first, n_max + 1):
         plan = pack_boxes_api(
             boxes,
             container_type=container_type,
@@ -465,8 +567,26 @@ def pack_with_auto_containers(
             }
         )
         last = plan
+        stopped_at = n
         if plan.get("can_fit"):
             break
+
+    # —— n_max 柜还不够：不再一柜一柜试。换成逐柜填满的装法（先贴端墙装满一柜再开下一柜，装完再修重心），
+    #    一次就得出用几个柜；中段优先的装法遇到大小不一的箱，40 尺柜常常只放 2 个 ——
+    if extend_to > n_max and not (last or {}).get("can_fit"):
+        if last is not None and (units_too_large(boxes, container_type) or any(
+                not int(c.get("boxes") or 0) for c in last.get("per_container") or [])):
+            limited_by = "unit"  # 比柜还大的箱，或已经留着空柜却还有箱放不进去：再加柜也没有用
+        elif last is not None and time.monotonic() > deadline:
+            limited_by = "time"
+        else:
+            extended = True
+            last = pack_boxes_api(
+                boxes, container_type=container_type, max_containers=extend_to, priority_order=priority_order,
+                packing_options={**(packing_options or {}), "multi_start": False, "cog_aware": False, "cog_rebalance": False})
+            stopped_at = extend_to
+            tried.append({"n": extend_to, "can_fit": last.get("can_fit"), "used": last.get("containers_used"),
+                          "unpacked": len(last.get("unpacked_box_ids") or []), "extended": True})
 
     if last is None:
         last = {
@@ -483,6 +603,7 @@ def pack_with_auto_containers(
         and used0 >= 6
         and len(boxes) >= 40
         and packing_options
+        and not extended  # 加柜续搜的大票：只求装下的柜数，不再花时间做几十次试装的精修
     ):
         light_opts = {
             **dict(packing_options),
@@ -672,7 +793,7 @@ def pack_with_auto_containers(
 
     # —— 收紧：宽松 max_c 下 used 偏松时，用 max_c=used 再装一回（逼近真占用）——
     used0 = int(last.get("containers_used") or 0)
-    if last.get("can_fit") and used0 >= 2:
+    if last.get("can_fit") and used0 >= 2 and not extended:
         # 找到本轮试装的 max_c（tried 最后成功项）
         last_try_n = None
         for t in reversed(tried):
@@ -718,7 +839,7 @@ def pack_with_auto_containers(
     floor_lb = hard_lb  # 并回目标可压到重量/体积下界
     # 大票多并几轮；小票最多 4 轮
     max_merge_rounds = 10 if used >= 10 else 4
-    if last.get("can_fit") and used >= 2:
+    if last.get("can_fit") and used >= 2 and not extended:
         # 即使末柜不极空，若 used 明显高于重量下界也尝试并回（抬重量利用率）
         wt_util_est = 0.0
         try:
@@ -793,6 +914,9 @@ def pack_with_auto_containers(
     last["n0_components"] = booking.get("n0_components") or {}
     last["n0_note"] = booking.get("n0_note") or f"N0*={n0_report}"
     last["n_tried"] = tried
+    last["search_extended"] = extended
+    last["search"] = search_record(last, boxes, container_type=container_type,
+                                   stopped_at=stopped_at or int(last.get("containers_used") or 0), limited_by=limited_by)
     last["auto_containers"] = True
     last["n0_gap"] = int(used) - int(n0_report) if used else 0
     last["last_container_stats"] = last_stats

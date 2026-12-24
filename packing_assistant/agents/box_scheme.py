@@ -272,7 +272,7 @@ def _conservation_fields(materials: List[Dict[str, Any]], boxes: List[Dict[str, 
             "cargo_conservation": found, "needs_human": physical_issues,
             "materials_incomplete": True, "ship_ok": False,
             "errors": ([] if found["ok"] else ["box_scheme_cargo_not_conserved: " + "；".join(violation_sentences(found, 3))])
-                      + ["box_scheme_blocked: physical_split_not_authorized"],
+                      + [f"box_scheme_blocked: {physical_issues[0]['reason']}"],
         }
     if found["ok"]:
         return {"cargo_conservation": found}
@@ -281,6 +281,64 @@ def _conservation_fields(materials: List[Dict[str, Any]], boxes: List[Dict[str, 
         "ship_ok": False,
         # errors 是累加字段（state.py: operator.add），节点只交新增的条目
         "errors": ["box_scheme_cargo_not_conserved: " + "；".join(violation_sentences(found, 3))],
+    }
+
+
+def mark_pieces_no_container_takes(boxes: List[Dict[str, Any]], container_type: str) -> List[Dict[str, Any]]:
+    """只装一件、连箱皮都超过该柜载重的箱：加多少柜都装不下，标出来，由守恒核对写成一句问话。"""
+    from packing_assistant.knowledge import container_inner_mm
+    from packing_assistant.tools.stillage import piece_refusal
+
+    loads = {name: float(spec["max_load_kg"]) for name, spec in container_inner_mm().items()}
+    limit = loads.get(container_type.upper())
+    for b in boxes:
+        lines = b.get("contents") or b.get("content") or []
+        gross = float(b.get("gross_weight_kg") or 0)
+        if not limit or gross <= limit + 1e-6 or len(lines) != 1:
+            continue
+        line = lines[0]
+        if int(line.get("quantity") or 1) != 1 or int(line.get("split_of") or 1) != 1:
+            continue
+        b["cannot_load"] = piece_refusal(
+            "too_heavy", [(str(line.get("source_material_id") or line.get("material_id") or ""), float(b.get("net_weight_kg") or 0))],
+            container_type, limit_kg=limit,
+            other_types=[name for name in sorted(loads) if gross <= loads[name] + 1e-6])
+    return boxes
+
+
+def _stillage_scheme(state: PackingState, materials: List[Dict[str, Any]], packing_opts: Dict[str, Any],
+                     container_type: str) -> Dict[str, Any]:
+    """平板件竖放进立架（tools/stillage.py 写明了尺寸、皮重和门洞的取法），其余的行照旧成箱。"""
+    from packing_assistant.tools.cargo_feasibility import check_cargo_feasibility
+    from packing_assistant.tools.stillage import packaging_model, split_panels, stillage_boxes
+
+    panels, rest = split_panels(materials)
+    frames = mark_pieces_no_container_takes(stillage_boxes(panels, packing_opts, container_type), container_type)
+    crates: List[Dict[str, Any]] = []
+    if rest:
+        plain = {k: v for k, v in packing_opts.items() if k != "panel_stillage"}
+        crates = agent_box_scheme({**state, "materials": rest, "packing_options": plain}).get("boxes") or []
+    boxes = frames + crates
+    model = packaging_model(boxes, packing_opts, container_type)
+    return {
+        **_conservation_fields(materials, boxes),
+        "boxes": boxes,
+        "packing_options": packing_opts,
+        "cargo_feasibility": check_cargo_feasibility(boxes=boxes, materials=materials, container_type=container_type),
+        "team_a_summary": {
+            "box_count": len(boxes), "packing_mode": "upright_stillage", "structure_overall": "待详设",
+            "pass": 0, "reinforce": 0, "fail": 0,
+            "total_net_weight_kg": round(sum(float(b.get("net_weight_kg") or 0) for b in boxes), 1),
+            "total_gross_weight_kg": round(sum(float(b.get("gross_weight_kg") or 0) for b in boxes), 1),
+            "packaging_model": model,
+        },
+        "structure_notes": [f"平板件竖放立架 {len(frames)} 个，其余成箱 {len(crates)} 个；立架尺寸、皮重为假定值，由人与包装方核对"],
+        "agent_meta": {
+            "node": "box_scheme", "capability": ["使用工具", "采取行动"], "tools_used": ["stillage.stillage_boxes"],
+            "artifacts": {"boxes": len(boxes), "mode": "upright_stillage", "stillages": len(frames)},
+        },
+        "messages": [{"role": "assistant", "content": f"装箱完成：立架 {len(frames)} 个、箱 {len(crates)} 个。{model['text']}"
+                                                      "｜tools=stillage.stillage_boxes"}],
     }
 
 
@@ -379,6 +437,14 @@ def agent_box_scheme(state: PackingState) -> Dict[str, Any]:
             ],
         }
 
+    requested = str(state.get("container_type") or (state.get("orchestrator") or {}).get("container_type_chosen") or "40HQ")
+
+    # 竖放立架：只在调用方要求时用（packing_options.panel_stillage）；平板件几块一架，其余照旧成箱
+    from packing_assistant.tools.stillage import split_panels, stillage_options
+
+    if stillage_options(packing_opts) and split_panels(materials)[0]:
+        return _stillage_scheme(state, materials, dict(packing_opts), requested)
+
     # 模块级大件：覆盖 standard 默认，防空心标准架假多柜
     packing_opts = dict(packing_opts)
     module_pt = _module_like_majority(materials) and packing_opts.get(
@@ -391,7 +457,7 @@ def agent_box_scheme(state: PackingState) -> Dict[str, Any]:
 
     # —— 当量箱直通：不二次标准箱合箱 ——
     if _crate_passthrough_enabled(materials, packing_opts):
-        boxes = materials_to_passthrough_boxes(materials)
+        boxes = mark_pieces_no_container_takes(materials_to_passthrough_boxes(materials), requested)
         outer_sum = sum(float(b.get("outer_m3") or 0) for b in boxes)
         content_sum = sum(float(b.get("content_m3") or 0) for b in boxes)
         fills = [float(b.get("crate_fill_ratio") or 0) for b in boxes]
@@ -454,11 +520,8 @@ def agent_box_scheme(state: PackingState) -> Dict[str, Any]:
         dst["加工件编号"] = src.get("id") or ""
         dst["id"] = src.get("id") or ""
 
-    max_net = float(
-        rev.get("max_box_net_kg")
-        or packing_opts.get("max_box_net_kg")
-        or 3200.0
-    )
+    named_max_net = rev.get("max_box_net_kg") or packing_opts.get("max_box_net_kg")
+    max_net = float(named_max_net or 3200.0)
     revision_mode = bool(rev.get("active") or packing_opts.get("revision_mode"))
     # 默认：标准箱库外廓 + 跨长度档混装（短件塞进长标准箱）
     # dense_mode 仅在明确关闭 standard 时生效
@@ -528,9 +591,12 @@ def agent_box_scheme(state: PackingState) -> Dict[str, Any]:
         mix_mode=mix_mode,
         prefer_single_row=prefer_single_row,
         design_facts=design_facts if isinstance(design_facts, dict) else None,
+        # 程序自带的箱型上限（各长度档 400–700 kg、默认 3200 kg）不是货的上限：更重的单件整件自成一箱。
+        # 调用方点名给了单箱上限的，那是人的要求，超过它仍按原样拦下来问人。
+        whole_piece_up_to_kg=float(named_max_net) if named_max_net else float("inf"),
     )
     boxes_raw = result.get("箱子列表") or []
-    boxes = boxes_to_api(boxes_raw)
+    boxes = mark_pieces_no_container_takes(boxes_to_api(boxes_raw), requested)
 
     try:
         from packing_assistant.tools.cargo_feasibility import check_cargo_feasibility

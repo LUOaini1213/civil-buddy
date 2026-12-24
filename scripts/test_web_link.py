@@ -6,7 +6,7 @@
   upload     a tender (.md / .docx / .pdf) and a panel list (.xlsx / .csv) in a job folder of their own under the data
              volume: the same tender.packing_link statements as the CLI (S1-S7, 1 covered / 2 partial / 4 for a person,
              6 x 40HQ from Clause 4.8), sha256 of the bytes sent, submit_blocked, the four deliverables
-  stale      a second upload in the same session (rev B) names the statements that went stale (S2, S3, S6, S7) and the
+  stale      a second upload in the same session (rev B) names the statements that went stale (S2, S3, S4, S6, S7) and the
              previous job; another session compares with nothing
   refusals   type allow-list, bytes that do not match the extension, empty, too large (file, request, unzipped),
              no Content-Length, not multipart, bad session / container type, missing file, too many files, busy
@@ -20,6 +20,10 @@
              job's log), a session of its own without session_id, no device names, no '.' session folder
   review     an independent reviewer's probes: every app route closed without the token, foreign Origin, ?token=
              on a POST, hostile file names, a lying Content-Length, inputs not downloadable
+  people     (first users, 24 Dec 2026) every refusal has a sentence in English and Chinese with the next step; the
+             file's own name on the page and in the draft; GB18030 lists; row and piece limits before the run; a scan is
+             called a scan; compared with the last run that had a plan; a reload finds the run; no demo company in a
+             stranger's draft; panels per stillage reach the link
   landing    / and /workbench without the token: what this is and how to get access, in English, not "gateway down";
              index.html / workbench.html handle 401 and show the :8765 link only on this machine
 No model and no network.
@@ -48,11 +52,14 @@ os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 for _key in [k for k in os.environ if k.endswith("_API_KEY")] + ["CIVIL_SANDBOX", "CIVIL_APPROVAL", "CIVIL_JOB_ROOT"]:
     os.environ.pop(_key, None)
 
+sys.path.insert(0, str(ROOT / "scripts"))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from gateway import app as gateway  # noqa: E402
 from gateway import web_link  # noqa: E402
 from packing_assistant import storage  # noqa: E402
+# what the page shows of a run has its own test file; it runs with this one (check_project.py names only this file)
+from test_link_view import (Changes, FirstLine, OwnBidBook, Packaging, Reading, Statements, Strings, WordFiles)  # noqa: E402,F401
 
 EX = ROOT / "examples" / "facade-demo"
 TOKEN = "t6-web-link-token"
@@ -61,7 +68,10 @@ REMOTE = {"base_url": "http://remote.invalid", "client": ("192.0.2.1", 12345)}
 ITT = (EX / "facade_itt_doc.md").read_bytes()
 REV_A = (EX / "facade_panels.xlsx").read_bytes()
 REV_B = (EX / "facade_panels_rev_b.xlsx").read_bytes()
-DELIVERABLES = {"tender-packing-link.md", "bidbook.en.md", "tender-packing-link.json", "pack-plan.json"}
+#: containers the example needs for list A and list B; smoke_trial_pack.py pins the same two
+COUNT_A, COUNT_B = 2, 3
+DELIVERABLES = {"tender-packing-link.md", "bidbook.en.md", "tender-packing-link.json", "pack-plan.json",
+                "logistics-reply.docx", "logistics-reply.zh.docx"}
 
 
 def sha(data: bytes) -> str:
@@ -202,7 +212,7 @@ class UploadTests(Case):
         self.assertEqual({"covered": 1, "partial": 2, "gap": 0, "human_required": 4}, d["counts"])
         self.assertEqual("40HQ", d["container"]["type"])
         self.assertEqual("4.8", d["container"]["clause"])
-        self.assertEqual({"container_type": "40HQ", "containers_used": 6}, {k: d["plan"][k] for k in ("container_type", "containers_used")})
+        self.assertEqual({"container_type": "40HQ", "containers_used": COUNT_A}, {k: d["plan"][k] for k in ("container_type", "containers_used")})
         self.assertEqual(5, len(d["clauses"]))
         self.assertEqual(sha(ITT), d["inputs"]["tender"]["sha256"])
         self.assertEqual(sha(REV_A), d["inputs"]["panel_list"]["sha256"])
@@ -222,7 +232,8 @@ class UploadTests(Case):
         for f in d["files"]:
             got = self.client.get(f["url"], headers=BEARER)
             self.assertEqual(200, got.status_code, f["url"])
-            self.assertEqual((job / "out" / f["name"]).read_text(encoding="utf-8"), got.text)
+            stored = (job / "out" / f["name"]).read_bytes()
+            self.assertEqual(stored if f["name"].endswith(".docx") else stored.replace(b"\r\n", b"\n"), got.content)
         record = json.loads((job / "out" / "tender-packing-link.json").read_text(encoding="utf-8"))
         self.assertIs(True, record["submit_blocked"])
         self.assertIs(False, record["confirmed_by_person"])
@@ -240,8 +251,8 @@ class UploadTests(Case):
         second = self.upload(panel=("facade_panels_rev_b.xlsx", REV_B), session_id="judge-2").json()
         self.assertTrue(second["ok"], second)
         self.assertEqual(first["job_id"], second["previous_job_id"])
-        self.assertEqual(["S2", "S3", "S6", "S7"], second["stale_statements"])
-        self.assertEqual(8, second["plan"]["containers_used"])
+        self.assertEqual(["S2", "S3", "S4", "S6", "S7"], second["stale_statements"])
+        self.assertEqual(COUNT_B, second["plan"]["containers_used"])
         self.assertIn("panel list", second["changes_since_previous"]["summary"])
         self.assertEqual(first["inputs"]["tender"]["sha256"], second["inputs"]["tender"]["sha256"])
         self.assertNotEqual(first["inputs"]["panel_list"]["sha256"], second["inputs"]["panel_list"]["sha256"])
@@ -258,10 +269,10 @@ class UploadTests(Case):
         pdf = self.upload(tender=("itt.pdf", pdf_bytes(text)), session_id="pdf").json()
         self.assertTrue(pdf["ok"], pdf)
         self.assertEqual(5, len(pdf["clauses"]))
-        self.assertEqual(6, pdf["plan"]["containers_used"])
+        self.assertEqual(COUNT_A, pdf["plan"]["containers_used"])
         csv = self.upload(panel=("panels.csv", csv_bytes(REV_A)), session_id="csv").json()
         self.assertTrue(csv["ok"], csv)
-        self.assertEqual({"container_type": "40HQ", "containers_used": 6}, {k: csv["plan"][k] for k in ("container_type", "containers_used")})
+        self.assertEqual({"container_type": "40HQ", "containers_used": COUNT_A}, {k: csv["plan"][k] for k in ("container_type", "containers_used")})
 
     def test_a_client_file_name_never_becomes_a_path(self) -> None:
         for name in ("../../escape.md", "..\\..\\escape.md", "/etc/passwd.md", "C:\\Windows\\x.md", ".env.md"):
@@ -378,9 +389,9 @@ class DemoTests(Case):
         self.assertTrue(d["session_id"].startswith("demo-"))
         self.assertIsNone(d["rev_a"]["previous_job_id"])
         self.assertEqual(d["rev_a"]["job_id"], d["rev_b"]["previous_job_id"])
-        self.assertEqual(6, d["rev_a"]["plan"]["containers_used"])
-        self.assertEqual(8, d["rev_b"]["plan"]["containers_used"])
-        self.assertEqual(["S2", "S3", "S6", "S7"], d["stale_statements"])
+        self.assertEqual(COUNT_A, d["rev_a"]["plan"]["containers_used"])
+        self.assertEqual(COUNT_B, d["rev_b"]["plan"]["containers_used"])
+        self.assertEqual(["S2", "S3", "S4", "S6", "S7"], d["stale_statements"])
         self.assertEqual(sha(REV_B), d["rev_b"]["inputs"]["panel_list"]["sha256"])
         self.assertEqual(before, {p.name: sha(p.read_bytes()) for p in EX.iterdir() if p.is_file()})
         self.assertEqual(2, len(list((self.root / d["session_id"]).iterdir())))
@@ -641,19 +652,29 @@ class HardeningTests(Case):
         self.assertEqual(set(), web_link._DRAINING_SESSIONS)
 
     def test_a_timed_out_link_stops_at_the_next_merge_step(self) -> None:
-        """The pack step of a big list is quadratic in pieces (300 rows: 79 s). Main let a timed-out worker finish
+        """The search for pieces that share a crate asks a question per pair of pieces. Main let a timed-out worker finish
         (it ran 69 s past a 10 s timeout); with the slot now held until the worker exits, it must stop: the merge
-        search checks the engine's timeout event (tools/packing.py _can_merge)."""
+        search checks the engine's timeout event (tools/packing.py _can_merge). Here every question takes 50 ms and no
+        two panels are alike, so the search would go on for minutes on any computer."""
         import openpyxl
         from packing_assistant.runtime import tool_engine
+        from packing_assistant.tools import packing
 
         self.assertTrue(self.upload(session_id="warm").json()["ok"])     # imports loaded, as on a running server
+        # goods that are no flat panels go into the program's plain crates: that is where the search is
         wb = openpyxl.load_workbook(io.BytesIO(REV_A))
         ws = wb["materials"]
         row = [c.value for c in ws[2]]
         row[2], row[4] = 1, row[3]
         for i in range(300):
-            ws.append([f"X{i:04d}"] + row[1:])
+            ws.append([f"X{i:04d}", "Mullion bundle", *row[2:5], row[5] - i, 400, 300, *row[8:]])
+        real, asked = packing._can_merge_uncached, []
+
+        def slow(*args, **kwargs):
+            asked.append(1)
+            time.sleep(0.05)
+            return real(*args, **kwargs)
+
         big = io.BytesIO()
         wb.save(big)
         engine = tool_engine.default_engine()
@@ -671,7 +692,7 @@ class HardeningTests(Case):
             idle(run_id, done)
 
         with patch.object(web_link, "_RUNS", slots), patch.object(engine, "when_idle", tracked), \
-                patch.object(tool_engine, "default_engine", return_value=engine):
+                patch.object(packing, "_can_merge_uncached", slow), patch.object(tool_engine, "default_engine", return_value=engine):
             t0 = time.monotonic()
             with self.assertRaises(web_link.Refusal) as caught:
                 web_link._locked_run("big", lambda: web_link._upload_job(
@@ -680,6 +701,7 @@ class HardeningTests(Case):
             self.assertEqual("timeout", caught.exception.code)
             self.assertTrue(released.wait(15), "the timed-out worker kept packing")
             stopped = time.monotonic() - t0
+            self.assertTrue(asked, "the run was stopped before the search this test is about")
         self.assertLess(stopped - answered, 10, (answered, stopped))
         self.assertEqual({}, engine._workers)
 
@@ -919,16 +941,33 @@ class ReviewRound3Tests(Case):
 
     def test_a_timed_out_link_stops_while_reading_a_padded_sheet(self) -> None:
         """Behind the caps as well: the reader checks the engine's timeout event while openpyxl pads rows, so a sheet
-        that gets past the upload check (a workbench file, a future reader) cannot hold a slot for hours."""
-        from packing_assistant.runtime import tool_engine
+        that gets past the upload check (a workbench file, a future reader) cannot hold a slot for hours.
+
+        The clock of the engine is replaced by an event: the time is up when the reader is at row 5,000 of 1,048,576, in the
+        rows that openpyxl makes up. With a real time of 2 s the test failed on a machine that reads the whole sheet in less."""
+        from packing_assistant.runtime import cancel, tool_engine
+        from packing_assistant.tools import table_mapper
 
         self.assertTrue(self.upload(session_id="warm3").json()["ok"])
         far = sheet_xlsx(PANEL_HEAD.replace("</row>", '<c r="XFD1" t="inlineStr"><is><t>x</t></is></c></row>')
                          + panel_rows(10) + sheet_row(1048576, ["END"]))
         engine = tool_engine.default_engine()
-        engine.tools["tender.packing_link"].timeout_s = 2.0
-        released = threading.Event()
-        idle = engine.when_idle
+        limit = engine.tools["tender.packing_link"].timeout_s = 86399.0      # only this wait is replaced
+        released, in_padded_rows = threading.Event(), threading.Event()
+        idle, join, checked, passed = engine.when_idle, threading.Thread.join, table_mapper._checked, []
+
+        def join_until_padded(thread, timeout=None):
+            return in_padded_rows.wait(60) if timeout == limit else join(thread, timeout)
+
+        def watched(data):
+            def rows():
+                for n, row in enumerate(data):
+                    if n == 5000:
+                        in_padded_rows.set()
+                        self.assertTrue(cancel._EVENTS.get()[-1].wait(60), "the engine did not tell the worker that its time is up")
+                    passed[:] = [n] if n > 4999 else passed
+                    yield row
+            return checked(rows())
 
         def tracked(run_id, callback):
             def done():
@@ -939,15 +978,16 @@ class ReviewRound3Tests(Case):
             idle(run_id, done)
 
         with patch.object(web_link, "_RUNS", threading.BoundedSemaphore(2)), patch.object(engine, "when_idle", tracked), \
-                patch.object(tool_engine, "default_engine", return_value=engine):
-            t0 = time.monotonic()
+                patch.object(tool_engine, "default_engine", return_value=engine), patch.object(table_mapper, "_checked", watched), \
+                patch.object(threading.Thread, "join", join_until_padded):
             with self.assertRaises(web_link.Refusal) as caught:
                 web_link._locked_run("far", lambda: web_link._upload_job(
                     "far", (".md", "t.md", ITT), (".xlsx", "p.xlsx", far), "", ""))
-            answered = time.monotonic() - t0
             self.assertEqual("timeout", caught.exception.code)
-            self.assertTrue(released.wait(15), "the timed-out worker kept reading padded rows")
-        self.assertLess(time.monotonic() - t0 - answered, 10)
+            self.assertTrue(in_padded_rows.is_set(), "the list was not read, or its padded rows went by unseen")
+            self.assertTrue(released.wait(60), "the timed-out worker never gave its slot back")
+        # the reader looks at the event every 1,024 rows: it stopped there, a million rows before the end of the sheet
+        self.assertLessEqual(passed[0], 5000 + 1024)
 
     def test_sessions_of_their_own_leave_no_empty_folders(self) -> None:
         """Every upload without a session_id has a folder of its own; pruning removed its jobs and left the folder,
@@ -971,6 +1011,337 @@ class ReviewRound3Tests(Case):
             self.assertEqual({folder}, {memory.summary_path(sid).parent.name, session_handoff.handoff_path(sid).parent.name,
                                         _path(sid).parent.name}, sid)
             self.assertNotEqual("out", memory.summary_path(sid).parent.name, sid)
+
+
+SENTENCES = json.loads((ROOT / "gateway" / "pages" / "strings.json").read_text(encoding="utf-8"))
+
+
+class PeopleTests(Case):
+    """What the first three users met (24 December 2026)."""
+
+    def said(self, response, text: str) -> str:
+        """The refusal names sentence ``text``, all its blanks are filled in both languages; returns the English one."""
+        body = response.json()
+        self.assertNotEqual(200, response.status_code, response.text[:300])
+        self.assertEqual(text, body["message"]["text"], body)
+        out = []
+        for lang in ("en", "zh"):
+            words = dict(body["message"]["words"])
+            words["which"] = SENTENCES[lang]["which"].get(words.get("which"), "")
+            out.append(SENTENCES[lang]["errors"][text].format_map(words))
+        self.assertNotIn("None", "".join(out))
+        return out[0]
+
+    def test_every_refusal_says_what_to_do(self) -> None:
+        ole = web_link._OLE + b"\0" * 600
+        listed = b"Mark,Qty\nP1,1\n"
+        cases = [
+            (dict(tender=("list.xlsx", REV_A), panel=("itt.docx", docx_bytes("x"))), "swapped"),
+            (dict(tender=("list.csv", listed), panel=("itt.pdf", b"%PDF-1.4")), "swapped"),
+            (dict(tender=("itt.xlsx", REV_A)), "tender_type"),                   # two lists: not swapped
+            (dict(tender=("itt.doc", ole)), "old_doc"), (dict(panel=("list.xls", ole)), "old_xls"),
+            (dict(tender=("itt.docx", ole)), "old_or_locked"), (dict(panel=("list.xlsx", ole)), "old_or_locked"),
+            (dict(tender=("itt.docx", b"hello")), "not_office"), (dict(tender=("itt.pdf", ITT)), "not_pdf"),
+            (dict(panel=("list.csv", REV_A)), "not_text"), (dict(panel=("list.xlsx", b"PK\x03\x04junk")), "damaged"),
+            (dict(tender=("itt.md", b"")), "empty_file"), (dict(tender=None), "missing_file"),
+            (dict(tender=("itt.md", "\u62db\u6807\u6587\u4ef6".encode("gb18030"))), "encoding_tender"),
+            (dict(panel=("list.csv", "\u041f\u0430\u043d\u0435\u043b\u044c,\u041c\u0430\u0441\u0441\u0430\n".encode("cp1251"))), "encoding_panel"),      # Cyrillic
+            (dict(container_type="40FT"), "bad_container_type"), (dict(session_id="../x"), "bad_upload")]
+        for given, text in cases:
+            with self.subTest(text=text, given=str(given)[:60]):
+                said = self.said(self.upload(**given), text)
+                self.assertNotRegex(said, r"HTTP|415|NUL|UTF-8 text")
+        self.assertIn("Save As", self.said(self.upload(tender=("\u62db\u6807.doc", ole)), "old_doc"))
+        self.assertIn("\u62db\u6807.doc", self.said(self.upload(tender=("\u62db\u6807.doc", ole)), "old_doc"))
+        self.assertEqual([], self.jobs())
+        for key in web_link._TEXT_FOR_CODE.values():
+            self.assertIn(key, SENTENCES["en"]["errors"])
+
+    def test_a_scan_and_a_locked_pdf_are_called_that(self) -> None:
+        import pypdf
+
+        writer = pypdf.PdfWriter()
+        for _ in range(2):
+            writer.add_blank_page(595, 842)
+        scan, locked = io.BytesIO(), io.BytesIO()
+        writer.write(scan)
+        secret = pypdf.PdfWriter(clone_from=pypdf.PdfReader(io.BytesIO(pdf_bytes(ITT.decode("utf-8")))))
+        secret.encrypt("pw", algorithm="RC4-128")
+        secret.write(locked)
+        said = self.said(self.upload(tender=("T scan.pdf", scan.getvalue())), "pdf_scan")
+        self.assertIn("T scan.pdf has no text in it. It is probably a scan", said)
+        self.assertIn("run text recognition (OCR) first", said)
+        self.said(self.upload(tender=("locked.pdf", locked.getvalue())), "pdf_password")
+        # a stamp on every page is a little text, and still no document: "no clause found" would be a wrong answer
+        self.said(self.upload(tender=("stamp.pdf", pdf_bytes("RECEIVED 12 DEC"))), "pdf_scan")
+        self.assertTrue(self.upload(tender=("text.pdf", pdf_bytes(ITT.decode("utf-8")))).json()["ok"])
+
+    def test_the_owner_s_file_names_on_the_page_and_in_the_draft(self) -> None:
+        import openpyxl
+
+        tender, list_a, list_b = "\u62db\u6807\u6587\u4ef6 (\u7b2c2\u7248)\u3010\u4fee\u8ba2\u3011 final.md", "\u6e05\u5355\u7532 A.xlsx", "\u6e05\u5355\u4e59 A.xlsx"
+        first = self.upload(tender=(tender, ITT), panel=(list_a, REV_A), session_id="names").json()
+        second = self.upload(tender=(tender, ITT), panel=(list_b, REV_B), session_id="names").json()
+        self.assertEqual((tender, list_b), tuple(second["inputs"][k]["original_name"] for k in ("tender", "panel_list")))
+        disk = [d["inputs"]["panel_list"]["name"] for d in (first, second)]
+        self.assertNotEqual(*disk, "two lists got one name on disk")
+        for name in disk:
+            self.assertRegex(name, r"^[A-Za-z0-9][A-Za-z0-9._-]*\.xlsx$")
+        shown = json.dumps([second[k] for k in ("view", "reply", "statements", "changes_since_previous")], ensure_ascii=False)
+        self.assertIn(list_b, shown)
+        self.assertIn(list_a, shown)                # the list it is compared with
+        for name in disk:
+            self.assertNotIn(name, shown)
+        texts = {f["name"]: self.client.get(f["url"], headers=BEARER).content for f in second["files"]}
+        for name in ("tender-packing-link.md", "bidbook.en.md"):
+            self.assertIn(list_b, texts[name].decode("utf-8"), name)
+            self.assertNotIn(disk[1], texts[name].decode("utf-8"), name)
+        with zipfile.ZipFile(io.BytesIO(texts["logistics-reply.docx"])) as z:
+            self.assertIn(list_b, z.read("word/document.xml").decode("utf-8"))
+        record = json.loads(texts["tender-packing-link.json"])
+        self.assertEqual({"name": disk[1], "original_name": list_b}, {k: record["inputs"]["panel_list"][k] for k in ("name", "original_name")})
+        self.assertTrue(openpyxl.load_workbook(self.root / "names" / second["job_id"] / disk[1]))
+
+    def test_names_that_try_to_be_something_else(self) -> None:
+        for raw, shown in (("a|b.md", "a b.md"), ("x\u202egnp.md", "x gnp.md"), ("..\\..\\t\n.md", "t .md"), ("<b>.md", "b .md")):
+            self.assertEqual(shown, web_link._shown_name(raw, "f"))
+        self.assertLessEqual(len(web_link._shown_name("y" * 500 + ".md", "f")), 120)
+        names = web_link._Names([("A-1a2b3c.xlsx", "\u6e05\u5355A.xlsx"), ("same.md", "same.md")])
+        self.assertEqual("of \u6e05\u5355A.xlsx. See XA-1a2b3c.xlsx, same.md", names.text("of A-1a2b3c.xlsx. See XA-1a2b3c.xlsx, same.md"))
+
+    def test_a_list_from_a_chinese_excel_passes_the_check(self) -> None:
+        rows = "\u677f\u5757\u7f16\u53f7,\u5bbd(mm),\u9ad8(mm),\u539a(mm),\u5355\u91cd(kg),\u6570\u91cf\nDY-05-01,1500,3200,180,264,3\n"
+        web_link._check_bytes(rows.encode("gb18030"), "text", "panel list")
+        web_link._check_bytes(rows.encode("utf-8-sig"), "text", "panel list")
+        for western in ("Pi\u00e8ce,Fa\u00e7ade\n", "Panel ID,Area (m\u00b2)\nCW-01,6.30\n", "Mark,Size\nA,1200 \u00d7 2400\n", "Mark,Level\nA,Level 5 \u2013 North\n"):
+            web_link._check_bytes(western.encode("cp1252"), "text", "panel list")                 # what an English Excel saves as CSV
+        for other in ("\u041f\u0430\u043d\u0435\u043b\u044c,\u041c\u0430\u0441\u0441\u0430\n".encode("cp1251"), "\u677f\u5757".encode("gb18030")[:-1]):
+            with self.assertRaises(web_link.Refusal):
+                web_link._check_bytes(other, "text", "panel list")
+
+    def test_a_list_too_long_for_one_run_is_refused_before_it(self) -> None:
+        os.environ["CIVIL_LINK_MAX_PLAN_ROWS"] = "20"
+        long_csv = b"Mark,Qty\n" + b"P,1\n" * 80 + b",,\n" * 9
+        for panel, rows in ((("long.csv", long_csv), 81), (("long.xlsx", sheet_xlsx(PANEL_HEAD + panel_rows(80))), 81)):
+            r = self.upload(panel=panel)
+            self.assertEqual((413, "too_many_rows"), (r.status_code, r.json()["error_code"]))
+            said = self.said(r, "too_many_rows")
+            self.assertIn(f"has {rows} filled rows; the program plans up to 20", said)
+            self.assertIn("Split it by floor or zone", said)
+        self.assertEqual([], self.jobs())
+        self.assertTrue(self.upload(session_id="ok").json()["ok"], "empty rows and a short list count as before")
+        # as many panels as the page allows, under a header and with a total: not "601 rows"
+        web_link._check_plan_size(b"Mark,Qty\n" + b"P,1\n" * 20 + b"TOTAL,20\n", "text")
+        self.assertIn('"pieces": "1,000"', self.client.get("/demo/page.js", headers=BEARER).text)
+        del os.environ["CIVIL_LINK_MAX_PLAN_ROWS"]
+        with patch.object(web_link, "max_plan_pieces", return_value=23), \
+                patch("packing_assistant.tools.table_mapper.parse_table_file", return_value={"reading": {"pieces": 24}}):
+            said = self.said(self.upload(session_id="pieces"), "too_many_pieces")
+        self.assertIn("24 pieces", said)
+        self.assertFalse((self.root / "pieces").exists() and self.jobs()[1:], "a refused list left a job")
+
+    def test_compared_with_the_last_run_that_had_a_plan(self) -> None:
+        good = self.upload(panel=("P_ok.xlsx", REV_A), session_id="slip").json()
+        slip = self.upload(panel=("P_noweight.csv", b"Mark,Qty,Length,Width,Height\nP1,2,3000,1500,200\n"), session_id="slip").json()
+        self.assertIsNone(slip["plan"])
+        self.assertIn("could not be checked", " ".join(slip["view"]["en"]["changes"]["lines"]))
+        after = self.upload(panel=("P_dup.xlsx", REV_B), session_id="slip").json()
+        self.assertEqual(good["job_id"], after["previous_job_id"])
+        self.assertEqual("P_ok.xlsx", after["compared_with"]["panel_list"])
+        changes = after["view"]["en"]["changes"]
+        self.assertIn("Compared with P_ok.xlsx, ", changes["title"])
+        self.assertIn(f"containers {COUNT_A} \u2192 {COUNT_B}", " ".join(changes["lines"]))
+        self.assertEqual(["S2", "S3", "S4", "S6", "S7"], after["stale_statements"])
+        only_slips = self.upload(panel=("P_noweight.csv", b"Mark,Qty,Length,Width,Height\nP1,2,3000,1500,200\n"), session_id="slips")
+        self.assertIsNone(self.upload(session_id="slips").json()["compared_with"], only_slips.text[:200])
+
+    def test_which_earlier_run_the_new_one_is_compared_with(self) -> None:
+        def run(tender, panel, name):
+            return self.upload(tender=tender, panel=panel, session_id="days").json()["job_id"] if name is None else self.upload(
+                tender=tender, panel=panel, session_id="days").json()["compared_with"]
+
+        other = ("other_job.md", ITT.replace(b"20,000 kg", b"18,000 kg"))
+        first = run(("tower.md", ITT), ("tower A.xlsx", REV_A), None)
+        run(other, ("hall.xlsx", REV_B), None)
+        # the changed list of the tower, after another job: compared with the tower, not with the hall
+        self.assertEqual(first, run(("tower.md", ITT), ("tower B.xlsx", REV_B), "")["job_id"])
+        # the same two files once more: what changed is still what changed since list A
+        again = self.upload(tender=("tower.md", ITT), panel=("tower B.xlsx", REV_B), session_id="days").json()
+        self.assertEqual((first, ["S2", "S3", "S4", "S6", "S7"]), (again["compared_with"]["job_id"], again["stale_statements"]))
+        # neither file is shared: another project, also ten minutes later. The first client's figures stood in the second client's Word file
+        fresh = (b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n")
+        self.assertIsNone(run(("quay.md", fresh[0]), ("quay list.csv", fresh[1]), ""))
+        # both files revised and saved under the names of the revision
+        revised = (fresh[0] + b"\n4.2 Floor by floor.\n", fresh[1] + b"Q2,3,3000,1500,200,400\n")
+        self.assertIsNotNone(run(("quay_Addendum 1.md", revised[0]), ("quay list (rev B).csv", revised[1]), ""))
+        self.assertIsNone(run(("harbour.md", revised[0] + b"\n4.3 Dry.\n"), ("quay list rev C.csv", revised[1] + b"Q3,3,3000,1500,200,400\n"), ""))
+
+    def test_nothing_compared_is_said_and_why(self) -> None:
+        csv = "Mark,Qty,Length,Width,Thickness,Weight (kg)\nP1,{n},3600,1450,180,385\n"
+
+        def run(tender, panel, session):
+            return self.upload(tender=tender, panel=panel, session_id=session).json()
+
+        lines = lambda out, lang="en": " ".join(out["view"][lang]["changes"]["lines"])      # noqa: E731
+        spec = b"# 5 Packing\n\n5.1 The panels shall be shipped in 40HQ containers.\n\n5.2 Each loaded container shall not exceed 24 tonnes gross.\n\n5.3 Panels shall be dry.\n"
+        self.assertIn("There is no earlier run", lines(run(("Particular Spec.md", spec), ("Panels Rev A.csv", csv.format(n=48).encode()), "adds")))
+        second = run(("Particular Spec Addendum No. 1.md", spec.replace(b"24 tonnes", b"12 tonnes")), ("Panels Rev B.csv", csv.format(n=50).encode()), "adds")
+        self.assertEqual("Panels Rev A.csv", second["compared_with"]["panel_list"])
+        # two clients whose files have the same names: the clauses say that it is another job
+        other = b"# 3 Transport\n\n3.1 Ship in 20GP containers.\n\n3.2 Deliveries between 22:00 and 06:00 only.\n"
+        run(("tender.md", spec), ("list.csv", csv.format(n=48).encode()), "names")
+        third = run(("tender.md", other), ("list.csv", csv.format(n=20).encode()), "names")
+        self.assertIsNone(third["compared_with"])
+        self.assertIn("Both files are new, so this result is not compared with your earlier run (list.csv)", lines(third))
+        self.assertIn("两份文件都是新的", lines(third, "zh"))
+        self.assertEqual([], third["stale_statements"])
+        # one tender, the lists of two floors: the revised floor 12 is compared with floor 12
+        run(("t.md", spec), ("L12.csv", csv.format(n=48).encode()), "floors")
+        floor = run(("t.md", spec), ("L13.csv", csv.format(n=72).encode()), "floors")
+        self.assertIn("If this list replaces L12.csv, the Word file of that run is out of date.", lines(floor))
+        self.assertEqual("L12.csv", run(("t.md", spec), ("L12 Rev B.csv", csv.format(n=60).encode()), "floors")["compared_with"]["panel_list"])
+        same = run(("t.md", spec), ("L14.csv", csv.format(n=72).encode() + b"\n"), "floors")
+        self.assertNotIn("No sentence of the reply is affected", lines(same))
+
+    def test_the_name_of_a_file_without_its_version(self) -> None:
+        for one, other, same in (("T1_Cecil_Street_Particular_Spec_Sec7.docx", "T1_Cecil_Street_Particular_Spec_Sec7_Addendum1.docx", True),
+                                 ("CS-CW-PS-001_RevA.xlsx", "CS-CW-PS-001 Rev B.xlsx", True), ("ITT v2 final.pdf", "ITT.pdf", True),
+                                 ("招标文件-修订版.docx", "招标文件.docx", True), ("清单 第2版.xlsx", "清单.xlsx", True),
+                                 ("Particular Spec Addendum No. 1.docx", "Particular Spec.docx", True), ("招标文件（补遗一）.docx", "招标文件.docx", True),
+                                 ("清单 修改.csv", "清单.csv", True), ("ITT (1).pdf", "ITT.pdf", True),
+                                 ("Lot 5 ITT.docx", "Lot 6 ITT.docx", False), ("Contract 9101 ITT.pdf", "Contract 9202 ITT.pdf", False), ("1号楼清单.xlsx", "2号楼清单.xlsx", False),
+                                 ("T1_Cecil_Street_Spec.docx", "T2_Changi_Spec.docx", False), ("塔楼清单.xlsx", "裙楼清单.xlsx", False)):
+            self.assertEqual(same, web_link._work_name(one) == web_link._work_name(other), (one, web_link._work_name(one), web_link._work_name(other)))
+
+    def test_two_jobs_with_files_of_the_same_name(self) -> None:
+        def run(tender, panel, session, **more):
+            return self.upload(tender=tender, panel=panel, session_id=session, **more).json()
+
+        a, b = ITT, ITT.replace(b"20,000 kg", b"18,000 kg")
+        # both tenders are called tender.md: the same bytes say more than the same name
+        first = run(("tender.md", a), ("a.xlsx", REV_A), "names")
+        run(("tender.md", b), ("b.xlsx", REV_B), "names")
+        self.assertEqual(first["job_id"], run(("tender.md", a), ("a2.xlsx", REV_B), "names")["compared_with"]["job_id"])
+        # the same two files, another container type: the type is what changed, not the other job
+        run(("hall.md", b), ("b.xlsx", REV_B), "types")
+        tower = run(("tower.md", a), ("a.xlsx", REV_A), "types")
+        other = run(("tower.md", a), ("a.xlsx", REV_A), "types", container_type="45HQ")
+        self.assertEqual(tower["job_id"], other["compared_with"]["job_id"])
+        said = " ".join(other["view"]["en"]["changes"]["lines"])
+        self.assertIn("container type 40HQ → 45HQ", said)
+        self.assertNotIn("the tender", said.split(";")[0])
+        # and run once more, with nothing changed at all: still not the hall
+        self.assertEqual(other["job_id"], run(("tower.md", a), ("a.xlsx", REV_A), "types", container_type="45HQ")["compared_with"]["job_id"])
+        # a list that only has the name of an old one is another job
+        fresh = b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n"
+        run(("hall.md", b), ("panels.xlsx", REV_B), "weeks")
+        self.assertIsNone(run(("tower.md", fresh), ("panels.xlsx", REV_A), "weeks")["compared_with"])
+        # ... and so is a tender that only has the name of an old one: its clauses are others
+        self.assertIsNone(run(("hall.md", fresh + b"\n"), ("levels.csv", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n"), "weeks")["compared_with"])
+
+    def test_a_tender_about_something_else_is_questioned(self) -> None:
+        paint = b"# Painting of staircases\n\n1.1 Working hours are 08:00 to 18:00.\n\n1.2 Payment is due within 30 days.\n"
+        said = self.upload(tender=("paint.md", paint), session_id="paint", container_type="40HQ").json()["view"]
+        self.assertEqual("warn", said["en"]["headline"]["tone"])
+        self.assertIn("Is it the right file, or the right chapter?", said["en"]["headline"]["next"])
+        self.assertIn("是不是传错了文件", said["zh"]["headline"]["next"])
+
+    def test_only_the_demo_has_the_demo_company(self) -> None:
+        own = self.upload(session_id="own").json()
+        demo = self.client.post("/api/tender/link/demo", headers=BEARER).json()["rev_a"]
+        for run, found in ((own, False), (demo, True)):
+            for f in run["files"]:
+                data = self.client.get(f["url"], headers=BEARER).content
+                if f["name"].endswith(".docx"):
+                    data = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml")
+                if f["name"] == "bidbook.en.md" or f["name"].endswith(".docx"):
+                    self.assertEqual(found, "Harbourline" in data.decode("utf-8"), f["name"])
+                    self.assertEqual(not found, bool(re.search(r"\[TO FILL: your company\]|\[\u5f85\u586b\uff1a", data.decode("utf-8"))), f["name"])
+
+    def test_the_word_file_downloads_as_a_word_file(self) -> None:
+        run = self.upload(session_id="word").json()
+        for f in run["files"]:
+            if f["name"].endswith(".docx"):
+                got = self.client.get(f["url"], headers=BEARER)
+                self.assertIn("wordprocessingml.document", got.headers["content-type"])
+                self.assertIn("attachment", got.headers["content-disposition"])
+                self.assertTrue(zipfile.is_zipfile(io.BytesIO(got.content)))
+
+    def test_panels_per_stillage_reaches_the_link(self) -> None:
+        from packing_assistant import tender_packing_link
+
+        real, seen = tender_packing_link.run_link, []
+
+        def run_link(*args, panels_per_stillage=None, **kwargs):
+            seen.append(panels_per_stillage)
+            return real(*args, **kwargs)
+
+        with patch.object(tender_packing_link, "run_link", run_link):
+            self.assertTrue(self.upload(session_id="st", panels_per_stillage="6").json()["ok"])
+            self.assertTrue(self.upload(session_id="st", panels_per_stillage="").json()["ok"])
+        self.assertEqual([6, None], seen)
+        for bad in ("0", "31", "2.5", "six", "-1", "?"):
+            self.said(self.upload(panels_per_stillage=bad), "bad_panels_per_stillage")
+
+    def test_a_reload_finds_the_run_and_a_waiting_job_says_so(self) -> None:
+        def status(ref=""):
+            return self.client.get("/api/tender/link/status/reload", params={"ref": ref}, headers=BEARER).json()
+
+        self.assertEqual({"running": [], "waiting": [], "finished": None}, {k: status()[k] for k in ("running", "waiting", "finished")})
+        gate, real, order = threading.Event(), web_link._upload_job, []
+
+        def slow(*args, **kwargs):
+            order.append(args[2][1])
+            if len(order) == 1:
+                gate.wait(20)
+            return real(*args, **kwargs)
+
+        def send(name, ref):
+            self.upload(tender=("T ok.md", ITT), panel=(name, REV_A), session_id="reload", run_ref=ref)
+
+        def until(check):
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
+                if check():
+                    return
+                time.sleep(0.02)
+            self.fail(str(status()))
+
+        with patch.object(web_link, "_upload_job", slow), patch.object(web_link, "_RUNS", threading.BoundedSemaphore(2)):
+            threads = [threading.Thread(target=send, args=(n, r)) for n, r in (("Q 400.xlsx", "one"), ("small.xlsx", "two"))]
+            try:
+                threads[0].start()
+                until(lambda: status()["running"])
+                threads[1].start()
+                until(lambda: status()["waiting"])
+                now = status("one")
+                self.assertEqual([("one", "T ok.md", "Q 400.xlsx")], [(r["ref"], r["tender"], r["panel_list"]) for r in now["running"]])
+                self.assertEqual(["two"], [r["ref"] for r in now["waiting"]])
+                self.assertIsNone(now["finished"])
+            finally:
+                gate.set()
+                for t in threads:
+                    t.join(60)
+        done = status("one")
+        self.assertEqual(([], [], 200), (done["running"], done["waiting"], done["finished"]["status"]))
+        self.assertEqual("Q 400.xlsx", done["finished"]["body"]["inputs"]["panel_list"]["original_name"])
+        self.assertIsNone(status("other")["finished"])
+        self.assertEqual({}, web_link._ACTIVE)
+        self.upload(tender=("bad.pdf", b"%PDF-1.4 x"), session_id="reload", run_ref="three")
+        self.assertEqual("unreadable", status("three")["finished"]["body"]["message"]["text"])
+
+    def test_one_script_for_both_languages(self) -> None:
+        page = self.client.get("/demo", headers=BEARER).text
+        self.assertIn('<script src="/demo/page.js"></script>', page)
+        self.assertIn('href="/demo?lang=zh"', page)
+        self.assertEqual(page, self.client.get("/demo?lang=zh", headers=BEARER).text)
+        self.assertIn('<select id="container_type"', page)
+        self.assertEqual(["", *web_link.CONTAINER_TYPES], re.findall(r'<option value="(\w*)"', page))
+        script = self.client.get("/demo/page.js", headers=BEARER)
+        self.assertIn("javascript", script.headers["content-type"])
+        strings = json.loads(script.text.split("\n", 1)[0].removeprefix("window.CB_STRINGS = ").rstrip(";"))
+        self.assertEqual(SENTENCES, strings)
+        self.assertEqual(401, self.client.get("/demo/page.js").status_code)
 
 
 class LandingTests(Case):

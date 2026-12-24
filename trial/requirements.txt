@@ -1,0 +1,12 @@
+# What the /demo page really loads: start, built-in example, uploads (.md, .docx, .pdf, .xlsx, .csv).
+# The full list for every other entry point is ../requirements.txt. Fewer files unzip faster on a tester's computer.
+fastapi>=0.110.0
+uvicorn>=0.27.0
+python-multipart>=0.0.9
+pydantic>=2.0.0
+python-dotenv>=1.0.0
+langgraph>=0.2.0
+langchain-core>=0.3.0
+matplotlib>=3.8.0
+openpyxl>=3.1.0
+pypdf>=5.0

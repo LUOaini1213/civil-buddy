@@ -859,20 +859,46 @@ def build_checklist(requirements: List[Dict[str, Any]]) -> Dict[str, Any]:
 # nor a lashing / securing / CTU clause by mid50, which is the centre of gravity only.
 _PACK_ADDRESSES = {"transport_container", "weight_limit", "cog_lashing"}
 _PACK_UNMODELLED_RE = re.compile(_NO_L + r"(?:A[\s-]?frames?|stillages?|upright|vertical(?:ly)?|stack(?:ed|ing|able|s)?|fragile|"
-                                 r"protect(?:ed|ion|s)?)" + _NO_R + r"|竖放|立放|直立|竖立|堆叠|叠放|堆码|易碎|防护|防潮|防雨|熏蒸", re.I)
+                                 r"protect(?:ed|ion|s|ive)?)" + _NO_R + r"|竖放|立放|直立|竖立|竖直|立式|平放|A[字型形]架|贴膜|保护膜|"
+                                 r"堆叠|叠放|堆码|易碎|防护|防潮|防雨|熏蒸", re.I)
 _CONTAINER_RE = re.compile(
     r"(?<![A-Za-z0-9])(20|40|45)\s*(?:ft|foot|feet|['’])?[\s-]*(?i:(GP|HQ|HC|OT|FR|high[\s-]?cube|open[\s-]?top|flat[\s-]?rack))(?![A-Za-z])"
+    # "40尺高柜", "40英尺高箱", "二十尺平柜", "40高柜": the size and the Chinese trade name of the type
+    r"|(?<![\d.])(20|40|45|二十|四十五|四十)\s*(?:(?i:英尺|呎|尺|ft|foot|feet)|['’])?\s*(?:的|集装箱)?\s*[（(]?\s*"
+    r"(超?高[柜箱]|平柜|普柜|标柜|干货柜|干柜|(?<=[尺呎tT])\s*(?:标准|普通)(?:柜|集装箱)|开顶[柜箱]|框架[柜箱])"
     r"|(?<![A-Za-z0-9])(OT|FR|(?i:high[\s-]?cube|open[\s-]?top|flat[\s-]?rack))(?![A-Za-z])|(开顶|框架)(?:柜|集装箱)")
 _CONTAINER_KIND = {"HC": "HQ", "HIGHCUBE": "HQ", "OPENTOP": "OT", "FLATRACK": "FR", "开顶": "OT", "框架": "FR"}
-_REFUSE_RE = re.compile(r"(?<![A-Za-z])(?:not|no(?!\.))(?![A-Za-z])|n't|prohibit|forbid|disallow|exclud|"
-                        r"不得|不接受|不允许|不可|不能|禁止|严禁|除外", re.I)
+_CN_SIZE = {"二十": "20", "四十": "40", "四十五": "45"}
+
+
+def _cn_container_kind(name: str) -> str:
+    """The type a Chinese trade name means: 高柜 / 高箱 = high cube, 平柜 / 普柜 / 标准柜 = general purpose."""
+    return "HQ" if "高" in name else "OT" if "开顶" in name else "FR" if "框架" in name else "GP"
+# A word that turns a sentence about a container type round: "cannot be accepted", "neither 20GP nor 40GP", "too long for the
+# gate", "避免使用40GP", "40HQ无法进场". The sentence may refuse the type, so nobody offers it before a person has read it. "No. 4" is a
+# number, "in 40HQ containers to avoid delay" and a refuse container refuse nothing; 不锈钢, 不同 and a 超长构件 for a flat rack neither
+_REFUSE_RE = re.compile(
+    r"(?<![A-Za-z])(?:not|no(?!\.)|(?-i:no)(?=\.\s*$)|none|cannot|never|neither|nor|un(?:acceptable|suitable|able|fit|desirable|usable|workable)|"
+    r"in(?:admissible|appropriate)|im(?:possible|permissible|practic\w+)|reject(?:s|ed|ion)?|refus(?:e[ds]|al|ing)|"
+    r"refuse(?!\s+(?:containers?|bins?|skips?|chutes?|collection|disposal|rooms?|bags?)(?![A-Za-z]))|declin(?:e[ds]?|ing)|den(?:y|ied|ies)|ban(?:s|"
+    r"ned|ning)?|barred|"
+    r"avoided|avoid(?:s|ing)?(?=\s+(?:[\w'’-]+,?\s+){0,5}?(?:containers?|20|40|45|high|open|flat))|turned\s+(?:away|back|down)|sent\s+(?:back|away)|"
+    r"ruled\s+out|out\s+of\s+the\s+question|refrain\w*|discontinu\w*|phased\s+out|off[\s-]limits|"
+    r"unwelcome|unsuited|delet(?:e[ds]?|ion)|withdrawn|cancel\w*|"
+    r"too\s+(?:long|high|tall|large|big|wide|heavy|low|narrow|small|tight|short))(?![A-Za-z])|n['’]t(?![A-Za-z])|prohibit|forbid|disallow|exclud|"
+    r"不(?=得|接受|允许|可|能|宜|应|准|许|予|要|用|使用|采用|适|便|再|建议|推荐|鼓励|提倡|考虑|支持|同意|认可|符合|满足|在|被|会|选|够|行|作为|属于|具备|受理|合适|办理|提供|配备|通|符|让|到)|非(?=允许|许可|认可|指定|规定)|无法|禁|勿|"
+    r"拒|谢绝|避开|避免(?=[^，,。；;]{0,8}(?:20|40|45|二十|四十|[高平普标干]柜|集装箱|货柜|柜型|开顶|框架))|"
+    r"除外|取消|作废|弃用|停用|(?:[高平普标干]柜|集装箱|货柜|柜型|HQ|GP|HC)[^，,。；;]{0,6}?[过太](?:长|高|宽|大|重|小|短|窄|低)|进不[了去来]|过不[了去]", re.I)
 _LASHING_RE = re.compile(r"(?<![A-Za-z])(?:lash(?:ing|ed)?|secur(?:e|ed|ing)|CTU)(?![A-Za-z])|绑扎|捆扎|系固|加固", re.I)
 
 
 def _container_codes(text: str) -> set:
     codes = set()
     for m in _CONTAINER_RE.finditer(text):
-        kind = re.sub(r"[\s-]", "", m.group(2) or m.group(3) or m.group(4)).upper()
+        if m.group(3):
+            codes.add(_CN_SIZE.get(m.group(3), m.group(3)) + _cn_container_kind(m.group(4)))
+            continue
+        kind = re.sub(r"[\s-]", "", m.group(2) or m.group(5) or m.group(6)).upper()
         codes.add((m.group(1) or "") + _CONTAINER_KIND.get(kind, kind))
     return codes
 

@@ -245,8 +245,8 @@ without the token. Then `https://<site>/demo` runs the linked demo in one click.
 
 **Check it as a judge would**, in a private browser window:
 1. `https://<site>/` without the link: the English "This server is private" page. `/api/tools`: 401.
-2. The link: the bid-response page. Then `/demo` → *Run the linked demo*: revision A 6 × 40HQ, revision B
-   8 × 40HQ, the statements S2, S3, S6 and S7 marked stale.
+2. The link: the bid-response page. Then `/demo` → *Run the linked demo*: revision A 2 × 40HQ, revision B
+   3 × 40HQ, the statements S2, S3, S4, S6 and S7 marked stale.
 
 **The operator tool** (all over SSH, `sudo bash /opt/civil-buddy/deploy/lightsail/civil-admin.sh <command>`):
 
@@ -360,7 +360,7 @@ Nothing below ran on Lightsail. It ran on a local Docker host, WSL2 on the team'
   CI runs the same rehearsal in the `docker-smoke` job.
 - **The image**: `scripts/docker_smoke.sh` (CI job `docker-smoke` on every PR): the image carries no `demo/.env`,
   `demo/out` or `demo/data`; it refuses to start without `CIVIL_TOKEN`; 401/200 on the token; the upload route and
-  the demo route give S1–S7, 6 × 40HQ, and after rev B the stale statements S2, S3, S6, S7; the typed agent request
+  the demo route give S1–S7, 2 × 40HQ, and after rev B the stale statements S2, S3, S4, S6, S7; the typed agent request
   writes its link record under `/app/demo/out`, and that record and the database survive a container re-create.
 - **Static checks**: `scripts/test_deploy_config.py` (in `npm run check`): the override binds the gateway to
   127.0.0.1 with `!override` and reads `model.env` only if present; the Caddyfile filters the token from its log;

@@ -36,6 +36,11 @@ _BLOCK_START = re.compile(r"^(?:第[一二三四五六七八九十百\d]+[章节
                           r"|[（(]\s*[\d一二三四五六七八九十]+\s*[)）]|[一二三四五六七八九十]+\s*、|[★☆＊])")
 #: "1. 总则", "1.1 项目概况" - and what a scan's reading makes of them: "1．总则", "1.1项目概况" (no space). Not "3.5米以上".
 _CLAUSE_HEADING = re.compile(r"^\d+(?:\.\d+)*[.．、]?\s+\S|^\d+[.．、]\s*[一-鿿]|^\d+(?:\.\d+)+(?=[一-鿿])(?![米天日年月万元个份名人次分项级倍吨时号％%页])")
+#: "C2.3 The gross mass ...", "A34/140 Units are ...": a clause number that begins with a letter. A sentence that goes on ("... of clause" / "C2.3 and ...")
+#: has a small letter behind it, or a word before it that calls for the number
+_LETTER_CLAUSE = re.compile(r"^[A-Z]{1,2}\d{0,2}(?:[./]\d{1,3}){1,3}\s+(?=[A-Z“\"'‘(\d一-鿿])")
+_LETTER_NUMBER = re.compile(r"^(?P<series>[A-Z]{1,2})(?P<no>\d{0,2}(?:[./]\d{1,3}){1,3}|\d{1,2})$")
+_CALLS_FOR = re.compile(r"(?i)(?<![A-Za-z])(?:clauses?|sections?|items?|paragraphs?|see|and|or|to|with|of|in|under|per)\s*$|,\s*$")
 _POINTS = re.compile(r"^\d+(?:\.\d+)?\s*分?$")
 _HEADER_WORDS = ("条款号", "条款名称", "编列内容", "序号", "编号", "项号", "内容及要求", "说明与要求", "说明和要求", "评审因素", "评审标准", "评分因素",
                  "评分项", "评分标准", "评审项目", "评审内容", "分值", "项目", "技术要求", "备注", "项目编码", "项目名称", "计量单位", "单位", "工程量",
@@ -77,9 +82,24 @@ def _header_run(lines: Sequence[str], at: int) -> int:
     return count if count >= 3 else 0
 
 
+def _letter_numbers(lines: Sequence[str]) -> List[str]:
+    """"C2.3" on a line of its own (its text stands in a second column) goes in front of the line it numbers; "C2" only where the
+    file has numbers like C2.1 as well."""
+    alone = [_LETTER_NUMBER.match(line) for line in lines]
+    series = {m.group("series") for m in alone if m and re.search(r"[./]", m.group("no"))}
+    out: List[str] = []
+    for line, number in zip(lines, alone):
+        before = _LETTER_NUMBER.match(out[-1]) if out else None
+        if before and before.group("series") in series and not number and not PAGE.match(line) and not _GRID_ROW.match(line):
+            out[-1] = f"{out[-1]} {line}"
+        else:
+            out.append(line)
+    return out
+
+
 def rebuild(text: str) -> str:
     raw = [line.strip() for line in (text or "").splitlines()]
-    lines = [line for line in raw if line and not _FOOTER.match(line)]
+    lines = _letter_numbers([line for line in raw if line and not _FOOTER.match(line)])
     # a scan's reading may run the page's own number into the line beside it ("其他主要人员第6页" on page 6)
     on_page = 0
     for at, line in enumerate(lines):
@@ -209,7 +229,8 @@ def rebuild(text: str) -> str:
             index += 1
             continue
         # running text
-        if paragraph and (_BLOCK_START.match(line) or not ((full and width(paragraph[-1]) >= full * 0.9) or _latin_runs_on(paragraph[-1], line))):
+        begins = _BLOCK_START.match(line) or (_LETTER_CLAUSE.match(line) and not (paragraph and _CALLS_FOR.search(paragraph[-1])))
+        if paragraph and (begins or not ((full and width(paragraph[-1]) >= full * 0.9) or _latin_runs_on(paragraph[-1], line))):
             flush_paragraph()
         paragraph.append(line)
         index += 1

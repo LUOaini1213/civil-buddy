@@ -5,11 +5,13 @@ the CLI, the TUI or an agent turn, and only on files that already sat in the ser
 no way to put a tender and a panel list in front of it.
 
     POST /api/tender/link           multipart: tender (.md/.docx/.pdf) + panel_list (.xlsx/.csv) [+ session_id,
-                                    container_type, project_name] -> statements, sha256s, what went stale
+                                    container_type, panels_per_stillage, project_name, run_ref] -> statements,
+                                    sha256s, what went stale, and "view": the result in words, English and Chinese
                                     (no session_id: a new session of its own, returned as session_id)
+    GET  /api/tender/link/status/.. what a session's page asks after a reload: still running, waiting, or finished
     POST /api/tender/link/demo      no input: the SYNTHETIC examples/facade-demo files, rev A then rev B
-    GET  /api/tender/link/file/...  one of the four deliverables of a job
-    GET  /demo                      the English page for both
+    GET  /api/tender/link/file/...  one of the deliverables of a job (the Word reply in two languages, .md, .json)
+    GET  /demo                      the page for both, in English; /demo?lang=zh in Chinese (pages/demo.js does it)
 
 Every route here sits behind the access guard (CIVIL_TOKEN); none is added to the public list. Each request gets
 its own job folder under the data volume (``$PACKING_OUTPUT_DIR/web-link/<session>/<job>/``, already a sandbox
@@ -20,11 +22,16 @@ The tool runs through a ToolEngine (contract, policy, timeout, audit) built for 
 trip the circuit breaker of the engine the agent turns share. Deliverables are written by the engine's
 write_deliverable (sandbox write guard). Nothing here calls a model, and nothing here can approve anything: the
 record stays submit_blocked, confirmed_by_person false.
+
+A refusal carries "detail" for a program and "message" for a person: the name of a sentence in pages/strings.json (what
+happened and the next step, in English and Chinese) and the words to put into it. A file keeps its own name on the page and in the draft; only the copy on disk (and
+the hashed .json record) carries a plain one.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -32,15 +39,17 @@ import secrets
 import shutil
 import threading
 import time
+import unicodedata
 import zipfile
+from collections import OrderedDict
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
@@ -61,12 +70,20 @@ MAX_UNZIPPED = 20 * MB
 MAX_PANEL_ROWS = 5000
 #: cells of a panel list: 5,000 rows of 20 columns. A few rows of 16,000 columns cost openpyxl as much as many rows.
 MAX_PANEL_CELLS = 100_000
-KEEP_JOBS_PER_SESSION = 10
+#: filled rows of one sheet that one run plans. The cap above protects the reader; this one the person: 400 different
+#: rows are planned in about half a minute, many more run into the 60 s limit of the tool. Refused before the run.
+#: The engine's own tested limits (tools/packing.py MAX_ROWS, MAX_PIECES) go first where it states them.
+MAX_PLAN_ROWS = 400
+#: what the page offers as container type (the planner knows no other)
+CONTAINER_TYPES = ("20GP", "40GP", "40HQ", "45HQ")
+#: panels on one stillage a person may enter
+STILLAGE_PANELS = (1, 30)
+#: (on one's own computer all runs are one session: the trial's starter raises the first number to the second)
+KEEP_JOBS_PER_SESSION = max(1, int(os.getenv("CIVIL_LINK_KEEP_JOBS") or 10))
 KEEP_JOBS_TOTAL = 200
 KEEP_DEMO_SESSIONS = 5
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 JOB_RE = re.compile(r"^\d{8}T\d{12}Z-[0-9a-f]{6}$")
-CONTAINER_RE = re.compile(r"^[0-9A-Za-z]{2,8}$")
 
 
 def _limit_mb(name: str, default: float) -> int:
@@ -96,7 +113,8 @@ def max_tender_text_bytes() -> int:
 def _text_too_large(size: int) -> "Refusal":
     return Refusal(413, "too_large", f"the tender has {size // 1024} kB of text; the link reads at most "
                                      f"{max_tender_text_bytes() // 1024} kB per upload. Upload the part of the tender with "
-                                     "the delivery, packing and transport clauses on its own")
+                                     "the delivery, packing and transport clauses on its own",
+                   "text_too_large", kb=size // 1024, limit=max_tender_text_bytes() // 1024)
 
 
 def max_panel_rows() -> int:
@@ -104,6 +122,24 @@ def max_panel_rows() -> int:
         return max(1, int(os.getenv("CIVIL_LINK_MAX_PANEL_ROWS") or MAX_PANEL_ROWS))
     except ValueError:
         return MAX_PANEL_ROWS
+
+
+def max_plan_rows() -> int:
+    from packing_assistant.tools import packing
+
+    default = int(getattr(packing, "MAX_ROWS", MAX_PLAN_ROWS))
+    try:
+        return max(1, int(os.getenv("CIVIL_LINK_MAX_PLAN_ROWS") or default))
+    except ValueError:
+        return default
+
+
+def max_plan_pieces() -> Optional[int]:
+    """Pieces one run plans, as the engine states it; None while it states no limit."""
+    from packing_assistant.tools import packing
+
+    limit = getattr(packing, "MAX_PIECES", None)
+    return int(limit) if limit else None
 
 
 def max_request_bytes() -> int:
@@ -128,15 +164,35 @@ _RUN_WORKERS: ContextVar[Optional[List[Tuple[Any, str]]]] = ContextVar("web_link
 router = APIRouter()
 
 
+def _strings() -> Dict[str, Any]:
+    """Every word of the page and of a refusal, in both languages."""
+    return json.loads((PAGES / "strings.json").read_text(encoding="utf-8"))
+
+
+#: what a person reads for a refusal that names no text of its own, by error code
+_TEXT_FOR_CODE = {"missing_file": "missing_file", "busy": "busy", "timeout": "timeout", "circuit_open": "paused",
+                  "cancelled": "cancelled", "bad_container_type": "bad_container_type", "too_many_rows": "sheet_too_big",
+                  "invalid_args": "unreadable_any", "write_failed": "write_failed",
+                  **dict.fromkeys(("bad_idempotency_key", "length_required", "multipart_required", "bad_form", "bad_session",
+                                   "idempotency_key_reused"), "bad_upload")}
+
+
 class Refusal(Exception):
-    def __init__(self, status: int, code: str, detail: str) -> None:
+    """``detail`` is for a program (stable English); ``text`` names the sentence of strings.json a person reads."""
+
+    def __init__(self, status: int, code: str, detail: str, text: str = "", **words: Any) -> None:
         super().__init__(detail)
         self.status, self.code, self.detail = status, code, detail
+        self.text, self.words = text or _TEXT_FOR_CODE.get(code, "failed"), words
+
+    def body(self) -> Dict[str, Any]:
+        # the page holds the sentences in both languages (strings.json, "errors") and fills these words in
+        return {"ok": False, "error_code": self.code, "detail": self.detail,
+                "message": {"text": self.text, "words": {"seconds": 60, **self.words}}}
 
     def response(self) -> JSONResponse:
         headers = {"Retry-After": RETRY_AFTER_S} if self.status == 429 else None  # busy: when to come back
-        return JSONResponse({"ok": False, "error_code": self.code, "detail": self.detail}, status_code=self.status,
-                            headers=headers)
+        return JSONResponse(self.body(), status_code=self.status, headers=headers)
 
 
 def output_root() -> Path:
@@ -170,36 +226,117 @@ def _safe_name(filename: str, ext: str, fallback: str) -> str:
     return (stem or fallback) + ext
 
 
-def _check_bytes(data: bytes, kind: str, label: str) -> None:
+#: characters that would break a table row, a quotation or a line of the draft
+_NAME_BREAKS = str.maketrans({c: " " for c in '|`"<>{}\\/'})
+
+
+def _shown_name(filename: str, fallback: str) -> str:
+    """The client's file name as its owner knows it, for the page and the draft. Never used as a path. Control and
+    invisible characters (a right-to-left mark, a line break) go; a very long name is cut in the middle."""
+    name = Path(str(filename or "").replace("\\", "/")).name.translate(_NAME_BREAKS)
+    name = unicodedata.normalize("NFC", "".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in name))
+    name = re.sub(r" +", " ", name).strip()
+    if len(name) > 120:
+        name = name[:80].rstrip() + "..." + name[-30:].lstrip()
+    return name or fallback
+
+
+def _disk_name(filename: str, ext: str, fallback: str) -> str:
+    """The name of the copy on disk. A client name that had to be changed gets a short mark of the original, so
+    "清单A.xlsx" and "清单乙A.xlsx" stay two files, and the plain name can be told from any word of the tender."""
+    safe, shown = _safe_name(filename, ext, fallback), _shown_name(filename, fallback + ext)
+    if safe == shown and len(safe) <= 45:       # a deep project folder has little room left for a path
+        return safe
+    return f"{safe[: -len(ext)][:40].rstrip('._-') or fallback}-{hashlib.sha256(shown.encode('utf-8')).hexdigest()[:6]}{ext}"
+
+
+class _Names:
+    """Puts the owner's file names back into text the tool wrote with the names on disk."""
+
+    def __init__(self, pairs: Sequence[Tuple[str, str]]) -> None:
+        self._shown = {disk: shown for disk, shown in pairs if disk and shown and disk != shown}
+        words = "|".join(re.escape(d) for d in sorted(self._shown, key=len, reverse=True))
+        self._find = re.compile(rf"(?<![A-Za-z0-9._-])(?:{words})(?![A-Za-z0-9_-]|\.[A-Za-z0-9])") if words else None
+
+    def text(self, value: str) -> str:
+        return self._find.sub(lambda m: self._shown[m.group(0)], value) if self._find else value
+
+    def all(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.text(value)
+        if isinstance(value, list):
+            return [self.all(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self.all(v) for k, v in value.items()}
+        return value
+
+
+#: how the message names the program and the format a person saves in, by kind
+_OFFICE = {"docx": {"app": "Word", "kind": ".docx"}, "xlsx": {"app": "Excel", "kind": ".xlsx"}}
+#: the first bytes of an old .doc / .xls, and of an Office file with a password
+_OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _chinese_windows_text(data: bytes) -> bool:
+    """A list saved by a Chinese Excel as plain "CSV" is GBK / GB18030. Nearly any bytes decode as GB18030, a French
+    or German Latin-1 file too, into rare characters: most of the letters must be everyday Chinese (GB 2312)."""
+    try:
+        letters = [c for c in data.decode("gb18030") if ord(c) > 127]
+    except UnicodeDecodeError:
+        return False
+    common = 0
+    for c in letters:
+        try:
+            c.encode("gb2312")
+            common += 1
+        except UnicodeEncodeError:
+            pass
+    return bool(letters) and common >= 0.7 * len(letters)
+
+
+def _check_bytes(data: bytes, kind: str, label: str, shown: str = "") -> None:
     """The bytes must be what the extension says. A renamed file is refused before any parser sees it."""
+    which = "panel_list" if label == "panel list" else "tender"
+    words: Dict[str, Any] = {"file": shown or label, "which": which, **_OFFICE.get(kind, {})}
     if not data:
-        raise Refusal(400, "empty_file", f"the {label} is empty")
+        raise Refusal(400, "empty_file", f"the {label} is empty", "empty_file", **words)
     if kind == "pdf":
         if not data.startswith(b"%PDF-"):
-            raise Refusal(415, "type_mismatch", f"the {label} is named .pdf but is not a PDF")
+            raise Refusal(415, "type_mismatch", f"the {label} is named .pdf but is not a PDF", "not_pdf", **words)
         return
     if kind == "text":
         if b"\x00" in data:
-            raise Refusal(415, "type_mismatch", f"the {label} is not a text file (it contains NUL bytes)")
+            raise Refusal(415, "type_mismatch", f"the {label} is not a text file (it contains NUL bytes)", "not_text", **words)
+        if data.startswith((b"PK\x03\x04", _OLE)):
+            raise Refusal(415, "type_mismatch", f"the {label} is not a text file", "not_text", **words)
         try:
             data.decode("utf-8-sig")
         except UnicodeDecodeError:
-            raise Refusal(415, "type_mismatch", f"the {label} is not UTF-8 text; save it as UTF-8 and try again") from None
+            # the reader (tools/table_mapper.py) decodes a GB18030 list, and one in Windows-1252 ("Area (m²)" from an English
+            # Excel), and says so in its reading
+            from packing_assistant.tools.table_mapper import western_windows_text
+
+            if which == "panel_list" and (_chinese_windows_text(data) or western_windows_text(data)):
+                return
+            raise Refusal(415, "type_mismatch", f"the {label} is not UTF-8 text; save it as UTF-8 and try again",
+                          "encoding_panel" if which == "panel_list" else "encoding_tender", **words) from None
         return
     member = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml"}[kind]
     if not data.startswith(b"PK\x03\x04"):
-        raise Refusal(415, "type_mismatch", f"the {label} is named .{kind} but is not an Office file")
+        raise Refusal(415, "type_mismatch", f"the {label} is named .{kind} but is not an Office file",
+                      "old_or_locked" if data.startswith(_OLE) else "not_office", **words)
     try:
         with zipfile.ZipFile(BytesIO(data)) as z:
             infos = z.infolist()
             names = {i.filename for i in infos}
             unzipped = sum(i.file_size for i in infos)
     except zipfile.BadZipFile:
-        raise Refusal(415, "type_mismatch", f"the {label} is a damaged Office file") from None
+        raise Refusal(415, "type_mismatch", f"the {label} is a damaged Office file", "damaged", **words) from None
     if member not in names:
-        raise Refusal(415, "type_mismatch", f"the {label} is named .{kind} but has no {member}")
+        raise Refusal(415, "type_mismatch", f"the {label} is named .{kind} but has no {member}", "not_office", **words)
     if unzipped > MAX_UNZIPPED:
-        raise Refusal(413, "too_large", f"the {label} unpacks to more than {MAX_UNZIPPED // MB} MB")
+        raise Refusal(413, "too_large", f"the {label} unpacks to more than {MAX_UNZIPPED // MB} MB",
+                      "unpacks_too_large", **words, mb=MAX_UNZIPPED // MB)
 
 
 #: the sheet elements that decide what openpyxl builds: a row (its number), a cell (its column), the sheet's stated
@@ -291,20 +428,65 @@ def _check_rows(data: bytes, kind: str, label: str) -> None:
                         break
 
 
+_ROW_START = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?row(?=[\s>])")
+_CELL_VALUE = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?(?:v|t)(?:\s[^>]*)?>[^<]")
+
+
+def _filled_rows(data: bytes, kind: str) -> int:
+    """Rows with something in them, in the fullest sheet: what one run would have to plan (header and total rows
+    included). Runs after _check_rows, so the parts are known to be small."""
+    if kind == "text":
+        return sum(1 for line in re.split(rb"\r\n|\r|\n", data) if line.strip(b" \t,;\""))
+    most = 0
+    with zipfile.ZipFile(BytesIO(data)) as z:
+        for info in z.infolist():
+            if info.is_dir() or not info.filename.lower().endswith(".xml"):
+                continue
+            rows = _ROW_START.split(z.read(info))[1:]
+            most = max(most, sum(1 for row in rows if _CELL_VALUE.search(row)))
+    return most
+
+
+#: Filled rows of a sheet that are no panels: title lines, the header, sums. 600 panels under a header are 600 panels.
+HEAD_AND_TOTALS = 40
+
+
+def _check_plan_size(data: bytes, kind: str) -> None:
+    """More rows than one run can plan are refused at once, not after a minute of waiting."""
+    rows, limit = _filled_rows(data, kind), max_plan_rows()
+    if rows > limit + HEAD_AND_TOTALS:
+        raise Refusal(413, "too_many_rows", f"the panel list has {rows:,} filled rows, more than the {limit:,} rows one run "
+                                            "plans; split it by floor or zone and link each part",
+                      "too_many_rows", rows=f"{rows:,}", limit=f"{limit:,}")
+
+
+def _suffix(name: str) -> str:
+    return Path(name.replace("\\", "/")).suffix.lower()
+
+
 async def _read_upload(form: Any, field: str, types: Dict[str, str], limit: int, label: str) -> Tuple[str, str, bytes]:
     upload = form.get(field)
-    if not isinstance(upload, UploadFile):
-        raise Refusal(422, "missing_file", f"send the {label} as the multipart file field '{field}'")
+    if not isinstance(upload, UploadFile) or not (upload.filename or upload.size):
+        raise Refusal(422, "missing_file", f"send the {label} as the multipart file field '{field}'", which=field)
     name = str(upload.filename or "")
-    ext = Path(name.replace("\\", "/")).suffix.lower()
+    ext, shown = _suffix(name), _shown_name(name, label)
     if ext not in types:
-        raise Refusal(415, "type_not_allowed", f"the {label} must be one of {', '.join(sorted(types))}, not '{ext or name}'")
+        other = form.get("panel_list" if field == "tender" else "tender")
+        other_ext = _suffix(str(getattr(other, "filename", "") or ""))
+        mine, theirs = ((".xlsx", ".xls", ".csv"), (".docx", ".doc", ".pdf", ".md"))[:: 1 if field == "tender" else -1]
+        text = ("swapped" if ext in mine and other_ext in theirs else
+                "old_doc" if ext == ".doc" else "old_xls" if ext == ".xls" else
+                "tender_type" if field == "tender" else "panel_type")
+        raise Refusal(415, "type_not_allowed", f"the {label} must be one of {', '.join(sorted(types))}, not '{ext or name}'",
+                      text, file=shown)
     data = await upload.read(limit + 1)
     if len(data) > limit:
-        raise Refusal(413, "too_large", f"the {label} is larger than {limit // MB} MB")
-    _check_bytes(data, types[ext], label)
+        raise Refusal(413, "too_large", f"the {label} is larger than {limit // MB} MB", "file_too_large", which=field, file=shown,
+                      mb=f"{limit / MB:g}")
+    _check_bytes(data, types[ext], label, shown)
     if types is PANEL_TYPES:
         _check_rows(data, types[ext], label)
+        _check_plan_size(data, types[ext])
     return ext, name, data
 
 
@@ -323,14 +505,96 @@ def _jobs(session_dir: Path) -> List[Path]:
     return sorted(p for p in session_dir.iterdir() if p.is_dir() and JOB_RE.match(p.name))
 
 
-def _previous_record(session_dir: Path, current: Path) -> Optional[Path]:
-    """The link record of the latest earlier job in the same session: what the new statements are compared with."""
+def _load_record(path: Path) -> Dict[str, Any]:
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+#: what a file name says about the version and not about the work: "Spec_Sec7_Addendum1.docx" is "Spec_Sec7.docx" revised. Only the number of
+#: the version goes with it: "Lot 5" and "Lot 6", "1号楼" and "2号楼" are two jobs
+_VERSION_WORDS = re.compile(r"(?i)(?<![a-z])(?:rev(?:ision|ised)?|ver(?:sion)?|v|add(?:endum|enda)?|amend(?:ment|ed)?|issue)\s*(?:no\s*)?(?:\d+(?:\s\d+)*|[a-z])?(?![a-z0-9])|"
+                            r"(?<![a-z])(?:final|draft|copy|new|old|updated?)(?![a-z])|"
+                            r"副本|修订版?|修改版?|更新版?|最终版?|终稿|初稿|新版|旧版|第?[一二三四五六七八九十\d]+(?:版|稿)|(?:补遗|答疑|澄清)\s*(?:第?[一二三四五六七八九十\d]+号?)?")
+
+
+def _work_name(name: Any) -> str:
+    """The name of a file without its version: "Particular Spec Sec 7 (Addendum No. 1).docx" and "Particular Spec Sec 7.docx" are one, and so is
+    the second download "Particular Spec Sec 7 (1).docx"."""
+    stem = re.sub(r"\s*\(\d{1,2}\)\s*$", "", Path(str(name or "")).stem)
+    stem = re.sub(r"[_\-.()（）\[\]\s]+", " ", stem)
+    return re.sub(r"[\W_]+", "", _VERSION_WORDS.sub(" ", stem)).lower()
+
+
+def _alike(one: Any, other: Any) -> bool:
+    return bool(one) and (str(one) == str(other) or bool(_work_name(one)) and _work_name(one) == _work_name(other))
+
+
+def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str, Tuple[Path, str]]] = None,
+                     container_type: str = "", panels_per_stillage: Optional[int] = None) -> Optional[Path]:
+    """The record of the latest earlier job in the same session that had a plan in which everything fits: what the new
+    statements are compared with. A slip in between (a list without weights, a plan that stopped half way) gives no
+    count, so comparing with it says "nothing -> 8" and marks every sentence.
+
+    ``files``: the tender and the panel list of the new run, each with the name its owner gave it; ``container_type`` and
+    ``panels_per_stillage``: what a person chose for it. On one's own computer a session goes on for weeks and holds
+    several jobs. A run that shares neither the tender nor the list, by its bytes or by its name, is another job, also when it is ten
+    minutes old: compared with it, the second client's Word file held the first client's file name and figures. (Two jobs can both
+    have a "tender.docx": the link itself looks at the clauses, tender_packing_link._another_project.) Of the runs with the same
+    tender the one with the same list comes first: the revised list of floor 12 is compared with floor 12, not with floor 13."""
     from packing_assistant.tender_packing_link import LINK_FILE
 
+    def chosen_otherwise(record: Dict[str, Any]) -> bool:
+        """Another container type or number of panels than that run had: then the choice is what changed."""
+        box = record.get("container") or {}
+        return (bool(container_type) and container_type != box.get("type")
+                or bool(panels_per_stillage) != bool((record.get("stillage_request") or {}).get("panels_per_stillage"))
+                or bool(panels_per_stillage) and panels_per_stillage != (record.get("stillage_request") or {}).get("panels_per_stillage")
+                or not container_type and box.get("source") == "request")
+
+    earlier = []
     for job in reversed(_jobs(session_dir)):
-        if job != current and (job / "out" / LINK_FILE).is_file():
-            return job / "out" / LINK_FILE
+        path = job / "out" / LINK_FILE
+        if job != current and path.is_file():
+            record = _load_record(path)
+            if (record.get("plan") or {}).get("can_fit") is True:
+                earlier.append((path, record))
+    if not files:
+        return earlier[0][0] if earlier else None
+    digests = {role: hashlib.sha256(path.read_bytes()).hexdigest() for role, (path, _name) in files.items()}
+
+    def shares(record: Dict[str, Any], role: str, by_name: bool = False) -> bool:
+        old = (record.get("inputs") or {}).get(role) or {}
+        if not by_name:
+            return old.get("sha256") == digests[role]
+        return _alike(files[role][1], old.get("original_name") or old.get("name"))
+
+    # the same two files with the same choices once more (to read the result again, or in the other language): what
+    # changed is what changed since the run before them - if there is one of the same work
+    same = [p for p, r in earlier if shares(r, "tender") and shares(r, "panel_list")]
+    others = [(p, r) for p, r in earlier if p not in same]
+    if same and earlier[0][0] == same[0] and not chosen_otherwise(earlier[0][1]):
+        work = next((p for p, r in others if shares(r, "tender") or shares(r, "tender", True)), None)
+        return work or same[0]
+    # the bytes of either file say most, then the names
+    for fits in (lambda r: shares(r, "tender") and shares(r, "panel_list"), lambda r: shares(r, "tender") and shares(r, "panel_list", True),
+                 lambda r: shares(r, "tender"), lambda r: shares(r, "panel_list"),
+                 lambda r: shares(r, "tender", True) and shares(r, "panel_list", True), lambda r: shares(r, "tender", True)):
+        found = next((p for p, r in earlier if fits(r)), None)
+        if found:
+            return found
     return None
+
+
+def _latest_with_plan(session_dir: Path, current: Path) -> Dict[str, Any]:
+    """The record of the newest earlier job that has a plan: what a result that is compared with nothing is not compared with."""
+    for job in reversed(_jobs(session_dir)):
+        record = _load_record(job / "out" / "tender-packing-link.json") if job != current else {}
+        if (record.get("plan") or {}).get("can_fit") is True:
+            return record
+    return {}
 
 
 def _prune(root: Path) -> None:
@@ -385,7 +649,7 @@ def _statement(s: Dict[str, Any]) -> Dict[str, Any]:
 
     return {"id": s["id"], "clause": s.get("clause"), "kind": s["kind"], "title": KIND_TITLE.get(s["kind"], s["kind"]),
             "status": s["status"], "owner": s["owner"], "figure": _figure_text(s.get("figures") or {}),
-            "text": s["text"], "sha256": s["sha256"]}
+            "figures": s.get("figures") or {}, "text": s["text"], "sha256": s["sha256"]}
 
 
 #: what a browser is told when the tool fails, by error code. The engine's own reason is in Chinese and can carry a
@@ -413,6 +677,36 @@ def _failure_text(code: str, result: Dict[str, Any], engine: Any) -> str:
                        what=which.group(1) if which else "the two files could not be used")
 
 
+def _pdf_problem(path: Path) -> str:
+    """Why nothing came out of a PDF: "pdf_password", "pdf_scan" (pages without text) or "" (another reason)."""
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(path)
+        if reader.is_encrypted and not reader.decrypt(""):
+            return "pdf_password"
+        pages = len(reader.pages)
+        # a scan may carry a stamp or a page number as text: less than one short line a page is no document
+        chars = sum(len((page.extract_text() or "").strip()) for page in reader.pages)
+        return "pdf_scan" if pages and chars < 40 * pages else ""
+    except Exception:  # noqa: BLE001 - not a readable PDF at all: the general message says so
+        return ""
+
+
+def _failure(code: str, result: Dict[str, Any], engine: Any, tender: Path, names: "_Names") -> Refusal:
+    """The refusal for a failed run: the fixed English text for programs, and for the person the reason we can tell."""
+    detail = "the link did not run: " + _failure_text(code, result, engine)
+    spec = getattr(engine, "tools", {}).get("tender.packing_link")
+    text, words = "", {"seconds": f"{float(getattr(spec, 'timeout_s', 60) or 60):g}"}
+    which = _UNREADABLE.match(str(result.get("detail") or result.get("reason") or ""))
+    if code == "invalid_args" and which:
+        _, _, disk = which.group(1).removesuffix(" could not be read").rpartition(" ")
+        field = "tender" if which.group(1).startswith("the tender") else "panel_list"
+        text = (_pdf_problem(tender) if field == "tender" and tender.suffix == ".pdf" else "") or "unreadable"
+        words.update(which=field, file=names.text(disk), kind={"panel_list": ".xlsx"}.get(field, tender.suffix))
+    return Refusal(422, code, detail, text, **words)
+
+
 def _log_failure(job: Path, what: str, result: Dict[str, Any]) -> None:
     """The raw reason, for whoever runs the server: the server log and run-error.log in the job folder."""
     raw = str(result.get("detail") or result.get("reason") or "")[:2000]
@@ -428,15 +722,38 @@ def _log_failure(job: Path, what: str, result: Dict[str, Any]) -> None:
         _LOG.exception("web link: run-error.log not written in job %s", job.name)
 
 
-def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[str, str],
-             container_type: str = "", project_name: str = "") -> Dict[str, Any]:
-    """One linked run in ``job``: the tool through a ToolEngine, the deliverables through write_deliverable."""
+def _with_names(text: str, record: Dict[str, Any], shown: Dict[str, str]) -> str:
+    """The .json record keeps the names on disk (its statement hashes cover them) and gains the owner's names."""
+    try:
+        data = json.loads(text)
+        for key, name in shown.items():
+            data["inputs"][key]["original_name"] = record["inputs"][key]["original_name"] = name
+    except (ValueError, KeyError, TypeError):
+        return text
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[str, str], container_type: str = "",
+             project_name: str = "", *, shown: Optional[Dict[str, str]] = None, panels_per_stillage: Optional[int] = None,
+             demo: bool = False) -> Dict[str, Any]:
+    """One linked run in ``job``: the tool through a ToolEngine, the deliverables through write_deliverable.
+    ``shown``: the files' own names; ``demo``: the draft may carry the demo company."""
+    from packing_assistant.bidbook import link_view
+    from packing_assistant.bidbook.sg_facade import DEMO_BIDDER, OWN_BIDDER, bidder_scope
     from packing_assistant.office_job import job_root_scope
     from packing_assistant.runtime.tool_engine import default_engine
-    from packing_assistant.tender_packing_link import tender_text_limit
+    from packing_assistant.sandbox import guarded_write_bytes
+    from packing_assistant.tender_packing_link import LINK_FILE, tender_text_limit
 
     t0 = time.perf_counter()
-    previous = _previous_record(job.parent, job)
+    shown = shown or {"tender": tender.name, "panel_list": panel.name}
+    previous = _previous_record(job.parent, job, {"tender": (tender, shown["tender"]), "panel_list": (panel, shown["panel_list"])},
+                                container_type, panels_per_stillage)
+    before = _load_record(previous) if previous else {}
+    before_inputs = {k: dict((before.get("inputs") or {}).get(k) or {}) for k in ("tender", "panel_list")}
+    before_names = {k: str(v.get("original_name") or v.get("name") or "") for k, v in before_inputs.items()}
+    names = _Names([(tender.name, shown["tender"]), (panel.name, shown["panel_list"])]
+                   + [(str(before_inputs[k].get("name") or ""), before_names[k]) for k in before_names])
     engine = default_engine()
     run_id = f"web-link-{session}-{job.name}"
     workers = _RUN_WORKERS.get()
@@ -448,7 +765,10 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
         args["container_type"] = container_type
     if project_name:
         args["project_name"] = project_name
-    with job_root_scope(job), tender_text_limit(max_tender_text_bytes()) as text_seen:
+    if panels_per_stillage is not None:
+        args["panels_per_stillage"] = panels_per_stillage
+    with job_root_scope(job), tender_text_limit(max_tender_text_bytes()) as text_seen, \
+            bidder_scope(DEMO_BIDDER if demo else OWN_BIDDER):
         result = engine.execute("tender.packing_link", args, expert_id="bid-parse", intent="run",
                                 run_id=run_id)
     if text_seen.get("too_large"):
@@ -456,20 +776,56 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
     if not result.get("ok"):
         code = str(result.get("error_code") or "link_failed")
         _log_failure(job, "tender.packing_link", result)
-        raise Refusal(422, code, "the link did not run: " + _failure_text(code, result, engine))
+        raise _failure(code, result, engine, tender, names)
     data = result["data"]
+    record = data["record"]
+    if tender.suffix == ".pdf" and not record["clauses"] and _pdf_problem(tender) == "pdf_scan":
+        # a scan with a stamp has a little text: "no clause found" would read as an answer about the tender
+        raise Refusal(422, "invalid_args", "the link did not run: the tender PDF has almost no text (a scan)", "pdf_scan",
+                      file=shown["tender"])
     out = job / "out"
     files = []
+
+    def add(name: str) -> None:
+        files.append({"name": name, "url": f"/api/tender/link/file/{session}/{job.name}/{name}"})
+
+    def not_written(name: str, code: str = "write_failed") -> Refusal:
+        return Refusal(500, code, f"{name} could not be written on the server; the reason is in the job's log", "write_failed")
+
     for item in data.get("deliverables") or []:
-        wrote = engine.execute("write_deliverable", {"path": str(out / item["name"]), "text": item["text"]},
+        text = _with_names(item["text"], record, shown) if item["name"] == LINK_FILE else item["text"]
+        if item["name"].endswith(".md"):
+            text = names.text(text)
+        wrote = engine.execute("write_deliverable", {"path": str(out / item["name"]), "text": text},
                                intent="run", run_id=run_id)
         if not wrote.get("ok"):
             _log_failure(job, "write_deliverable " + item["name"], wrote)
-            raise Refusal(500, str(wrote.get("error_code") or "write_failed"),
-                          f"{item['name']} could not be written on the server; the reason is in the job's log")
-        files.append({"name": item["name"], "url": f"/api/tender/link/file/{session}/{job.name}/{item['name']}"})
-    record = data["record"]
+            raise not_written(item["name"], str(wrote.get("error_code") or "write_failed"))
+        add(item["name"])
+    if record.get("earlier_run_not_used"):
+        previous, record["earlier_run_not_used"] = None, before_names           # the same names, and another tender: nothing is compared
+    elif not previous:
+        latest = (_latest_with_plan(job.parent, job).get("inputs") or {})
+        if latest:
+            record["earlier_run_not_used"] = {k: str((latest.get(k) or {}).get("original_name") or (latest.get(k) or {}).get("name") or "") for k in ("tender", "panel_list")}
     changes = record.get("changes_since_previous")
+    compared = ({"job_id": previous.parent.parent.name, "tender": before_names["tender"], "panel_list": before_names["panel_list"],
+                 "time": before.get("generated_at"),
+                 # one tender, the list of another floor: that floor's Word file is as good as before
+                 "other_list": not (before_inputs["panel_list"].get("sha256") == record["inputs"]["panel_list"].get("sha256")
+                                    or _alike(shown["panel_list"], before_names["panel_list"]))} if previous else None)
+    view = {}
+    for lang in link_view.LANGS:
+        view[lang] = names.all(link_view.build_view(record, data.get("plan"), compared=compared, lang=lang))
+        name = link_view.WORD_FILES[lang]
+        body = link_view.logistics_docx(record, view[lang], tender=shown["tender"], panel_list=shown["panel_list"], lang=lang,
+                                        company=DEMO_BIDDER["legal_name"] + " (demo)" if demo else "")
+        try:
+            guarded_write_bytes(out / name, body)
+        except OSError as e:
+            _log_failure(job, "write " + name, {"error_code": "write_failed", "detail": str(e)})
+            raise not_written(name) from None
+        add(name)
     plan = record.get("plan") or None
     inputs = record["inputs"]
     counts = {k: sum(1 for s in record["statements"] if s["status"] == k) for k in ("covered", "partial", "gap", "human_required")}
@@ -478,24 +834,66 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
         "session_id": session,
         "job_id": job.name,
         "previous_job_id": previous.parent.parent.name if previous else None,
-        "reply": data.get("reply"),
-        "container": {k: record["container"].get(k) for k in ("type", "source", "clause", "reason")},
-        "clauses": [{k: c.get(k) for k in ("clause", "kinds", "text")} for c in record["clauses"]],
-        "statements": [_statement(s) for s in record["statements"]],
+        "compared_with": compared,
+        "view": view,
+        "reply": names.text(str(data.get("reply") or "")),
+        "container": names.all({k: record["container"].get(k) for k in ("type", "source", "clause", "reason")}),
+        "clauses": names.all([{k: c.get(k) for k in ("clause", "kinds", "text")} for c in record["clauses"]]),
+        "statements": names.all([_statement(s) for s in record["statements"]]),
         "counts": counts,
         "plan": ({k: plan.get(k) for k in ("container_type", "containers_used", "can_fit", "n_boxes")} if plan else None),
-        "plan_refusal": record.get("plan_refusal"),
-        "inputs": {"tender": {**inputs["tender"], "uploaded_as": uploaded.get("tender")},
-                   "panel_list": {**inputs["panel_list"], "uploaded_as": uploaded.get("panel_list")},
+        "plan_refusal": names.all(record.get("plan_refusal")),
+        # "name" is the copy on disk; "original_name" is the file as its owner calls it
+        "inputs": {"tender": {**inputs["tender"], "original_name": shown["tender"], "uploaded_as": uploaded.get("tender")},
+                   "panel_list": {**inputs["panel_list"], "original_name": shown["panel_list"], "uploaded_as": uploaded.get("panel_list")},
                    "plan": inputs["plan"]},
-        "changes_since_previous": changes,
+        "changes_since_previous": names.all(changes),
         "stale_statements": list((changes or {}).get("needs_reconfirmation") or []),
-        "withdrawn": [w.get("label") or w.get("id") for w in (changes or {}).get("withdrawn") or []],
+        "withdrawn": names.all([w.get("label") or w.get("id") for w in (changes or {}).get("withdrawn") or []]),
         "files": files,
         "confirmed_by_person": record.get("confirmed_by_person") is True,
         "submit_blocked": record.get("submit_blocked") is not False,
         "duration_ms": int((time.perf_counter() - t0) * 1000),
     }
+
+
+#: what the page of a session asks about after a reload or while it waits: its runs that wait for the session's turn,
+#: the one that is being computed, and the outcomes of the last ones. Kept in memory: a new start has no old runs.
+_ACTIVE: Dict[str, List[Dict[str, Any]]] = {}
+_FINISHED: "OrderedDict[Tuple[str, str], Dict[str, Any]]" = OrderedDict()
+KEEP_FINISHED = 20
+_STATUS_GUARD = threading.Lock()
+REF_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def _tracked(session: str, about: Dict[str, Any], run: Callable[[Callable[[], None]], Dict[str, Any]]) -> Dict[str, Any]:
+    """Runs ``run(started)`` and lets status() see it: waiting until ``started()``, then running, then its outcome."""
+    entry = {**about, "since": time.monotonic(), "running": False}
+
+    def started() -> None:
+        entry["running"] = True
+
+    def keep(status: int, body: Dict[str, Any]) -> None:
+        if about.get("ref"):
+            with _STATUS_GUARD:
+                _FINISHED[(session, about["ref"])] = {"status": status, "body": body}
+                while len(_FINISHED) > KEEP_FINISHED:
+                    _FINISHED.popitem(last=False)
+
+    with _STATUS_GUARD:
+        _ACTIVE.setdefault(session, []).append(entry)
+    try:
+        result = run(started)
+        keep(200, result)
+        return result
+    except Refusal as r:
+        keep(r.status, r.body())
+        raise
+    finally:
+        with _STATUS_GUARD:
+            _ACTIVE[session].remove(entry)
+            if not _ACTIVE[session]:
+                del _ACTIVE[session]
 
 
 def _locked_run(session: str, work) -> Any:
@@ -552,18 +950,42 @@ def _locked_run(session: str, work) -> Any:
         after_worker(0)
 
 
+def _check_pieces(job: Path, panel: Path) -> None:
+    """Four rows of 500 panels each are few rows and too many pieces: known once the list is read, and still before a
+    minute of planning. Only for a list that passed _check_rows (reading it is quick)."""
+    limit = max_plan_pieces()
+    if limit is None:
+        return
+    from packing_assistant.tools.table_mapper import parse_table_file
+
+    try:
+        pieces = (parse_table_file(str(panel)).get("reading") or {}).get("pieces") or 0
+    except Exception:  # noqa: BLE001 - a list that cannot be read is told by the run itself, with its reason
+        return
+    if pieces > limit:
+        shutil.rmtree(job, ignore_errors=True)
+        raise Refusal(413, "too_many_rows", f"the panel list has {pieces:,} pieces, more than the {limit:,} one run plans; "
+                                            "split it by floor or zone and link each part",
+                      "too_many_pieces", pieces=f"{pieces:,}", limit=f"{limit:,}")
+
+
 def _upload_job(session: str, tender: Tuple[str, str, bytes], panel: Tuple[str, str, bytes],
-                container_type: str, project_name: str) -> Dict[str, Any]:
+                container_type: str, project_name: str, panels_per_stillage: Optional[int] = None,
+                count_first: bool = False) -> Dict[str, Any]:
     t_ext, t_name, t_data = tender
     p_ext, p_name, p_data = panel
-    tender_name = _safe_name(t_name, t_ext, "tender")
-    panel_name = _safe_name(p_name, p_ext, "panel-list")
+    tender_name = _disk_name(t_name, t_ext, "tender")
+    panel_name = _disk_name(p_name, p_ext, "panel-list")
     if panel_name.lower() == tender_name.lower():
         panel_name = "panels-" + panel_name
     job = _new_job(link_root() / session)
     tender_path, panel_path = _write_input(job, tender_name, t_data), _write_input(job, panel_name, p_data)
     uploaded = {"tender": hashlib.sha256(t_data).hexdigest(), "panel_list": hashlib.sha256(p_data).hexdigest()}
-    return _run_job(session, job, tender_path, panel_path, uploaded, container_type, project_name)
+    if count_first:
+        _check_pieces(job, panel_path)
+    shown = {"tender": _shown_name(t_name, tender_name), "panel_list": _shown_name(p_name, panel_name)}
+    return _run_job(session, job, tender_path, panel_path, uploaded, container_type, project_name, shown=shown,
+                    panels_per_stillage=panels_per_stillage)
 
 
 def _once(session: str, key: Optional[str], fp: str, work):
@@ -601,11 +1023,12 @@ async def api_tender_link(request: Request):
         if length is None:
             raise Refusal(411, "length_required", "send the upload with a Content-Length header")
         if not length.isdigit() or int(length) > max_request_bytes():
-            raise Refusal(413, "too_large", f"the upload is larger than {max_request_bytes() // MB} MB in all")
+            raise Refusal(413, "too_large", f"the upload is larger than {max_request_bytes() // MB} MB in all", "request_too_large",
+                          tender_mb=f"{max_tender_bytes() / MB:g}", panel_mb=f"{max_panel_bytes() / MB:g}")
         if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
             raise Refusal(415, "multipart_required", "send multipart/form-data with the fields tender and panel_list")
         try:
-            form = await request.form(max_files=2, max_fields=6)
+            form = await request.form(max_files=2, max_fields=8)
         except Exception as e:  # noqa: BLE001 - Starlette's multipart errors: too many parts, bad framing
             raise Refusal(400, "bad_form", f"the form could not be read: {str(e)[:120]}") from None
         try:
@@ -617,9 +1040,16 @@ async def api_tender_link(request: Request):
             key_session = str(form.get("session_id") or "").strip()
             if not SESSION_RE.match(session) or session.startswith("demo-"):
                 raise Refusal(400, "bad_session", "session_id: 1-64 of A-Z a-z 0-9 _ - (not starting with demo-)")
-            container_type = str(form.get("container_type") or "").strip()
-            if container_type and not CONTAINER_RE.match(container_type):
-                raise Refusal(400, "bad_container_type", "container_type: a code such as 40HQ, or leave it empty")
+            container_type = str(form.get("container_type") or "").strip().upper()
+            if container_type and container_type not in CONTAINER_TYPES:
+                raise Refusal(400, "bad_container_type", "container_type: 20GP, 40GP, 40HQ or 45HQ, or leave it empty")
+            typed = str(form.get("panels_per_stillage") or "").strip()
+            if typed and not (re.fullmatch(r"[0-9]{1,2}", typed) and STILLAGE_PANELS[0] <= int(typed) <= STILLAGE_PANELS[1]):
+                raise Refusal(400, "bad_panels_per_stillage", "panels_per_stillage: a whole number from 1 to 30, or leave it empty",
+                              "bad_panels_per_stillage")
+            panels = int(typed) if typed else None
+            ref = str(form.get("run_ref") or "").strip()
+            ref = ref if REF_RE.match(ref) else ""
             project_name = str(form.get("project_name") or "").strip()[:120]
             tender = await _read_upload(form, "tender", TENDER_TYPES, max_tender_bytes(), "tender")
             if tender[0] == ".md" and len(tender[2]) > max_tender_text_bytes():
@@ -628,7 +1058,7 @@ async def api_tender_link(request: Request):
         finally:
             await form.close()          # the spooled upload temp files; the bytes are in memory now
         # the parsed form, not the raw bytes: a browser picks a new multipart boundary on every send
-        fp = idempotency.fingerprint(key_session, container_type, project_name,
+        fp = idempotency.fingerprint(key_session, container_type, project_name, *([panels] if panels else []),
                                      [tender[1], hashlib.sha256(tender[2]).hexdigest()],
                                      [panel[1], hashlib.sha256(panel[2]).hexdigest()])
         if key:
@@ -639,9 +1069,16 @@ async def api_tender_link(request: Request):
                 raise Refusal(422, "idempotency_key_reused", str(e)) from None
             if stored is not None:
                 return idempotency.replayed(stored)
-        return await run_in_threadpool(
-            _locked_run, session,
-            lambda: _once(key_session, key, fp, lambda: _upload_job(session, tender, panel, container_type, project_name)))
+        about = {"ref": ref, "tender": _shown_name(tender[1], "tender"), "panel_list": _shown_name(panel[1], "panel list")}
+
+        def run(started: Callable[[], None]) -> Dict[str, Any]:
+            def work() -> Dict[str, Any]:
+                started()
+                return _once(key_session, key, fp,
+                             lambda: _upload_job(session, tender, panel, container_type, project_name, panels, count_first=True))
+            return _locked_run(session, work)
+
+        return await run_in_threadpool(_tracked, session, about, run)
     except Refusal as r:
         return r.response()
 
@@ -656,7 +1093,7 @@ def _demo_job(session: str) -> Dict[str, Any]:
         panel_path = _write_input(job, panel, source[panel])
         uploaded = {"tender": hashlib.sha256(source[DEMO_TENDER]).hexdigest(),
                     "panel_list": hashlib.sha256(source[panel]).hexdigest()}
-        runs[rev] = _run_job(session, job, tender_path, panel_path, uploaded)
+        runs[rev] = _run_job(session, job, tender_path, panel_path, uploaded, demo=True)
     return {"ok": True, "synthetic": True, "session_id": session, **runs,
             "stale_statements": runs["rev_b"]["stale_statements"],
             "duration_ms": int((time.perf_counter() - t0) * 1000)}
@@ -672,15 +1109,37 @@ async def api_tender_link_demo():
         return r.response()
 
 
+@router.get("/api/tender/link/status/{session}")
+def api_tender_link_status(session: str, ref: str = ""):
+    """For the page of this session: "running" and "waiting" runs (file names, seconds so far), and with ``ref`` the
+    outcome of that run once it is there - so a reload in the middle of a run loses nothing."""
+    if not SESSION_RE.match(session):
+        return JSONResponse({"ok": False, "error_code": "not_found", "detail": "no such session"}, status_code=404)
+    with _STATUS_GUARD:
+        active = [dict(e) for e in _ACTIVE.get(session, [])]
+        finished = _FINISHED.get((session, ref)) if ref else None
+    now = time.monotonic()
+    runs = [{"ref": e.get("ref"), "tender": e.get("tender"), "panel_list": e.get("panel_list"), "running": e["running"],
+             "seconds": round(now - e["since"], 1)} for e in active]
+    return JSONResponse({"ok": True, "running": [r for r in runs if r["running"]], "waiting": [r for r in runs if not r["running"]],
+                         "finished": finished}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/api/tender/link/file/{session}/{job}/{name}")
 def api_tender_link_file(session: str, job: str, name: str):
+    from packing_assistant.bidbook.link_view import WORD_FILES
     from packing_assistant.tender_packing_link import BIDBOOK_FILE, LINK_FILE, PLAN_FILE, REPORT_FILE
 
-    if not SESSION_RE.match(session) or not JOB_RE.match(job) or name not in (REPORT_FILE, BIDBOOK_FILE, LINK_FILE, PLAN_FILE):
+    known = (REPORT_FILE, BIDBOOK_FILE, LINK_FILE, PLAN_FILE, *WORD_FILES.values())
+    if not SESSION_RE.match(session) or not JOB_RE.match(job) or name not in known:
         return JSONResponse({"ok": False, "error_code": "not_found", "detail": "no such deliverable"}, status_code=404)
     target = link_root() / session / job / "out" / name
     if not target.is_file():
         return JSONResponse({"ok": False, "error_code": "not_found", "detail": "no such deliverable"}, status_code=404)
+    if name.endswith(".docx"):
+        return Response(target.read_bytes(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Disposition": f'attachment; filename="{name}"'})
     media = "application/json" if name.endswith(".json") else "text/markdown"
     return PlainTextResponse(target.read_text(encoding="utf-8"), media_type=f"{media}; charset=utf-8",
                              headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
@@ -688,6 +1147,16 @@ def api_tender_link_file(session: str, job: str, name: str):
 
 @router.get("/demo")
 def demo_page():
-    """The English one-click page. Behind the token like every route but /, /workbench and /api/health."""
+    """The one-click page. Behind the token like every route but /, /workbench and /api/health. The HTML is English;
+    with ?lang=zh its script (/demo/page.js) puts the Chinese strings in."""
     return FileResponse(PAGES / "demo.html", media_type="text/html",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/demo/page.js")
+def demo_script():
+    """The page's script for both languages, with the strings of pages/strings.json in front of it."""
+    limits = {"rows": max_plan_rows(), "pieces": f"{max_plan_pieces() or 0:,}"}
+    head = f"window.CB_STRINGS = {json.dumps(_strings(), ensure_ascii=False)};\nwindow.CB_LIMITS = {json.dumps(limits)};\n"
+    return Response(head + (PAGES / "demo.js").read_text(encoding="utf-8"), media_type="text/javascript; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

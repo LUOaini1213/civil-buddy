@@ -15,7 +15,8 @@ headers gave the demo's 6 x 40HQ). What is read now, and how:
   asks       in English (lang="en", the tender <-> packing link) a needs-human question names the sheet row and
              the mark; the link reply names the columns it did not read; the Chinese questions are unchanged
   unchanged  the 33 table fixtures and the three demo lists parse byte-identically (sha256 of the canonical parse,
-             taken at cab9249 before the change); the demo stays 6 x 40HQ and rev B 8 x 40HQ
+             taken at cab9249 before the change); the demo stays 6 x 40HQ and rev B 8 x 40HQ. One thing is meant to
+             differ since 2026-12-24: a row without a mark is called by its sheet row ("row 2") and not M001
   mixed      examples/facade-demo/facade_panels_mixed.xlsx (SYNTHETIC: title block, typical / corner / spandrel
              panels, a bracket crate, a TOTAL row) plans 9 x 40HQ with every piece and kilogram conserved
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -61,6 +63,10 @@ def canonical_fixture_parse() -> tuple:
         r = parse_table_file(p)
         for m in r["materials"]:
             m.get("meta", {}).pop("source_path", None)
+            if re.fullmatch(r"row \d+", m["id"]):
+                # 21 rows of G3, G4, G5 and G15 have no mark column: they were M001, M002, ... and are "row 2", "row 3", ...
+                # since 2026-12-24 (a person took M001 for a mark of the list). Nothing else about them may differ.
+                m["id"] = f"M{int(m['id'][4:]) - 1:03d}"
         out[p.relative_to(ROOT).as_posix()] = {"ok": r["ok"], "materials": r["materials"], "column_map": r["column_map"],
                                                "stats": r["stats"], "errors": r["errors"]}
     text = json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
@@ -128,7 +134,10 @@ class Reading(unittest.TestCase):
         path = self.sheet("pair.xlsx", self.panels(["Panel Ref", "Nos", "W x H (mm)", "Thk (mm)", "Mass (kg)"],
                                                    lambda f: [f"UCW-{f}", 6, "1500 x 4200", 250, 450]))
         r = parse_table_file(path)
-        self.assertEqual(self.dims(r), [(250.0, 1500.0, 4200.0, 450.0, 6)] * 4)
+        # length, width, height. This was (250, 1500, 4200), the thickness as the length, while the same panel in one cell or
+        # under 宽 / 高 / 厚 was 4200 long: a corner panel took 4 containers written one way and 2 the other. The longest side
+        # is the length now, however the list writes it (24 Dec 2026)
+        self.assertEqual(self.dims(r), [(4200.0, 1500.0, 250.0, 450.0, 6)] * 4)
         self.assertEqual([m["name"] for m in r["materials"]], [f"UCW-{f}" for f in FLOORS])
         self.assertEqual(r["reading"]["name_from"], "Panel Ref")
 
@@ -222,7 +231,7 @@ class Reading(unittest.TestCase):
         self.assertTrue(en["needs_human"][0]["ask"].startswith("Row 2 (UCW-L5) has no usable weight"), en["needs_human"][0])
         self.assertEqual(en["unread_columns"], ["Self-load (kN)"])
         zh = run_plan(file_path=str(path))
-        self.assertEqual(zh["needs_human"][0]["ask"], "这一行没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。")
+        self.assertEqual(zh["needs_human"][0]["ask"], "第 2 行（UCW-L5）没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。")
         # the array path (no sheet) keeps its entries exactly as before: no sheet_row key
         self.assertNotIn("sheet_row", rows_blocking_plan([{"id": "A", "name": "a", "quantity": 1}])[0])
 
@@ -240,11 +249,13 @@ class Reading(unittest.TestCase):
             out = link.run_link(str(job / "itt.md"), str(wb_path), now="2026-09-26T00:00:00+00:00")
         finally:
             os.environ.pop("CIVIL_JOB_ROOT", None)
-        self.assertIn("No plan: missing_weight. 1 panel-list row to fix first: Row 3 (UCW-L6) has no usable weight", out["reply"])
+        self.assertIn("No plan yet. Rows of the list have no usable weight. To correct first: Row 3 (UCW-L6) has no usable weight", out["reply"])
+        self.assertNotIn("missing_weight", out["reply"])
         self.assertIn("Columns not read: 'Self-load (kN)'", out["reply"])
         self.assertEqual(out["record"]["panel_list_reading"]["unmapped_columns"], ["Self-load (kN)"])
         text = {s["kind"]: s["text"] for s in out["statements"]}["containers_used"]
-        self.assertIn("UCW-L6 (missing_weight) in row 3", text)
+        self.assertIn("Row 3 (UCW-L6) has no usable weight", text)
+        self.assertNotIn("missing_weight", text)
 
     # review of PR #68/#69, round 3 (2026-09-27) ----------------------------------------------------------------------
     def test_packaging_equipment_rows_go_to_a_person_not_into_crates(self):
@@ -315,7 +326,8 @@ class Reading(unittest.TestCase):
         head = ["Mark", "Qty", "Unit Wt (kg)", "W x H (mm)", "Thk (mm)"]
         path = self.sheet("pair_commas.xlsx", [head, ["V1", 2, 400, "1,500 x 3,900", 220], ["V2", 1, 400, "1,5 x 3", 220]])
         r = parse_table_file(path)
-        self.assertEqual(self.dims(r), [(220.0, 1500.0, 3900.0, 400.0, 2), (220.0, 0.0, 0.0, 400.0, 1)])
+        # the longest side is the length (see test_pair_cell_and_mark_as_name); a row with a size missing is not turned
+        self.assertEqual(self.dims(r), [(3900.0, 1500.0, 220.0, 400.0, 2), (220.0, 0.0, 0.0, 400.0, 1)])
 
     def test_cell_text_in_a_reply_is_quoted_file_content(self):
         from packing_assistant import tender_packing_link as link
@@ -362,6 +374,9 @@ class Reading(unittest.TestCase):
         self.assertEqual((reading["header_row"], reading["skipped_summary_rows"], reading["unmapped_columns"]),
                          (4, [{"row": 15, "text": "TOTAL"}], []))
 
+
+# what the first three users met with their own lists (24 Dec 2026); a file of its own, run with this check
+from test_panel_list_first_users import *  # noqa: E402,F401,F403
 
 if __name__ == "__main__":
     if "--numbers" in sys.argv[1:]:

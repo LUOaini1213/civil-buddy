@@ -1,5 +1,7 @@
 # 给试用的人
 
+> 只想看「招标文件 ↔ 排柜」这一项：下载[最新版本](https://github.com/LUOaini1213/civil-buddy/releases/latest)的 `civil-buddy-trial-*-windows.zip`，解压，双击 `start.bat`，不用装 Python。下面讲的是另一个包：66 岗文书工作台。
+
 本文对应 2026-09 的 **Python 工作台分发包**。Civil Buddy 用于土木企业内部讨论与文书起草，产物不是签认件。
 
 历史 `v0.4.0-workbench` 的 `civil-workbench.exe` 使用旧 Rust 服务，不包含本次 Python 工作台的全部功能。当前源码和新分发包按本文启动；本地打包不代表已经发布到 GitHub Releases。

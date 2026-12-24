@@ -115,12 +115,12 @@ class FacadeDemo(unittest.TestCase):
         first = {s["kind"]: s for s in linked["first"]["statements"]}
         self.assertEqual(linked["first"]["container"]["clause"], "4.8")
         self.assertEqual(linked["first"]["plan"]["container_type"], "40HQ")
-        self.assertEqual((first["containers_used"]["clause"], first["containers_used"]["figures"]["containers_used"]), ("4.8", 6))
-        self.assertEqual((first["gross_mass"]["clause"], first["gross_mass"]["figures"]["max_gross_kg"]), ("4.9", 6472.8))
+        self.assertEqual((first["containers_used"]["clause"], first["containers_used"]["figures"]["containers_used"]), ("4.8", 2))
+        self.assertEqual((first["gross_mass"]["clause"], first["gross_mass"]["figures"]["max_gross_kg"]), ("4.9", 11010.0))
         for kind in ("securing", "handling", "delivery_sequence", "crate_structure"):
             self.assertEqual(first[kind]["status"], "human_required", kind)
-        self.assertEqual(linked["rev_b"]["plan"]["containers_used"], 8)
-        self.assertEqual(linked["changes"]["needs_reconfirmation"], ["S2", "S3", "S6", "S7"])
+        self.assertEqual(linked["rev_b"]["plan"]["containers_used"], 3)
+        self.assertEqual(linked["changes"]["needs_reconfirmation"], ["S2", "S3", "S4", "S6", "S7"])
         self.assertTrue(linked["submit_blocked"])
         self.assertTrue(Path(linked["record"]).is_file())
         self.assertIn("since the previous run: panel list (facade_panels.xlsx -> facade_panels_rev_b.xlsx) changed", self.out.getvalue())
