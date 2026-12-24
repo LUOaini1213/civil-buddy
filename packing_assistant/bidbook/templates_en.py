@@ -1,7 +1,10 @@
 """Static English skeletons for a Singapore façade Contractor's Proposal draft.
 
 Filled by sg_facade.build_sg_facade_bidbook. No invented prices or certificates.
+The skeletons are written for the demo (a Singapore public tender). For somebody's own files own_template() takes out
+every portal, contract form, authority and scheme that this tender does not name.
 """
+import re
 
 WATERMARK = (
     "DRAFT · {legal_name} ({tag}) · Not for GeBIZ submission · "
@@ -217,3 +220,56 @@ def en_label(text, table):
             if value.startswith(prefix):
                 return english + value[len(prefix):]
     return value
+
+
+_SG = r"Singapore|S\$|(?<![A-Za-z])SGD(?![A-Za-z])|新加坡"
+_BCA = r"(?<![A-Za-z])BCA(?![A-Za-z])|Building and Construction Authority"
+#: (template, what the tender must name for the demo's wording to stay - None: never, the demo's wording, wording for
+#: somebody's own tender). A pair whose old text is gone from its template raises: a silent miss would leave the
+#: wording of another country's public tender in a stranger's draft.
+_OWN_WORDING = (
+    ("WATERMARK", None, "{legal_name} ({tag})", "{legal_name}"),
+    ("WATERMARK", r"GeBIZ", "Not for GeBIZ submission", "Not for submission"),
+    ("FORM_OF_TENDER", None, "**Tenderer (demo SME):**", "**Tenderer:**"),
+    ("FORM_OF_TENDER", _SG, "**UEN:** {uen}", "**Company registration number:** {uen}"),
+    ("FORM_OF_TENDER", _BCA, "**BCA workhead / financial grade:** {workhead}", "**Registration / grade the tender asks for:** {workhead}"),
+    ("FORM_OF_TENDER", r"PSSCOC|Public\s+Sector\s+Standard\s+Conditions",
+     "in accordance with the Public Sector\nStandard Conditions of Contract (PSSCOC) where applicable, and the Instructions to\nTenderers.",
+     "in accordance with the conditions of contract\nand the instructions to tenderers in the tender documents."),
+    ("FORM_OF_TENDER", None, "described in the Employer's Requirements", "described in the tender documents"),
+    ("FORM_OF_TENDER", _SG, "S$ [TO FILL]", "[TO FILL]"),
+    ("FORM_OF_TENDER", r"GeBIZ", "submission on GeBIZ\n", "submission\n"),
+    ("EXEC_SUMMARY", None, "{legal_name} (demo profile only) submits", "{legal_name} submits"),
+    ("EXEC_SUMMARY", None, ", a Singapore curtain-wall / building-envelope package", ""),
+    ("EXEC_SUMMARY", _BCA, "track record, BCA grades, test-report numbers", "track record, registrations, test-report numbers"),
+    ("TECHNICAL", _SG, "## 4. Technical Approach (Singapore façade)", "## 4. Technical Approach"),
+    ("TECHNICAL", _SG, "coordinated with the Architect\nand QP", "coordinated with the Architect"),
+    ("TECHNICAL", r"SS\s*654|SS\s*381|CP\s*96", "- **SS 654:2020** Code of practice for curtain walls (supersedes SS 381 / CP 96)\n",
+     "- The curtain-wall standards the tender names `[TO FILL]`\n"),
+    ("TECHNICAL", r"Green\s*Mark", "- BCA **Green Mark 2021** energy and envelope intent (U-value / SHGC to Employer's\n  specifications — values `[TO FILL]` after design)\n",
+     "- U-value / SHGC to the tender's specification — values `[TO FILL]` after design\n"),
+    ("TECHNICAL", _SG, "- Relevant Singapore Standards for glass", "- The standards the tender names for glass"),
+    ("TECHNICAL", _SG, "- Periodic façade inspection awareness under the Building Control (Periodic\n  Inspection of Buildings) regime\n", ""),
+    ("METHOD", _SG, "(Singapore site; dates `[TO FILL]`)", "(dates `[TO FILL]`)"),
+    ("METHOD", None, "3. Export packing and ocean freight (see Chapter 6 — tool evidence)", "3. Packing and transport (see Chapter 6 — tool evidence)"),
+    ("WSH", _SG, "- Workplace Safety and Health Act and subsidiary regulations; site WSH plan `[TO FILL]`", "- Work safety rules of the site; site safety plan `[TO FILL]`"),
+    ("WSH", r"(?i)bizSAFE", "- **bizSAFE** level: `[TO FILL]` (certificate number not invented)\n", ""),
+    ("WSH", r"Green\s*Mark", "waste segregation, Green Mark product data", "waste segregation, product data"),
+    ("RESOURCES", _SG, "### 8.2 Similar Singapore / regional projects", "### 8.2 Similar projects"),
+    ("RESOURCES", _BCA, "**UEN, BCA workhead and financial grade remain `[TO FILL]`. No fabricated awards.**",
+     "**Registrations remain `[TO FILL]`. No fabricated awards.**"),
+    ("RESOURCES", _SG, "S$ [TO FILL]", "[TO FILL]"),
+)
+
+
+def own_template(name: str, tender_text: str) -> str:
+    """Template ``name`` for somebody's own tender: only what this tender names stays of the Singapore wording."""
+    text = globals()[name]
+    for template, named_as, old, new in _OWN_WORDING:
+        if template != name:
+            continue
+        if old not in text:
+            raise ValueError(f"{name}: wording to replace is not in the template: {old[:60]!r}")
+        if named_as is None or not re.search(named_as, tender_text or ""):
+            text = text.replace(old, new)
+    return text

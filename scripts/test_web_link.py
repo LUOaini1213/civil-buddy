@@ -61,7 +61,8 @@ REMOTE = {"base_url": "http://remote.invalid", "client": ("192.0.2.1", 12345)}
 ITT = (EX / "facade_itt_doc.md").read_bytes()
 REV_A = (EX / "facade_panels.xlsx").read_bytes()
 REV_B = (EX / "facade_panels_rev_b.xlsx").read_bytes()
-DELIVERABLES = {"tender-packing-link.md", "bidbook.en.md", "tender-packing-link.json", "pack-plan.json"}
+DELIVERABLES = {"tender-packing-link.md", "bidbook.en.md", "tender-packing-link.json", "pack-plan.json",
+                "logistics-reply.docx", "logistics-reply.zh.docx"}
 
 
 def sha(data: bytes) -> str:
@@ -222,7 +223,8 @@ class UploadTests(Case):
         for f in d["files"]:
             got = self.client.get(f["url"], headers=BEARER)
             self.assertEqual(200, got.status_code, f["url"])
-            self.assertEqual((job / "out" / f["name"]).read_text(encoding="utf-8"), got.text)
+            stored = (job / "out" / f["name"]).read_bytes()
+            self.assertEqual(stored if f["name"].endswith(".docx") else stored.replace(b"\r\n", b"\n"), got.content)
         record = json.loads((job / "out" / "tender-packing-link.json").read_text(encoding="utf-8"))
         self.assertIs(True, record["submit_blocked"])
         self.assertIs(False, record["confirmed_by_person"])
