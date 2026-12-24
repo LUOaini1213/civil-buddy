@@ -10,13 +10,13 @@
 
 - 给它招标文件和构件清单，它读物流条款、排柜、写回复草稿，每句话对得上条款和数字。
 - 清单改了，标出回复里要重新核对的句子。
-- 中英文招标文件都能读，回复草稿是英文的。
+- 中英文招标文件和清单都能读；网页和 Word 回复草稿有中文，也有英文。
 
 **What it does**
 
 - Give it a tender and a panel list: it reads the logistics clauses, plans the containers and drafts a reply in which each sentence points to a clause and a figure.
 - When the list changes, it marks the sentences you must check again.
-- It reads English and Chinese tenders; the draft reply is in English.
+- It reads English and Chinese tenders and lists; the page and the draft reply (Word) come in both languages.
 
 **要知道的 · Good to know**
 

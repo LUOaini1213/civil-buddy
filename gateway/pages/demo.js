@@ -61,10 +61,10 @@
     view.statements.forEach(function (s) {
       function cell(i, cls, children) { return el("td", { cls: cls, "data-head": heads[i] }, children); }
       body.appendChild(el("tr", s.stale ? { cls: "stale" } : {}, [
-        cell(0, "", [el("strong", { text: s.id })]),
-        cell(1, "c-clause", [s.clause]),
-        cell(2, "", [s.title]),
-        cell(3, "", [el("span", { cls: "badge " + s.status, text: s.status_label }), s.stale ? el("br") : null,
+        cell(0, "short", [el("strong", { text: s.id })]),
+        cell(1, "c-clause short", [s.clause]),
+        cell(2, "c-check short", [s.title]),
+        cell(3, "short", [el("span", { cls: "badge " + s.status, text: s.status_label }), s.stale ? " " : null,
                      s.stale ? el("span", { cls: "badge again", text: t("stale") }) : null]),
         cell(4, "c-text", [
           long(s.text, 420),

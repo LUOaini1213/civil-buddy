@@ -30,6 +30,10 @@ RUNTIME_SHA256 = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd
 APP_PATHS = ("gateway", "packing_assistant", "contract", "demo/kb", "examples/facade-demo", "frontend", "knowledge", "knowledge_base",
              "workbench/seed.json", "trial/start_trial.py", "trial/requirements.txt", "LICENSE")
 SAMPLES = ("facade_itt_doc.md", "facade_panels.xlsx", "facade_panels_rev_b.xlsx")
+SAMPLES_ZH = ("中文-招标文件节选.docx", "中文-构件清单A.xlsx", "中文-构件清单B.xlsx")        # trial/make_samples.py
+#: Windows opens paths of up to 259 characters. start.bat refuses a folder whose path is longer than MAX_HOME; what the
+#: program writes below it (output, session, job, file) needs up to 126, so no file of the pack may need more than the rest.
+MAX_HOME = 130
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
 
 
@@ -107,6 +111,8 @@ def build(version: str, out: Path, local_runtime: Path | None) -> Path:
         (stage / "samples").mkdir()
         for sample in SAMPLES:
             (stage / "samples" / sample).write_bytes(z.read(f"examples/facade-demo/{sample}"))
+        for sample in SAMPLES_ZH:
+            (stage / "samples" / sample).write_bytes(z.read(f"trial/samples/{sample}"))
     if b"\r\n" not in (stage / "start.bat").read_bytes():
         raise SystemExit("start.bat lost its Windows line ends")
 
@@ -117,6 +123,9 @@ def build(version: str, out: Path, local_runtime: Path | None) -> Path:
     (stage / "THIRD_PARTY.txt").write_text("\r\n".join(notice + [f"{r['name']} {r['version']}: {r['licence']}" for r in rows]) + "\r\n", encoding="utf-8", newline="")
 
     files = sorted(p for p in stage.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+    deepest = max((str(p.relative_to(stage)) for p in files), key=len)
+    if MAX_HOME + len(deepest) > 259:
+        raise SystemExit(f"{deepest} is too long for a folder path of {MAX_HOME} characters; lower the limit in start.bat and here")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for path in files:
             z.write(path, path.relative_to(out).as_posix())

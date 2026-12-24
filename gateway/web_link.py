@@ -72,7 +72,8 @@ MAX_PANEL_ROWS = 5000
 #: cells of a panel list: 5,000 rows of 20 columns. A few rows of 16,000 columns cost openpyxl as much as many rows.
 MAX_PANEL_CELLS = 100_000
 #: filled rows of one sheet that one run plans. The cap above protects the reader; this one the person: 400 different
-#: rows are planned in about half a minute, 600 and more run into the 60 s limit of the tool. Refused before the run.
+#: rows are planned in about half a minute, many more run into the 60 s limit of the tool. Refused before the run.
+#: The engine's own tested limits (tools/packing.py MAX_ROWS, MAX_PIECES) go first where it states them.
 MAX_PLAN_ROWS = 400
 #: what the page offers as container type (the planner knows no other)
 CONTAINER_TYPES = ("20GP", "40GP", "40HQ", "45HQ")
@@ -124,10 +125,21 @@ def max_panel_rows() -> int:
 
 
 def max_plan_rows() -> int:
+    from packing_assistant.tools import packing
+
+    default = int(getattr(packing, "MAX_ROWS", MAX_PLAN_ROWS))
     try:
-        return max(1, int(os.getenv("CIVIL_LINK_MAX_PLAN_ROWS") or MAX_PLAN_ROWS))
+        return max(1, int(os.getenv("CIVIL_LINK_MAX_PLAN_ROWS") or default))
     except ValueError:
-        return MAX_PLAN_ROWS
+        return default
+
+
+def max_plan_pieces() -> Optional[int]:
+    """Pieces one run plans, as the engine states it; None while it states no limit."""
+    from packing_assistant.tools import packing
+
+    limit = getattr(packing, "MAX_PIECES", None)
+    return int(limit) if limit else None
 
 
 def max_request_bytes() -> int:
@@ -233,7 +245,7 @@ def _disk_name(filename: str, ext: str, fallback: str) -> str:
     """The name of the copy on disk. A client name that had to be changed gets a short mark of the original, so
     "清单A.xlsx" and "清单乙A.xlsx" stay two files, and the plain name can be told from any word of the tender."""
     safe, shown = _safe_name(filename, ext, fallback), _shown_name(filename, fallback + ext)
-    if safe == shown:
+    if safe == shown and len(safe) <= 45:       # a deep project folder has little room left for a path
         return safe
     return f"{safe[: -len(ext)][:40].rstrip('._-') or fallback}-{hashlib.sha256(shown.encode('utf-8')).hexdigest()[:6]}{ext}"
 
@@ -874,8 +886,28 @@ def _locked_run(session: str, work) -> Any:
         after_worker(0)
 
 
+def _check_pieces(job: Path, panel: Path) -> None:
+    """Four rows of 500 panels each are few rows and too many pieces: known once the list is read, and still before a
+    minute of planning. Only for a list that passed _check_rows (reading it is quick)."""
+    limit = max_plan_pieces()
+    if limit is None:
+        return
+    from packing_assistant.tools.table_mapper import parse_table_file
+
+    try:
+        pieces = (parse_table_file(str(panel)).get("reading") or {}).get("pieces") or 0
+    except Exception:  # noqa: BLE001 - a list that cannot be read is told by the run itself, with its reason
+        return
+    if pieces > limit:
+        shutil.rmtree(job, ignore_errors=True)
+        raise Refusal(413, "too_many_rows", f"the panel list has {pieces:,} pieces, more than the {limit:,} one run plans; "
+                                            "split it by floor or zone and link each part",
+                      "too_many_pieces", pieces=f"{pieces:,}", limit=f"{limit:,}")
+
+
 def _upload_job(session: str, tender: Tuple[str, str, bytes], panel: Tuple[str, str, bytes],
-                container_type: str, project_name: str, panels_per_stillage: Optional[int] = None) -> Dict[str, Any]:
+                container_type: str, project_name: str, panels_per_stillage: Optional[int] = None,
+                count_first: bool = False) -> Dict[str, Any]:
     t_ext, t_name, t_data = tender
     p_ext, p_name, p_data = panel
     tender_name = _disk_name(t_name, t_ext, "tender")
@@ -885,6 +917,8 @@ def _upload_job(session: str, tender: Tuple[str, str, bytes], panel: Tuple[str, 
     job = _new_job(link_root() / session)
     tender_path, panel_path = _write_input(job, tender_name, t_data), _write_input(job, panel_name, p_data)
     uploaded = {"tender": hashlib.sha256(t_data).hexdigest(), "panel_list": hashlib.sha256(p_data).hexdigest()}
+    if count_first:
+        _check_pieces(job, panel_path)
     shown = {"tender": _shown_name(t_name, tender_name), "panel_list": _shown_name(p_name, panel_name)}
     return _run_job(session, job, tender_path, panel_path, uploaded, container_type, project_name, shown=shown,
                     panels_per_stillage=panels_per_stillage)
@@ -977,7 +1011,7 @@ async def api_tender_link(request: Request):
             def work() -> Dict[str, Any]:
                 started()
                 return _once(key_session, key, fp,
-                             lambda: _upload_job(session, tender, panel, container_type, project_name, panels))
+                             lambda: _upload_job(session, tender, panel, container_type, project_name, panels, count_first=True))
             return _locked_run(session, work)
 
         return await run_in_threadpool(_tracked, session, about, run)
