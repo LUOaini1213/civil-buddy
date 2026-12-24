@@ -145,6 +145,11 @@ class FirstLine(unittest.TestCase):
         # an English reply to a Chinese tender: the words that are missing are marked, not left in the sentence
         self.assertEqual(["We will comply with Clause 7.1: [translate: 分包商应提前48小时书面通知总包每批到货时间。] [confirm: logistics]"],
                          said("7.1 分包商应提前48小时书面通知总包每批到货时间。"))
+        chinese = good_record()
+        chinese["clauses"][1]["text"] = "3.2.5 每个集装箱装载后的总重不得超过 24 吨。"
+        for record, there in ((chinese, True), (good_record(), False)):
+            with zipfile.ZipFile(io.BytesIO(link_view.logistics_docx(record, self.view(record, plan_with(READING)), tender="T.docx", panel_list="P.xlsx"))) as z:
+                self.assertEqual(there, "the program does not translate them" in z.read("word/document.xml").decode("utf-8"))
         # a paragraph without a number is not named by its first words and then quoted
         self.assertEqual(["We will comply with this requirement: “Panels shall be kept dry at all times.” [confirm: logistics]"],
                          said("Panels shall be kept dry at all times.", cite='the paragraph "Panels shall be kept dry at all times."'))

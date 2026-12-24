@@ -1354,6 +1354,8 @@ def logistics_docx(record: Dict[str, Any], view: Dict[str, Any], *, tender: str,
     doc.heading(w["paste"])
     ready = [s["reply"] for s in view["statements"] if s.get("reply")]
     doc.paragraph(w["paste_note"] if ready else w["no_paste"])
+    if any("[translate: " in sentence for sentence in ready):
+        doc.paragraph("[translate: ...] holds the tender's own words in Chinese: the program does not translate them.")
     for sentence in ready:
         doc.paragraph(sentence)
     doc.heading(w["reply"])
