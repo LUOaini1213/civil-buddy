@@ -563,7 +563,7 @@ def _cn_field(raw: Any) -> Optional[Tuple[str, int]]:
         return None
     if _is_cn_thickness(raw):
         return THICKNESS, 74
-    bare = re.sub(r"(?<=[\u4e00-\u9fff])[a-z]$", "", s)            # 单重G
+    bare = re.sub(r"(?<=[\u4e00-\u9fff])[a-z]{1,2}$", "", s)        # 单重G, 单重U.W.
     if _CN_WEIGHT_RE.match(bare):
         return "weight_kg", 78
     if _CN_MARK_RE.search(s) and not _CN_NOT_MARK_RE.search(s):
@@ -575,7 +575,7 @@ def _schedule_word_field(raw: Any) -> Optional[Tuple[str, int]]:
     """Whole-word rules for a header nothing else mapped."""
     words, inside = _header_words(raw), set(_bracket_words(raw))
     ws = set(words)
-    if _WEIGHT_WORDS & ws or words[:2] in (["g", "w"], ["n", "w"]):
+    if _WEIGHT_WORDS & ws or words[:2] in (["g", "w"], ["n", "w"]) or words == ["u", "w"] and _WEIGHT_UNIT_WORDS & inside:           # "U.W. (kg)"
         return ("total_weight_kg", 76) if _TOTAL_WORDS & ws and not _PER_PIECE_RE.search(_plain_header(raw)) else ("weight_kg", 74)
     # "KG/PC", "KGS", "Total kg", "Unit (kg)", "Each (t)": the unit alone says that it is a weight
     said = ws - _WEIGHT_UNIT_WORDS
@@ -770,8 +770,51 @@ def _own_sizes_first(found: Dict[str, List[Tuple[int, str]]]) -> Dict[str, List[
     return out
 
 
+# ---- the column with the marks ----------------------------------------------------------------------------------------
+# "Panel Type", "Item No.", "Tag", "Assembly Mark", 板块类型, 玻璃编号: 68 of 125 headers that people use were not known, and a
+# list in which every figure was found was refused. No list of names is complete, so the words only say how likely a column
+# is; its cells decide (short texts, another one in most rows), and the reading says which column was taken.
+_KIND_OF_MARK = {"mark", "marks", "marking", "markings", "mk", "mks"}
+_KIND_OF_ID = {"tag", "tags", "ref", "refs", "reference", "id", "ids", "identification", "code", "codes", "no", "nos", "nr", "number", "num", "name"}
+_KIND_OF_TYPE = {"type", "types", "typ", "model"}
+_THE_PANEL = {"panel", "panels", "unit", "units", "module", "modules", "element", "elements", "facade", "cw", "curtain", "wall", "unitised", "unitized"}
+_OTHER_GOODS = {"assembly", "component", "part", "piece", "member", "item", "product", "material", "cladding", "window", "door", "louvre", "louver", "stone", "grc", "sku", "article"}
+_LAST_RESORT = {"glass", "glazing", "drawing", "dwg", "position", "pos", "crate", "case", "box", "package", "pkg", "stillage", "rack", "bundle", "pallet"}
+_CN_MARK_LIKE_RE = re.compile(r"编号|号$|标识|标记|型号?$|类型|种类|^(?:板块|单元板?块?|构件|组件)$")
+_CN_NO_MARK_RE = re.compile(r"项目|工程|合同|招标|投标|订单|批|楼|层|区|轴|车|厂家|供应商|文件|编制|序|行号|日期|电话|柜号")
+
+
+@lru_cache(maxsize=4096)
+def _mark_header(raw: str) -> int:
+    """How surely the header stands over the marks of the pieces: 6 "Panel Mark", 5 "Marks", "Unit ID", 4 "Panel Type", 3 "Tag", 2
+    "Item No.", "Assembly", 1 "Glass Ref", "Drawing No.", "Crate No." (when nothing else names the pieces), 0 for any other."""
+    if not raw or _PLACED_RE.search(raw) or _is_statement(raw):
+        return 0
+    counts, low = _count_header(raw), unicodedata.normalize("NFKD", _plain_header(raw)).encode("ascii", "ignore").decode()
+    if counts and counts[1] or (_field_of(raw) or ("id",))[0] not in ("id", "name", "part_no", "category", "spec"):
+        return 0
+    cn = "".join(re.findall(r"[\u4e00-\u9fff]", re.sub(r"\([^)]*\)", "", _plain_header(raw))))
+    if cn:
+        if _CN_NO_MARK_RE.search(cn) or not _CN_MARK_LIKE_RE.search(cn):
+            return 0
+        return 1 if re.search(r"玻璃|图|材料|箱|架|包", cn) else 5 if re.search(r"(?:板块?|单元|构件|组件).*(?:编号|号|标)", cn) else 4 if re.search(r"板块?|单元|构件|组件", cn) else 3
+    words = [w for w in _WORD_SPLIT.split(re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", low)) if w and w not in ("of", "the", "s", "n", "new")]
+    said = set(words)
+    if not said or said - _KIND_OF_MARK - _KIND_OF_ID - _KIND_OF_TYPE - _THE_PANEL - _OTHER_GOODS - _LAST_RESORT or said <= {"no", "nos", "nr", "number", "num", "wall"}:
+        return 0
+    if said & _LAST_RESORT:
+        return 1
+    if said & _KIND_OF_MARK:
+        return 6 if said & _THE_PANEL else 5
+    if said & _THE_PANEL:
+        return 5 if said & _KIND_OF_ID else 4 if said & _KIND_OF_TYPE else 3
+    return 2 if said & (_OTHER_GOODS | _KIND_OF_TYPE) else 3
+
+
 def _rank(std: str, raw: str) -> Tuple[int, ...]:
     """What goes before the score when two headers give the same field."""
+    if std == "id":
+        return (0 if _norm_header(raw) in _SERIAL_KEYS else 2 if _mark_header(raw) in (5, 6) and re.search(r"(?<![a-z])(?:marks?|mk)(?![a-z])|编号|板号", _plain_header(raw)) else 1,)
     if std == "quantity":
         return (_COUNT_RANK[(_count_header(raw) or ("plain", True))[0]],)
     if std in ("weight_kg", "total_weight_kg"):
@@ -1568,6 +1611,65 @@ def _with_product(rows: Iterable[Dict[str, Any]], product: Optional[Tuple[str, s
     return [{**r, product[0]: _pieces_in_packs(r, product)} if r else r for r in rows] if product else list(rows)
 
 
+def _settle_mark(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: _Columns) -> None:
+    """The column that names the pieces, when no header is known for it or the one that is only counts the rows. "序号 | 编号":
+    编号 is the mark. "Item | Unit Type", "Type | Description" with the same description in every row: the type. Where no header
+    says it, and exactly one column is left with a short text in every row, that one holds the marks. Said each time."""
+    if not cargo:
+        return
+
+    def cells(h: str) -> List[str]:
+        return [_cell_string(r.get(h)) if _written(r.get(h)) else "" for r in cargo]
+
+    def counts_rows(h: str) -> bool:
+        numbers = [x for x in cells(h) if x]
+        return all(re.fullmatch(r"\d+(?:\.0)?", x) for x in numbers) and (len(numbers) < 2 or _is_serial([int(float(x)) for x in numbers]))
+
+    ids, names = [h for _o, h in found.get("id") or []], [h for _o, h in found.get("name") or []]
+    known = ids[0] if ids and not (_norm_header(ids[0]) in _SERIAL_KEYS or counts_rows(ids[0]) and len(cargo) > 1 and _mark_header(ids[0]) < 5) else None
+    if known:
+        return
+    if found.get("part_no"):
+        if ids and any(re.search(r"[^\W\d_]", x) for x in cells(found["part_no"][0][1])):
+            found.pop("id")                 # "序号 | 图号 | 名称": the drawing number names the piece, 1, 2, 3 does not
+        return
+    name = names[0] if names and not counts_rows(names[0]) else None
+    used = {items[0][1] for std, items in found.items() if items and (std == "quantity" or _is_measure(std))}
+
+    def short(x: str) -> bool:
+        return len(x) <= 40 and bool(re.search(r"\w", x)) and not re.fullmatch(r"\d{4}-\d\d-\d\d.*", x) and _joined_sizes(x) < 2
+
+    def likely(h: str) -> int:
+        """The score of the header when its cells can be marks, else 0."""
+        rank, written = _mark_header(h), [x for x in cells(h) if x]
+        if not rank or h in used or h in (name, *ids) or not written or not cells(h)[0] or not all(map(short, written)) or counts_rows(h) and len(cargo) > 1:
+            return 0
+        different = len(set(written))
+        if rank < 4 and (len(written) < len(cargo) or rank == 1 and different < len(cargo) or all(_unit_kind(x) for x in written)):
+            return 0
+        return rank if not name or different > len(set(cells(name))) and different >= 0.5 * len(cargo) and all(re.search(r"\d", x) for x in written) else 0
+
+    ranked = sorted((h for h in headers if h and likely(h)), key=lambda h: (-likely(h), -len(set(cells(h))), list(headers).index(h)))
+    mark = ranked[0] if ranked else None
+    if not mark and not name and not found.get("category") and not found.get("spec"):
+        left = [h for h in headers if h and h not in used and h not in ids and all(x and short(x) and re.search(r"[^\W\d_]", x) for x in cells(h)) and not all(_unit_kind(x) for x in cells(h))]
+        says_other = _count_header(left[0]) or _field_of(left[0]) or _NO_MARK_HEADER_RE.search(_plain_header(left[0])) if len(left) == 1 else True
+        mark = left[0] if not says_other else None
+    if not mark:
+        return
+    for std in [k for k, items in found.items() if any(h == mark for _o, h in items) or k == "name" and not name]:
+        found[std] = [(o, h) for o, h in found[std] if h != mark and not (std == "name" and not name)]
+        if not found[std]:
+            del found[std]
+    found["id"] = [(list(headers).index(mark), mark)]
+    out.say("mark_column_used", mark, [])
+
+
+#: a column of texts that is no mark even when it is the only one: where and when the panels go, how they look
+_NO_MARK_HEADER_RE = re.compile(r"(?<![a-z])(?:floors?|levels?|lvl|storeys?|zones?|areas?|towers?|blocks?|grids?|elevations?|locations?|facing|dates?|status|remarks?|notes?|comments?|colou?rs?|finish|"
+                                r"delivery|shipment|batch|lot|trips?|trucks?|lorr(?:y|ies)|hand|contents?|project|supplier|rev(?:ision)?)(?![a-z])|楼|层|区|栋|轴|立面|位置|日期|状态|备注|说明|颜色|表面|批|车|项目|工程|供应商|厂家")
+
+
 def _settle_quantity(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: _Columns,
                      unit: Tuple[str, str] = ("", "")) -> None:
     """The one column that counts the pieces to pack. A total goes before the pieces of one floor, a plain "Qty" before
@@ -1819,6 +1921,10 @@ def _settle_weight(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
             of_row.append(h)
     one = ones[0] if ones else None
     of_the_row = rows
+    # "Unit Wt | Total Net Wt | Total Gross Wt": what is loaded is the gross weight, and only the row gives it
+    gross = [h for h in rows if _weight_kind(h) > 1] if one and _weight_kind(one) < 2 else []
+    if gross and all(b * q < a <= 1.6 * b * q for a, b, q in zip(kg[gross[0]], kg[one or ""], pieces) if a and b and q):
+        one, of_the_row = None, gross
     if one:
         fits = [h for h in rows if _products_fit(kg[h], kg[one], pieces) or _alike(kg[h], kg[one], 0.01)]
         # a total that is the net weight of the row says nothing about the gross weight that is used
@@ -1832,7 +1938,8 @@ def _settle_weight(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
     left = [h for h in headers if h in {*kg, *parts} and h not in (one, row)]
     out.weighed_parts = parts
     pieced = [_kilograms(cargo, h, pieces) for h in parts]
-    other_kind = any(_weight_kind(h) * _weight_kind(one or str(row)) < 0 for h in left if h not in parts)         # gross was chosen, or net
+    basis = _weight_kind(row or str(one))
+    other_kind = any(abs(_weight_kind(h)) > 1 and _weight_kind(h) * basis <= 0 for h in left if h not in parts)     # gross was chosen, or net
     if row and not one and len(parts) > 1 and any(q and q > 1 for q in pieces) and any(kg[row]) and all(
             t is not None and abs(sum(x or 0.0 for x in xs) - t) <= 0.01 * t + 0.5 for t, *xs in zip(kg[row], *pieced)):
         out.adds_parts = parts          # "Glass 300 | Frame 150 | Total 450": the total of one panel, or of the row?
@@ -2015,6 +2122,7 @@ def _settle_columns(headers: Sequence[Any], rows: Sequence[Dict[str, Any]], hidd
         found = {std: sorted(items, key=lambda item: item[1] in unseen) for std, items in found.items()}
     cargo = _cargo_rows(rows, _assemble({std: items[0] for std, items in found.items()}))
     _settle_name(found, cargo)
+    _settle_mark(found, texts, cargo, out)
     _settle_quantity(found, texts, cargo, out, packed)
     cargo = _with_product(cargo, out.product)
     _settle_floors(found, texts, cargo, out)
@@ -2556,7 +2664,7 @@ def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Seque
             "没有找到表头。清单需要一行列名，例如：板块编号、数量、单重(kg)、长(mm)、宽(mm)、厚(mm)。")
         return missing
     if name_from is None and "name" not in std_to_raw:
-        texty = next((h for h in unread if sum(1 for r in rows if re.search(r"[^\W\d_]", str(r.get(h) or ""))) * 2 > len(rows)), None)
+        texty = max((h for h in unread if _mark_header(h) and any(_written(r.get(h)) for r in rows)), key=_mark_header, default=None) or next((h for h in unread if sum(1 for r in rows if re.search(r"[^\W\d_]", str(r.get(h) or ""))) * 2 > len(rows)), None)
         en = f"Rename the column {_cell_words(texty)} to 'Panel Mark' if it holds the mark." if texty else "Rename the column that holds it to 'Panel Mark'."
         zh = f"如果 {_cell_words(texty)} 一列是编号，请把表头改成“板块编号”。" if texty else "请把那一列的表头改成“板块编号”。"
         add("mark", "missing_mark_column", "No column with the panel mark or name was found. " + en + not_read[0], "没有找到板块编号或名称列。" + zh + not_read[1])
@@ -2702,6 +2810,8 @@ def _column_notes(settled: _Columns, cargo: Sequence[Dict[str, Any]], hidden: Se
             if left:
                 en += "; " + _and_list_of([f"{_cell_words(h)} ({pieces(h)})" for h in left]) + f" {verb} not"
                 zh += "，没有用 " + "、".join(f"{_cell_words(h)}（{pieces(h)}）" for h in left)
+        elif code == "mark_column_used":
+            en, zh = f"The column {name} is taken as the panel mark", f"把 {name} 一列当作板块编号"
         elif code == "quantity_is_product":
             en, zh = f"The number of pieces is {_cell_words(left[0])} x {_cell_words(left[1])} in each row ({pieces(used)} in all)", f"件数按每行的 {_cell_words(left[0])} × {_cell_words(left[1])} 算（合计 {pieces(used)} 件）"
         elif code == "packages_are_pieces":
@@ -4104,6 +4214,22 @@ def _stacked_header(head: Sequence[str], below: Sequence[Any]) -> Optional[List[
     return joined if worth(joined) > worth(head) else None
 
 
+def _twin_header(head: Sequence[Any], below: Sequence[Any]) -> Optional[List[str]]:
+    """The header twice, in English and in Chinese: "Panel Mark | Qty | Width (mm)" over 板块编号 | 数量 | 宽(mm). It is one header,
+    "板块编号 Panel Mark", as when both words stand in one cell. The Chinese words go first, whichever row they stand in."""
+    rows = [["" if _is_empty(c) else str(c).strip() for c in row or ()] for row in (head, below)]
+    width = max(map(len, rows))
+    top, sub = (row + [""] * (width - len(row)) for row in rows)
+    both = [j for j in range(width) if top[j] and sub[j]]
+    if len(both) < 3 or len(both) < 0.8 * max(sum(map(bool, top)), sum(map(bool, sub))) or any(_is_figure(c) for c in sub if c):
+        return None
+    chinese = [sum(1 for j in both if re.search(r"[\u4e00-\u9fff]", row[j])) / len(both) for row in (top, sub)]
+    if sorted(chinese)[0] > 0.2 or sorted(chinese)[1] < 0.6 or min(len(_header_cells(top)), len(_header_cells(sub))) < 2:
+        return None
+    first, second = (top, sub) if chinese[0] > chinese[1] else (sub, top)
+    return [f"{a} {b}".strip() for a, b in zip(first, second)]
+
+
 #: what may stand in a row of units; the label of the row ("Units", 单位) and the unit of a column that is not read as well
 _IN_UNIT_ROW_RE = re.compile(rf"[(\[【]?(?:{_UNIT_WORD}|{_COUNT_UNIT_WORD}|m2|m3|sq\.?\s*m|sqm|cbm|kn|kg/(?:m2|sqm|m|pcs?|ea|件|块)|t/(?:pcs?|件|块)|平方米|units?|uom|单位|ref\.?|-|—|\"|')\.?[)\]】]?", re.I)
 
@@ -4154,7 +4280,13 @@ def _read_header(data: Sequence[Sequence[Any]], h: int, ranges: Optional[Sequenc
     def units_at(k: int) -> Optional[Dict[int, str]]:
         return _unit_row(data[k], labels) if k < len(data) else None
 
-    if not units_at(start):
+    twin = _twin_header(data[h], data[start]) if start < len(data) and not units_at(start) else None
+    twin_above = _twin_header(data[h - 1], data[h]) if h and not twin else None
+    if twin:
+        labels, start = twin, start + 1
+    elif twin_above:
+        labels, top = twin_above, h - 1
+    elif not units_at(start):
         below = _two_row_header(ranges, data, h)
         if below:
             labels, start = below, h + 2
@@ -4576,6 +4708,9 @@ def _fill_merged(data: List[Any], ranges: Sequence[Tuple[int, int, int, int]], p
     the figure of each: that is returned as a question. Returns (assumptions, merged figures to ask about)."""
     colmap, headers, (first, last) = build_column_map(part.names), part.names, part.columns
     std = [colmap.get(h, "") if h else "" for h in headers]
+    if not any(s in ("id", "name", "part_no") for s in std):         # "Panel Type" merged over its floors: the marks (_settle_mark)
+        likely = max((h for h in headers if h), key=_mark_header, default="")
+        std = ["id" if h and h == likely and _mark_header(h) > 1 else s for h, s in zip(headers, std)]
 
     def kind(j: int) -> str:
         s = std[j] if j < len(std) else ""
@@ -4658,6 +4793,23 @@ def _looks_like_list(data: Sequence[Sequence[Any]]) -> Tuple[bool, int]:
     return listed and any(any(_is_number_cell(c) for c in r) for r in body), rows
 
 
+def _gives_sizes(data: Sequence[Sequence[Any]]) -> bool:
+    """Whether a sheet that reads as a list has a column for the size of its panels."""
+    labels, _top, _start = _read_header(data, _choose_header_row(data), None)
+    return any(std in _SIZE_KEYS or std == "__dims__" or std.startswith(PAIR_PREFIX) for std in build_column_map(labels).values()) or any(
+        sum(1 for c in row if _joined_sizes(c) > 1) for row in data[:HEADER_SCAN_LIMIT] if row)
+
+
+def _sheet_pieces(data: Sequence[Sequence[Any]]) -> Optional[int]:
+    """The pieces that a summary adds up to, without its total rows; None when it counts none."""
+    labels, _top, start = _read_header(data, _choose_header_row(data), None)
+    count = next((labels.index(h) for h, std in build_column_map(labels).items() if std == "quantity"), None)
+    if count is None:
+        return None
+    rows = [r for r in _checked(data[start:]) if r and len(r) > count and not any(isinstance(v, str) and _reads_as_total(v) for v in r)]
+    return sum(n for state, n in (_quantity_cell(r[count]) for r in rows) if state == "ok")
+
+
 #: the other sheets of the program's own "materials" workbook (test/benchmarks/excel): not a second panel list
 _WORKBOOK_SHEETS = {"boxes", "container", "containers"}
 
@@ -4680,7 +4832,13 @@ def load_xlsx(path: PathLike, sheet: Optional[str] = None) -> List[Dict[str, Any
         looks = {title: _looks_like_list(values) for title, values in contents.items()}
         lists = [title for title, (listed, _n) in looks.items() if listed and not (ws.title == "materials" and title.lower() in _WORKBOOK_SHEETS)]
         opened = ws.title
-        if named is None and not looks[ws.title][0] and lists:
+        # 明细 and 汇总, "Panel List" and "Summary": the sheet without sizes sums the other one up, it is no second list
+        sums_up = [] if named or len(lists) < 2 else [title for title in lists if not _gives_sizes(contents[title])]
+        if 0 < len(sums_up) < len(lists):
+            lists = [title for title in lists if title not in sums_up]
+        else:
+            sums_up = []
+        if named is None and (not looks[ws.title][0] or ws.title in sums_up) and lists:
             ws = next(x for x in sheets if x.title == lists[0])
         title = ws.title
         ranges, hidden_rows, hidden_columns = _sheet_layout(ws)
@@ -4695,7 +4853,17 @@ def load_xlsx(path: PathLike, sheet: Optional[str] = None) -> List[Dict[str, Any
     _LAST_READING.update({"sheet": title,
                           "sheets_not_read": [{"name": t, "rows": n, "looks_like_list": listed and (t in lists or t == title)}
                                               for t, (listed, n) in looks.items() if t != title and n]})
-    if named is None and title != opened:
+    if sums_up:
+        counted = {t: _sheet_pieces(contents[t]) for t in sums_up}
+        read_pieces = _LAST_READING.get("pieces")
+        differs = {t: n for t, n in counted.items() if n and n != read_pieces}
+        _LAST_READING["assumptions"] = [_assumption(
+            "summary_sheet_not_read", [], f"The sheet{'s' if len(sums_up) > 1 else ''} {_and_list(sums_up)} give{'' if len(sums_up) > 1 else 's'} no sizes and "
+            f"{'were' if len(sums_up) > 1 else 'was'} not read; the panels are on {_cell_words(title)}."
+            + "".join(f" {_cell_words(t)} counts {n:,} pieces, and the rows read add up to {read_pieces:,}." for t, n in differs.items()),
+            f"工作表 {_and_list(sums_up, True)} 没有尺寸，没有读；板块按 {_cell_words(title)} 读。" + "".join(
+                f"{_cell_words(t)} 写的是 {n:,} 件，读到的各行加起来是 {read_pieces:,} 件。" for t, n in differs.items()), check=bool(differs)), *(_LAST_READING.get("assumptions") or [])]
+    if named is None and title != opened and opened not in sums_up:
         _LAST_READING["assumptions"] = [_assumption(
             "sheet_chosen", [], f"The sheet {_cell_words(opened)} is not a panel list, so the sheet {_cell_words(title)} was read.",
             f"工作表 {_cell_words(opened)} 不是板块清单，读的是 {_cell_words(title)}。"), *(_LAST_READING.get("assumptions") or [])]
