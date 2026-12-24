@@ -279,7 +279,8 @@ _HANDLING_LABELS = (
     (r"(?:rubber|foam|timber|felt)\s+(?:pads?|strips?|spacers?|blocks?|separators?)|(?:corner|edge)\s+protect(?:ors?|ion)|橡胶[条垫]|胶垫|软垫|护角|隔垫",
      "padding / edge protection", None),
     (r"(?<![A-Za-z])protect(?:ed|ion|s)?(?![A-Za-z])|防护", "protection", None),
-    (r"(?<![A-Za-z])fragile(?![A-Za-z])|易碎", "fragile handling", None), (r"防潮|防雨", "weather protection", None), (r"熏蒸", "fumigation", None))
+    (r"(?<![A-Za-z])fragile(?![A-Za-z])|易碎", "fragile handling", None), (r"防潮|防雨", "weather protection", None), 
+    (r"熏蒸|(?<![A-Za-z])fumigat(?:ed|ion|ing)(?![A-Za-z])|(?<![A-Za-z])ISPM[\s-]*(?:No\.?\s*)?15(?!\d)", "fumigation", None))
 _HANDLING_LABELS = tuple((re.compile(p, re.I), re.compile(_NOT_BEFORE + "(?:" + p + ")", re.I), label, no) for p, label, no in _HANDLING_LABELS)
 _FACE_RE = re.compile(r"(?:glass|panel|finished|exposed)?\s*(?:faces?|surfaces?)(?![A-Za-z])|玻璃面|表面", re.I)
 # how a clause is referred to, the way the tender writes it: "4.9", "4.8.1", "Clause 12", "Part C Clause 12.3(b)", "12.3(b)"
@@ -1649,6 +1650,11 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
     unit_kg, unit_sure = heaviest_unit(plan if fits else None, totals)
     panel_kg = (totals or {}).get("heaviest_panel_kg")
     handling = by_kind["handling"]
+    # "each A-frame weighs at most 2.5 t": the clause's row is the limit. That the panels stand on A-frames is another
+    # clause's requirement; said again under this number it is one more row with nothing new in it
+    telling = [c for c in handling if not ("per_package_limit" in c["kinds"] and asks_for_stillages(c.get("unmodelled") or [])
+                                           and len(c["unmodelled"]) == 1)]
+    handling = telling if any(asks_for_stillages(c.get("unmodelled") or []) for c in telling) else handling
     stillage_words = list(dict.fromkeys(w for c in handling for w in c.get("unmodelled") or []))
     # "purpose-made steel stillages" in one clause and "each stillage" in the next are the same stillages
     stillage_words = [w for w in stillage_words if not any(o != w and o.endswith(" " + w) for o in stillage_words)]
@@ -2037,10 +2043,11 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             checks.append(_check("crate_structure", crate_clause, "covered",
                                  f"All {st.get('n_boxes')} crates pass the planner's structural check.", figures, "structure check", False))
         else:
+            found = [f"{st[key]} {word}" for key, word in (("pass", "pass"), ("needs_reinforcement", "need reinforcement"), ("fail", "fail"),
+                                                           ("pending_design", "pending detailed design")) if st.get(key)]
             checks.append(_check("crate_structure", crate_clause, "human_required",
-                                 _placeholder("the packing designer", f"{unit} structure - of {st.get('n_boxes')} {packed}, "
-                                              f"{st.get('pending_design')} are pending detailed design, "
-                                              f"{st.get('needs_reinforcement')} need reinforcement, {st.get('fail')} fail"),
+                                 _placeholder("the packing designer", f"{unit} structure: of {st.get('n_boxes')} {packed}, {', '.join(found)}. "
+                                              "The planner designs none of them"),
                                  figures, "detailed design", True))
     order = {kind: i for i, kind in enumerate(KINDS)}
     checks.sort(key=lambda c: order[c["kind"]])

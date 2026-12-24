@@ -721,6 +721,8 @@ class Linked(unittest.TestCase):
                                                         "exceed 20,000 kg including the container tare."),
             # round 3: a limit on the panels in each container; a continuation paragraph that the document reads as 4.9;
             # a limit in pounds
+            "itt_frame_limit.md": ITT + "\n\n4.12 Each loaded A-frame shall not exceed 2.5 tonnes.\n",
+            "itt_frame_limit_and_more.md": ITT + "\n\n4.12 Each loaded A-frame shall not exceed 2.5 tonnes and shall be fumigated.\n",
             "itt_panels_9t.md": ITT.replace(MASS_CLAUSE, "4.9 The total mass of panels in each container shall not exceed 9 t."),
             "itt_continuation.md": ITT.replace(MASS_CLAUSE, MASS_CLAUSE + "\n\nAll loaded containers shall not exceed 24 tonnes "
                                                                           "gross including tare."),
@@ -828,6 +830,16 @@ class Linked(unittest.TestCase):
         self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 9000.0, "human_required"))
         self.assertIn("gross mass is 11,010 kg", mass["text"])
         self.assertFalse(self.statements("itt_panels_9t.md", "per_package_limit"))
+
+    def test_a_limit_per_frame_is_one_row(self):
+        # that the panels stand on A-frames is said once, under the clause that asks for it, and not again under the limit
+        out = self.link("itt_frame_limit.md")
+        self.assertEqual([(s["kind"], s["clause"]) for s in out["statements"] if s["clause"] in ("4.7", "4.12")],
+                         [("per_package_limit", "4.12"), ("handling", "4.7"), ("crate_structure", "4.7")])
+        self.assertEqual(out["record"]["stillage_request"]["max_gross_kg"], 2500.0)
+        # a limit with a requirement of its own beside it keeps both rows
+        both = self.link("itt_frame_limit_and_more.md")
+        self.assertEqual([s["kind"] for s in both["statements"] if s["clause"] == "4.12"], ["per_package_limit", "handling"])
 
     def test_a_limit_in_pounds_is_converted_and_said_as_written(self):
         (mass,) = self.statements("itt_lbs.md", "gross_mass")
