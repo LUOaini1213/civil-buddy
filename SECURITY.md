@@ -39,7 +39,8 @@ maintained.
    the terminal's `approve>` prompt, or in the desktop dialog. The task itself is never read for approval: a message
    approves only when the whole of it, trimmed, is the sentence (`civil_config.confirms_in_message`), so the sentence
    quoted from a tender, a panel list or a file, deferred, conditional, retracted or simply added to a request approves
-   nothing, on the workbench, the terminal and the desktop app alike; neither does a copy in a model reply. A boolean
+   nothing, on the Python workbench, the terminal and the desktop app alike; neither does a copy in a model reply. On the
+   Rust workbench's Agent page a sentence that stands alone on a line of the task does approve (see Known open items). A boolean
    such as `confirm_ok` or `p0_confirmed` is refused (HTTP 422 on the gateway). Every approval covers that turn only:
    the next high-risk turn asks again, on the workbench, the gateway, `civil serve`, the terminal and the desktop app.
    `/confirm <sentence>` in the terminal needs the sentence too and only retries the task that is waiting for approval;
@@ -88,6 +89,14 @@ Stated in the technical document (`docs/submission/nus-iss-technical.md`, §4.4)
 - **Old trial builds.** The Rust workbench refuses `confirm_ok` with HTTP 422 since 2026-09-27 (`workbench/src/api.rs`)
   and `civil-mcp` refuses every approval argument since 2026-12-24 (`workbench/src/mcp.rs`). The trial builds on GitHub
   Releases are from August 2026 and still accept the flag.
+- **Sign-off inside pasted text (Rust workbench).** The Agent page still takes a sign-off sentence that forms a whole
+  line or sentence of the message as approval. The Python surfaces do not (only the whole message, or the confirmation
+  field). Until the Rust side matches, a person should not paste unreviewed text into a high-risk turn.
+- **Automatic post selection (Rust workbench).** The typed confirmation applies only when a high-risk post is selected
+  or loaded. When no post is chosen on the Agent page the model decides whether to load one, so a model that loads none
+  can write a copy of a high-risk document without the sentence. The copy is new and the original is unchanged.
+- **Free text over MCP.** `write_deliverable` saves whatever text the connected model sends, for a low-risk post and
+  without a mark. The gate looks at the post, not at the content.
 - **Pack-ship circuit on the steps path.** Three needs-human packing lists in a row open a process-wide circuit for
   `pack-ship__plan`. It refuses calls for 45 s, then lets one trial call through: a list that plans closes it, a
   failing one reopens it for another 45 s. No restart is needed.

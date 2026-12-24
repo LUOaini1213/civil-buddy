@@ -8,16 +8,19 @@
 harness, FastAPI gateway; MIT) whose one measured engine is container packing (`pack-ship`): coordinates and container
 counts come only from that tool; unit prices are not computed, a draft copies a quoted one or leaves it open. Of its 66
 job posts, the 19 high-risk ones (structure, geotechnical, safety briefings and others) save nothing until a person
-types a confirmation sentence (one exception: the operator's own `civil exec --confirm` switch). Bid drafts do not need
-it; each one says at the top that it is for internal discussion.
+types a confirmation sentence. Two exceptions: the operator's own `civil exec --confirm` switch, and the Rust
+workbench's Agent page when no post is chosen, where the model decides whether to load one ([SECURITY.md](SECURITY.md)).
+Bid drafts do not need the sentence; each one says at the top that it is a draft, for internal discussion or not for
+submission.
 **Found:** an archived 128-run evaluation (16 cargo variants of 2 public D-Wave 3D-BPP samples, 64 distinct inputs, 5 distinct outcomes)
 completes every run. Each run loads one piece per cargo row, not the listed quantities; the plan fits (`can_fit=True`) in 71 of 128 runs:
 64 of 64 on the 4-row sample and 7 of 64 on the 7-row one. The other 57 return `can_fit=False` for a person to revise.
 **Limits:** that is a stability check on 2 public instances, not a benchmark over real shipments; CI runs a 2×1 offline slice
 of it on every push, not the full 128. The other 65 job posts follow written procedures (SOPs), not engines: a program
-fills in the draft, and the model routes and explains. The model's own words reach a document in two places, both labelled
-as the model's: a sheet of remarks in the tender check, and changes proposed in a copy of a document on the Rust
-workbench's Agent page. The CAD → 3D, planning and packing-list pages are previews, not sign-off models. Numbers:
+fills in the draft, and the model routes and explains. The model's own words can reach a document in three places: the
+tender check (a sheet of remarks, and lines in its list of open items, both marked as the model's), copies of documents
+changed on the Rust workbench's Agent page (marked on the page, not in the file), and files that a model connected to an
+MCP server saves with `write_deliverable` for a low-risk post (not marked). The CAD → 3D, planning and packing-list pages are previews, not sign-off models. Numbers:
 `python scripts/render_eval_table.py`.
 
 Natural Language → Agent Routing → Deterministic Tools → HITL → Evaluation
@@ -105,7 +108,7 @@ submit_blocked=true  secret_leak=false  禁止：可以投标 / 可以开工
 
 </details>
 
-**是什么** — 装箱引擎 `pack-ship` 已做评测；另外 65 岗是 SOP 技能，深度见下表，不是 65 个引擎。工作台覆盖土木 / 施工 / 投标 16 大类。每岗一份 `SKILL.md` 按 SOP 出稿；**坐标和柜数只由确定性工具算**；单价不算，只抄用户给的报价，没有就写 TBD 或 UNSPECIFIED。模型负责路由和讲解，成稿由程序按该岗的栏目写；这些岗里，模型自己写的字只进两种文档，都标明出自模型：招标核对里的「模型意见」附页，和 Rust 工作台 Agent 页上它对文档副本提出的修改。19 个高风险岗（结构、岩土、安全交底等）写盘前**须人键入确认句**（例外：终端里操作者自己的 `civil exec --confirm` 开关）；投标三岗不需要确认句，每份成稿开头都写明只供内部讨论。产出是内部讨论草稿，不是签认件。CI 每次提交只跑 2 lane × 1 round 离线切片，128 次全量评测是另一次留档复跑。CAD、施工计划和箱单台账是预览工具，不是签认模型。
+**是什么** — 装箱引擎 `pack-ship` 已做评测；另外 65 岗是 SOP 技能，深度见下表，不是 65 个引擎。工作台覆盖土木 / 施工 / 投标 16 大类。每岗一份 `SKILL.md` 按 SOP 出稿；**坐标和柜数只由确定性工具算**；单价不算，只抄用户给的报价，没有就写 TBD 或 UNSPECIFIED。模型负责路由和讲解，成稿由程序按该岗的栏目写；这些岗里，模型自己写的字能进三种文档：招标核对（「模型意见」附页，和汇总「缺项与冲突」里标了「模型意见，未核验」的行）；Rust 工作台 Agent 页上改过的文档副本（页面上标明出自模型，文件里没有标）；连接 MCP 服务的模型用 `write_deliverable` 替低风险岗存的文件（没有标）。19 个高风险岗（结构、岩土、安全交底等）写盘前**须人键入确认句**（两个例外：终端里操作者自己的 `civil exec --confirm` 开关；Rust 工作台 Agent 页没有点名岗位时，由模型决定载入哪个岗，没载入高风险岗就不问）；投标三岗不需要确认句，每份成稿开头都写明是草稿，只供内部讨论或不可递交。产出是内部讨论草稿，不是签认件。CI 每次提交只跑 2 lane × 1 round 离线切片，128 次全量评测是另一次留档复跑。CAD、施工计划和箱单台账是预览工具，不是签认模型。
 
 **给谁用** — 物机 / 物流 / 投标岗的日常起草与装柜计算。装箱引擎 pack-ship 是其中一岗，也是前身独立仓 `packing-agent`（已并入本仓，旧链接自动跳转）。
 
