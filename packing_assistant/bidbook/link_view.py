@@ -57,6 +57,7 @@ _REASON_ZH = {
     "piece_too_heavy_for_container": "单件太重，一个柜装不下：请问货代能不能用框架柜或散杂货，或者写出实际分开的件",
     "panel_too_high_to_stand": "竖起来太高，进不了柜门：换柜型，或者请人书面确认能不能换放法",
     "panel_too_long_in_frame": "加上架子太长，放不进这个柜型：换长一点的柜，或者用框架柜",
+    "crate_too_large_for_door": "装箱以后进不了柜门：换高一点的柜型，或者写出实际包装的尺寸",
 }
 _ASSUME_ZH = {
     "quantity_column_missing": "清单没有数量列，每一行按 1 件计算",
@@ -78,6 +79,7 @@ _NO_PLAN = {
     "piece_too_heavy_for_container": ("Some pieces are too heavy for one container.", "有的单件太重，一个柜装不下。"),
     "panel_too_high_to_stand": ("Some panels are too high to stand upright in this container type.", "有的板块竖起来太高，进不了这个柜型。"),
     "panel_too_long_in_frame": ("Some panels are too long for this container type.", "有的板块太长，放不进这个柜型。"),
+    "crate_too_large_for_door": ("Some pieces do not go through the door of this container type in their crate.", "有的货装箱以后进不了这种柜的门。"),
     "unknown_container_type": ("The program cannot plan this container type.", "程序不会排这种柜型。"),
     "cargo_not_conserved": ("The crates did not hold exactly what is on the list, so the plan was thrown away.", "箱子里的货和清单对不上，这次排柜作废。"),
     "no_boxes": ("The program could not make crates from these rows.", "程序没能把这些行装成箱。"),
@@ -498,10 +500,14 @@ def packaging_line(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang:
                         + (f"; an empty stillage is taken as {_tare(model, 'en')}" if tare else "") + ". These are assumptions: check them with your packer.")
             return (f"柜数是按竖放的架子算的：共 {fmt(units)} 个架，每架最多 {fmt(per)} 块" + (f"，每个空架按 {_tare(model, 'zh')} 算" if tare else "")
                     + (f"；不是平板的货另装 {fmt(crates)} 个箱" if crates else "") + "。这些是程序的假设，请和包装方核对。")
+        enough = _num(model.get("enough_by_volume"))
         if en:
-            return (f"The count rests on {_plural(units, 'crate')} with up to {_plural(per, 'piece')} in each. Upright stillages usually take more "
-                    "panels, so the real count can be lower.")
-        return f"柜数是按 {fmt(units)} 个箱、每箱最多 {fmt(per)} 件算的。用竖放的架子运，通常能装得更多，实际柜数可能更少。"
+            return (f"The count rests on {_plural(units, 'crate')} with up to {_plural(per, 'piece')} in each."
+                    + (" Upright stillages usually take more panels, so the real count can be lower." if model.get("flat_panels", True) else
+                       f" By mass and volume {_plural(enough, 'container')} may be enough: these crates are simple, so ask your packer." if enough else ""))
+        return (f"柜数是按 {fmt(units)} 个箱、每箱最多 {fmt(per)} 件算的。"
+                + ("用竖放的架子运，通常能装得更多，实际柜数可能更少。" if model.get("flat_panels", True) else
+                   f"按重量和体积看，{fmt(enough)} 个柜可能就够：程序的装箱方式比较简单，请问一下包装方。" if enough else ""))
     boxes, pieces = _num(made.get("n_boxes")), _num((made.get("conservation") or {}).get("pieces_in"))
     if made.get("can_fit") is not True or not boxes or not pieces or boxes < pieces:
         return ""

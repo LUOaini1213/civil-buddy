@@ -976,6 +976,7 @@ def _solve_boxes(
     from packing_assistant.agents.box_scheme import agent_box_scheme
     from packing_assistant.agents.loader import agent_loader
     from packing_assistant.knowledge import container_load_limit
+    from packing_assistant.tools.stillage import crates_over_the_door
 
     state: Dict[str, Any] = {
         "materials": list(materials),
@@ -998,6 +999,7 @@ def _solve_boxes(
         loaded_plan = agent_loader(after_boxes)
 
     plan = loaded_plan.get("container_plan") or {}
+    crates_over_the_door(plan, scheme.get("boxes") or [], container_type)
     merged = dict(after_boxes)
     merged.update(loaded_plan)
     merged["container_plan"] = plan

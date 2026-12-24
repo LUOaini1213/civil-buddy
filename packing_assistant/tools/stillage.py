@@ -58,13 +58,20 @@ _PANEL_MAX_THICK_MM = 500.0
 _PANEL_MIN_RATIO = 2.0
 #: A row that calls itself a panel may be as thick as a frame takes: an L-shaped corner panel is 1500 x 600 and stands too.
 _NAMED_PANEL_MAX_THICK_MM = float(FRAME_WIDTH_MM - 2 * FRAME_SIDE_MM - 2 * PANEL_GAP_MM)
-_PANEL_WORDS = re.compile(r"(?<![a-z])(?:panels?|unitised|unitized|curtain\s+wall|glass|glazing|IGUs?|DGUs?|windows?|spandrels?|cladding)(?![a-z])"
-                          r"|板块|单元板|面板|玻璃|幕墙|窗", re.I)
+#: What a facade panel is called: the noun itself, and words that also stand before clips, brackets and samples.
+_PANEL_NOUNS = re.compile(r"(?<![a-z])(?:panels?|unitised|unitized|spandrels?|IGUs?|DGUs?|windows?|shadow[\s-]*box(?:es)?|"
+                          r"(?:corner|fa[cç]ade|curtain[\s-]*wall|CW)\s+units?)(?![a-z])|板块|单元板|单元体|单元|面板|玻璃板|窗", re.I)
 #: Goods that keep their own way up. A crate of brackets of 1200 x 800 x 400 has the shape of a panel and is none.
-_GOODS_WORDS = re.compile(r"(?<![a-z])(?:crates?|cartons?|cases?|box(?:es)?|pallets?|bundles?|drums?|rolls?|brackets?|anchors?|channels?|bolts?|"
-                          r"screws?|fixings?|fasteners?|mullions?|transoms?|profiles?|extrusions?|gaskets?|sealants?|accessories|hardware|"
-                          r"tools?)(?![a-z])|箱|托盘|支座|支架|埋件|螺栓|螺丝|型材|立柱|横梁|胶条|密封胶|配件|五金|工具", re.I)
+_GOODS_WORDS = re.compile(r"(?<![a-z])(?:crates?|cartons?|cases?|box(?:es)?|pallets?|bundles?|packs?|drums?|rolls?|brackets?|anchors?|channels?|bolts?|"
+                          r"screws?|fixings?|fasteners?|clips?|fittings?|hinges?|handles?|shims?|angles?|slabs?|mullions?|transoms?|profiles?|"
+                          r"extrusions?|gaskets?|sealants?|silicones?|accessories|hardware|spares?|loose|samples?|tools?)(?![a-z])"
+                          r"|箱|托盘|支座|支架|埋件|螺栓|螺丝|型材|立柱|横梁|胶条|密封胶|硅胶|配件|五金|工具|样品|散件", re.I)
+_SHADOW_BOX = re.compile(r"shadow[\s-]*box(?:es)?", re.I)
 _GOODS_MIN_RATIO = 3.0
+#: A name that says neither ("Rockwool", "Item 7 east"): only the proportions of a panel make it one, and it is said.
+_UNKNOWN_MAX_THICK_MM = 300.0
+_UNKNOWN_MIN_RATIO = 4.0
+_UNKNOWN_MIN_FACE_M2 = 1.5
 
 
 def stillage_options(packing_options: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -107,16 +114,43 @@ def _sides(m: Dict[str, Any]) -> Tuple[float, float, float]:
     return sides[0], sides[1], sides[2]
 
 
+def panel_by(m: Dict[str, Any], sizes: Sequence[Tuple[float, float, float]] = ()) -> str:
+    """Why a row is a flat panel that stands in a stillage, or "" when it keeps its own way up in a crate.
+
+    "name": it calls itself one, also an L-shaped corner panel. "size": it has the size of the named panels of its list
+    (``sizes``). "mark": the row has nothing but a mark, and the shape of a panel. "shape": its name says something else
+    ("Glass G1"), and it has the proportions of a panel; packaging_model names these rows. A "bracket crate" is never
+    tipped on its edge, whatever its shape."""
+    long, high, thick = _sides(m)
+    if high < _PANEL_MIN_HEIGHT_MM or thick <= 0 or high < _PANEL_MIN_RATIO * thick:
+        return ""
+    name, ident = str(m.get("name") or "").strip(), str(m.get("id") or "").strip()
+    said = " ".join([name, ident, *(str(m.get(k) or "") for k in ("category", "spec", "规格"))])
+    noun, goods = bool(_PANEL_NOUNS.search(said)), bool(_GOODS_WORDS.search(_SHADOW_BOX.sub(" ", said)))
+    if goods:
+        return "name" if noun and thick <= _PANEL_MAX_THICK_MM and high >= _GOODS_MIN_RATIO * thick else ""
+    if noun:
+        return "name" if thick <= _NAMED_PANEL_MAX_THICK_MM else ""
+    if any(all(abs(mine - other) <= 0.05 * other for mine, other in zip((long, high, thick), size)) for size in sizes):
+        return "size"
+    if name == ident or not re.search(r"[A-Za-z]{4}|[\u3400-\u9fff]", name):
+        return "mark" if thick <= _PANEL_MAX_THICK_MM else ""
+    return ("shape" if thick <= _UNKNOWN_MAX_THICK_MM and high >= _UNKNOWN_MIN_RATIO * thick
+            and long * high / 1e6 >= _UNKNOWN_MIN_FACE_M2 else "")
+
+
 def is_flat_panel(m: Dict[str, Any]) -> bool:
-    """By its shape, and by what the row calls it: a "bracket crate" is never tipped on its edge, a corner panel with a
-    600 mm return is stood up like the others. "Panel brackets" names both, so it must be as thin as a panel."""
-    _long, high, thick = _sides(m)
-    said = f"{m.get('name') or ''} {m.get('id') or ''}"
-    panel, goods = bool(_PANEL_WORDS.search(said)), bool(_GOODS_WORDS.search(said))
-    if goods and not panel:
-        return False
-    thickest = _NAMED_PANEL_MAX_THICK_MM if panel and not goods else _PANEL_MAX_THICK_MM
-    return high >= _PANEL_MIN_HEIGHT_MM and 0 < thick <= thickest and high >= (_GOODS_MIN_RATIO if goods else _PANEL_MIN_RATIO) * thick
+    return bool(panel_by(m))
+
+
+def split_panels(materials: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(the rows that stand in stillages, the others), each in the order of the list."""
+    sizes = list(dict.fromkeys(_sides(m) for m in materials if panel_by(m) == "name"))
+    panels, others = [], []
+    for m in materials:
+        why = panel_by(m, sizes)
+        panels.append({**m, "panel_by": why}) if why else others.append(m)
+    return panels, others
 
 
 def frame_tare_kg(length_mm: float) -> float:
@@ -270,6 +304,7 @@ def _box(unit: _Unit, number: int, opts: Dict[str, Any], container_type: str) ->
             "material_id": str(m.get("id") or ""), "source_material_id": str(m.get("id") or ""), "split_of": 1,
             "name": str(m.get("name") or m.get("id") or ""), "quantity": qty, "weight_kg": round(kg, 3),
             "outer_size_mm": {"length": long, "width": thick, "height": high},
+            **({"panel_by": "shape"} if m.get("panel_by") == "shape" else {}),
         })
     outer_m3 = length * width * height / 1e9
     panel_m3 = sum(c["quantity"] * c["outer_size_mm"]["length"] * c["outer_size_mm"]["width"] * c["outer_size_mm"]["height"]
@@ -518,7 +553,7 @@ def packaging_model(boxes: Sequence[Dict[str, Any]], packing_options: Optional[D
     limit the units were filled to, None for crates."""
     frames = [b for b in boxes if is_stillage(b)]
     return (_stillage_model(frames, [b for b in boxes if not is_stillage(b)], packing_options, container_type)
-            if frames else _crate_model(list(boxes), plan))
+            if frames else _crate_model(list(boxes), plan, container_type))
 
 
 def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], packing_options: Optional[Dict[str, Any]],
@@ -565,6 +600,9 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
         marks = _names([c["source_material_id"] or c["name"] for b in heavy for c in b["contents"]])
         parts.append(f"{_n(len(heavy), 'panel')} ({marks}) with a frame weigh{'s' if len(heavy) == 1 else ''} more than "
                      f"{limit:,.0f} kg: each has a stillage of its own, and a person must decide how it is packed and lifted.")
+    shaped = list(dict.fromkeys(c["source_material_id"] or c["name"] for b in frames for c in b["contents"] if c.get("panel_by") == "shape"))
+    if shaped:
+        parts.append(f"Taken for flat panels by their shape alone: {_names(shaped)}.")
     if crates:
         parts.append(f"{_n(sum(_pieces_in(b) for b in crates), 'piece')} of the list {'is' if sum(_pieces_in(b) for b in crates) == 1 else 'are'} "
                      f"not flat panels and {'is' if sum(_pieces_in(b) for b in crates) == 1 else 'are'} planned in {_n(len(crates), 'crate')}.")
@@ -588,7 +626,48 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
     }
 
 
-def _crate_model(boxes: List[Dict[str, Any]], plan: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def crates_over_the_door(plan: Dict[str, Any], boxes: Sequence[Dict[str, Any]], container_type: str) -> int:
+    """Marks every crate that the plan sets into a container whose door it does not pass (box["cannot_load"]), the way
+    it stands there. A container is higher inside than its door: a crate of 2,600 mm stands in a 40HQ and never gets in.
+    The stillages have kept clear of the door since they were built."""
+    ctype = str(container_type).upper()
+    if ctype not in DOOR_OPENING_MM:
+        return 0
+    by_id = {str(b.get("box_id")): b for b in boxes if not is_stillage(b)}
+    marked = 0
+    for place in plan.get("layout") or []:
+        box, size = by_id.get(str(place.get("box_id"))), place.get("size") or {}
+        if box is None or box.get("cannot_load") or not size:
+            continue
+        high, wide, long = float(size["dz"]), min(float(size["dx"]), float(size["dy"])), max(float(size["dx"]), float(size["dy"]))
+        door_w, door_h = DOOR_OPENING_MM[ctype]
+        if high <= door_h and wide <= door_w:
+            continue
+        rows = [(str(c.get("source_material_id") or c.get("material_id") or ""), high if high > door_h else wide)
+                for c in box.get("contents") or box.get("content") or []]
+        box["cannot_load"] = piece_refusal(
+            "crate_over_door", rows, ctype, side="high" if high > door_h else "wide", door_mm=door_h if high > door_h else door_w,
+            other_types=[t for t in sorted(DOOR_OPENING_MM) if high <= DOOR_OPENING_MM[t][1] and wide <= DOOR_OPENING_MM[t][0] and long <= _inner(t)[0]])
+        marked += 1
+    return marked
+
+
+def _roomy(boxes: Sequence[Dict[str, Any]], plan: Optional[Dict[str, Any]], container_type: str) -> int:
+    """The number of containers that the pieces would need by their own mass and volume (half of the room used), when the
+    plan takes at least twice as many; else 0. The program's crates for long and light goods are simple."""
+    used = int((plan or {}).get("containers_used") or 0)
+    if used < 2 or (plan or {}).get("can_fit") is not True:
+        return 0
+    mass = sum(float(b.get("gross_weight_kg") or 0) for b in boxes)
+    pieces = [(c.get("outer_size_mm") or {}, float(c.get("quantity") or 1)) for b in boxes for c in b.get("contents") or b.get("content") or []]
+    volume = sum(n * float(size.get("length") or 0) * float(size.get("width") or 0) * float(size.get("height") or 0) for size, n in pieces)
+    if not volume:
+        return 0
+    enough = max(math.ceil(mass / _payload_kg(container_type)), math.ceil(volume / (0.5 * math.prod(_inner(container_type)))), 1)
+    return enough if used >= 2 * enough else 0
+
+
+def _crate_model(boxes: List[Dict[str, Any]], plan: Optional[Dict[str, Any]], container_type: str = "40HQ") -> Dict[str, Any]:
     from packing_assistant.tools.packing import HEAVY_PIECE_TAG
 
     counts = [_pieces_in(b) for b in boxes] or [0]
@@ -602,8 +681,12 @@ def _crate_model(boxes: List[Dict[str, Any]], plan: Optional[Dict[str, Any]]) ->
             if is_flat_panel({"外尺寸_mm": {"长": (c.get("outer_size_mm") or {}).get("length"),
                                          "宽": (c.get("outer_size_mm") or {}).get("width"),
                                          "高": (c.get("outer_size_mm") or {}).get("height")}})]
+    enough = _roomy(boxes, plan, container_type)
     if flat and max(counts) <= 2:
         parts.append("Upright stillages usually take more panels, so the real number of containers can be much lower.")
+    elif enough:
+        parts.append(f"By their mass and volume the pieces would go into about {_n(enough, 'container')}: these crates are simple, and a packer may "
+                     "need much fewer containers.")
     heavy = [b for b in boxes if HEAVY_PIECE_TAG in (b.get("special_attributes") or [])]
     if heavy:
         marks = _names([str(c.get("source_material_id") or c.get("name") or "") for b in heavy for c in b.get("contents") or []])
@@ -616,5 +699,6 @@ def _crate_model(boxes: List[Dict[str, Any]], plan: Optional[Dict[str, Any]]) ->
         "max_gross_kg": None, "max_gross_assumed": False,
         "heaviest_unit_kg": round(max((float(b.get("gross_weight_kg") or 0) for b in boxes), default=0.0), 1),
         "units_needing_design": len(heavy),
+        "flat_panels": bool(flat and max(counts) <= 2), "enough_by_volume": enough or None,
         "text": " ".join(parts),
     }

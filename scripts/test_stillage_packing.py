@@ -188,6 +188,58 @@ class Stillages(unittest.TestCase):
         self.assertFalse(flat("Brackets for panels, boxed", 1200, 800, 400))
         self.assertTrue(flat("Panel with fixing brackets", 4200, 1500, 250))
 
+    def test_an_unknown_name_needs_the_proportions_of_a_panel(self):
+        def why(name, long, wide, high, sizes=(), **more):
+            return stillage.panel_by({"name": name, "id": "X9", "外尺寸_mm": {"长": long, "宽": wide, "高": high}, **more}, sizes)
+
+        # packs that have the shape of a panel, roughly, and stood on their edge in a frame
+        for name, *size in (("Silicone sausages", 1200, 1000, 400), ("Hinges and handles", 1000, 600, 300), ("Rockwool, packed flat", 1200, 1000, 300),
+                            ("Loose fittings for curtain wall", 1200, 800, 280), ("Glass clips", 1200, 800, 300), ("岩棉", 1200, 1000, 300)):
+            self.assertEqual(why(name, *size), "", name)
+        self.assertEqual(why("Bracket", 1200, 800, 350, spec="crate"), "")               # the goods word stands in another column
+        self.assertEqual(why("BR-01", 1200, 800, 350, category="Bracket crate"), "")
+        for name in ("Shadow box unit", "Corner unit", "Façade unit", "CW unit type 3", "转角单元"):
+            self.assertEqual(why(name, 3900, 1500, 600 if "orner" in name or "转角" in name else 200), "name", name)
+        self.assertEqual(why("Glass G1", 3000, 1500, 40), "shape")
+        self.assertEqual(why("Type east", 3850, 1480, 205), "shape")
+        self.assertEqual(why("Type east", 3850, 900, 290, [(3900, 900, 290)]), "size")      # as large as the named panels beside it
+        self.assertEqual(why("Type east", 3850, 900, 290), "")
+        named = _solve_boxes([row("CW-1", 3900, 1500, 200, 450, 4), {**row("CW-2", 3900, 1500, 40, 300, 4), "name": "Laminated G1 east"}],
+                             packing_options=option())["plan"]["packaging_model"]
+        self.assertIn("Taken for flat panels by their shape alone: CW-2.", named["text"])
+
+    def test_a_crate_that_misses_the_door_is_asked_about(self):
+        # a container is higher inside than its door: these crates stood in it and never got in
+        def plan(kind, wide):
+            solved = _solve_boxes([row("VP-01", 2700, wide, 180, 380, 4)], container_type=kind)
+            return solved, [b["cannot_load"]["kind"] for b in solved["boxes"] if b.get("cannot_load")]
+
+        self.assertEqual(plan("40GP", 2100)[1], ["crate_over_door"] * 4)
+        self.assertEqual(plan("40HQ", 2100)[1], [])
+        self.assertEqual(plan("40GP", 1500)[1], [])
+        import openpyxl
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wb = openpyxl.Workbook()
+            wb.active.append(["Panel Mark", "Qty", "Length (mm)", "Width (mm)", "Thickness (mm)", "Unit Wt (kg)"])
+            wb.active.append(["VP-01", 4, 2700, 2100, 180, 380])
+            wb.save(Path(tmp) / "tall.xlsx")
+            got = run_plan(file_path=str(Path(tmp) / "tall.xlsx"), container_type="40GP", lang="en")
+            self.assertEqual((got["ok"], got["error"]), (False, "crate_too_large_for_door"))
+            self.assertIn("row 2 (VP-01), 2,290 mm high. The door of a 40GP is taken as 2,261 mm high, so no plan was made. 40HQ or 45HQ would take it.",
+                          got["needs_human"][0]["ask"])
+            self.assertIn("装箱后进不了柜门：第 2 行（VP-01） 2,290 mm（高）", run_plan(file_path=str(Path(tmp) / "tall.xlsx"), container_type="40GP")["needs_human"][0]["ask"])
+            self.assertTrue(run_plan(file_path=str(Path(tmp) / "tall.xlsx"))["can_fit"])
+
+    def test_a_count_far_above_mass_and_volume_says_so(self):
+        # 60 mullions of 3.4 t in all took 4 containers, and nothing told a person that a packer needs one
+        bars = _solve_boxes([row("M-1", 6200, 200, 80, 57, 60)])["plan"]
+        self.assertEqual((bars["containers_used"], bars["packaging_model"]["enough_by_volume"]), (4, 1))
+        self.assertIn("would go into about 1 container: these crates are simple", bars["packaging_model"]["text"])
+        full = _solve_boxes([row("B", 2000, 1000, 1000, 1800, 40)])["plan"]
+        self.assertIsNone(full["packaging_model"]["enough_by_volume"])
+
     def test_every_row_is_found_in_a_container(self):
         # a crate that comes ready on the list was counted and not named: "container 4: (no rows)"
         got = run_plan(file_path=str(ROOT / "examples/facade-demo/facade_panels_mixed.xlsx"), packing_options=option())

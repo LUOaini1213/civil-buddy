@@ -310,11 +310,10 @@ def _stillage_scheme(state: PackingState, materials: List[Dict[str, Any]], packi
                      container_type: str) -> Dict[str, Any]:
     """平板件竖放进立架（tools/stillage.py 写明了尺寸、皮重和门洞的取法），其余的行照旧成箱。"""
     from packing_assistant.tools.cargo_feasibility import check_cargo_feasibility
-    from packing_assistant.tools.stillage import is_flat_panel, packaging_model, stillage_boxes
+    from packing_assistant.tools.stillage import packaging_model, split_panels, stillage_boxes
 
-    frames = mark_pieces_no_container_takes(
-        stillage_boxes([m for m in materials if is_flat_panel(m)], packing_opts, container_type), container_type)
-    rest = [m for m in materials if not is_flat_panel(m)]
+    panels, rest = split_panels(materials)
+    frames = mark_pieces_no_container_takes(stillage_boxes(panels, packing_opts, container_type), container_type)
     crates: List[Dict[str, Any]] = []
     if rest:
         plain = {k: v for k, v in packing_opts.items() if k != "panel_stillage"}
@@ -441,9 +440,9 @@ def agent_box_scheme(state: PackingState) -> Dict[str, Any]:
     requested = str(state.get("container_type") or (state.get("orchestrator") or {}).get("container_type_chosen") or "40HQ")
 
     # 竖放立架：只在调用方要求时用（packing_options.panel_stillage）；平板件几块一架，其余照旧成箱
-    from packing_assistant.tools.stillage import is_flat_panel, stillage_options
+    from packing_assistant.tools.stillage import split_panels, stillage_options
 
-    if stillage_options(packing_opts) and any(is_flat_panel(m) for m in materials):
+    if stillage_options(packing_opts) and split_panels(materials)[0]:
         return _stillage_scheme(state, materials, dict(packing_opts), requested)
 
     # 模块级大件：覆盖 standard 默认，防空心标准架假多柜
