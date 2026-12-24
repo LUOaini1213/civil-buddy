@@ -8,7 +8,6 @@ on:
     paths:
       - "trial/**"
       - "scripts/*trial_*.py"
-      - "requirements.txt"
       - ".github/workflows/trial-pack.yml"
   push:
     tags: ["v*-trial"]

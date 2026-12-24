@@ -62,6 +62,25 @@ def post(url: str, files: dict[str, Path] | None = None, fields: dict[str, str] 
         raise SystemExit(f"POST {url} -> {error.code}: {error.read()[:400]!r}") from error
 
 
+def word_file(markdown: Path, target: Path) -> None:
+    """The sample tender as a minimal Word file, without needing python-docx here."""
+    from xml.sax.saxutils import escape
+
+    lines = "".join(f"<w:p><w:r><w:t xml:space=\"preserve\">{escape(line.lstrip('# '))}</w:t></w:r></w:p>"
+                    for line in markdown.read_text(encoding="utf-8").splitlines())
+    parts = {
+        "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + lines + "</w:body></w:document>",
+    }
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in parts.items():
+            z.writestr(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + text)
+
+
 def expect(what: str, got, want) -> None:
     if got != want:
         raise SystemExit(f"FAIL {what}: got {got!r}, expected {want!r}")
@@ -83,6 +102,7 @@ def main() -> int:
         profile = work / "profile"
         env = clean_environment(profile)
         before = listing(home)
+        print(f"  note  {len(before)} files, {sum((home / f).stat().st_size for f in before) / 1e6:.0f} MB unzipped")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -117,6 +137,14 @@ def main() -> int:
             second = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels_rev_b.xlsx"}, session)
             expect("own files: containers", [r["plan"]["containers_used"] for r in (first, second)], [6, 8])
             expect("own files: sentences to check again", second["stale_statements"], STALE)
+            table = work / "list.csv"
+            table.write_text("Mark,Qty,Length,Width,Height,Weight\nP01,2,3000,1500,200,450\n", encoding="utf-8")
+            other = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": table}, {"session_id": "web-smoke002"})
+            expect("a list as .csv is read", other["ok"], True)
+            tender = work / "招标.docx"
+            word_file(samples / "facade_itt_doc.md", tender)
+            other = post(f"{base}/api/tender/link", {"tender": tender, "panel_list": samples / "facade_panels.xlsx"}, {"session_id": "web-smoke003"})
+            expect("a tender as .docx is read: containers", other["plan"]["containers_used"], 6)
             sizes = {}
             for item in second["files"]:
                 with urllib.request.urlopen(base + item["url"], timeout=30) as answer:

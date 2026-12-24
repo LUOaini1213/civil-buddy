@@ -1,6 +1,6 @@
 """Builds the Windows trial pack: unzip, double-click, nothing to install.
 
-It holds the official embeddable CPython (checked against a pinned SHA-256), the packages of requirements.txt, and only
+It holds the official embeddable CPython (checked against a pinned SHA-256), the packages of trial/requirements.txt, and only
 the committed files that the /demo page needs. Built on Windows with Python 3.11, normally by
 .github/workflows/trial-pack.yml; scripts/smoke_trial_pack.py then starts the result the way a tester does.
 
@@ -28,7 +28,7 @@ RUNTIME_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"      # as published on python.o
 RUNTIME_SHA256 = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
 # demo/kb: the list of job posts is checked against its knowledge files before the first run
 APP_PATHS = ("gateway", "packing_assistant", "contract", "demo/kb", "examples/facade-demo", "frontend", "knowledge", "knowledge_base",
-             "workbench/seed.json", "trial/start_trial.py", "requirements.txt", "LICENSE")
+             "workbench/seed.json", "trial/start_trial.py", "trial/requirements.txt", "LICENSE")
 SAMPLES = ("facade_itt_doc.md", "facade_panels.xlsx", "facade_panels_rev_b.xlsx")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
 
@@ -53,6 +53,15 @@ def committed(paths: tuple[str, ...]) -> bytes:
     if done.returncode:
         raise SystemExit(done.stderr.decode("utf-8", "replace"))
     return done.stdout
+
+
+def prune(site: Path) -> None:
+    """Drops what never runs: console scripts, the packages' own tests and type stubs. Licence files stay."""
+    shutil.rmtree(site / "bin", ignore_errors=True)
+    for folder in [p for p in site.rglob("tests") if p.is_dir() and p.parent != site]:
+        shutil.rmtree(folder)
+    for stub in site.rglob("*.pyi"):
+        stub.unlink()
 
 
 def packages(site: Path) -> list[dict]:
@@ -85,8 +94,8 @@ def build(version: str, out: Path, local_runtime: Path | None) -> Path:
 
     site = stage / "site-packages"
     subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-compile", "--only-binary", ":all:",
-                    "--target", str(site), "-r", str(ROOT / "requirements.txt")], check=True)
-    shutil.rmtree(site / "bin", ignore_errors=True)
+                    "--target", str(site), "-r", str(ROOT / "trial" / "requirements.txt")], check=True)
+    prune(site)
 
     with zipfile.ZipFile(io.BytesIO(committed(APP_PATHS))) as z:
         z.extractall(stage / "app")
