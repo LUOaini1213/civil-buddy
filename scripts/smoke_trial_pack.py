@@ -23,6 +23,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
+#: the built-in example (also uploaded as the sample files): containers for list A and list B, sentences to check again
+CONTAINERS = [6, 8]
 STALE = ["S2", "S3", "S6", "S7"]
 
 
@@ -88,14 +90,17 @@ def gb18030_list(workbook: Path, target: Path) -> None:
 
     ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with zipfile.ZipFile(workbook) as z:
-        words = ["".join(t.text or "" for t in si.iter(f"{{{ns['m']}}}t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml"))]
+        shared = ET.fromstring(z.read("xl/sharedStrings.xml")) if "xl/sharedStrings.xml" in z.namelist() else []
         sheet = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+    def text(node) -> str:
+        return "".join(t.text or "" for t in node.iter(f"{{{ns['m']}}}t"))
+
     lines = []
     for row in sheet.iterfind(".//m:row", ns):
         cells = [""] * 8
         for cell in row.iterfind("m:c", ns):
             value = cell.findtext("m:v", "", ns)
-            cells[ord(cell.get("r")[0]) - 65] = words[int(value)] if cell.get("t") == "s" else value
+            cells[ord(cell.get("r")[0]) - 65] = text(shared[int(value)]) if cell.get("t") == "s" else text(cell) or value
         lines.append(",".join(cells))
     target.write_bytes("\r\n".join(lines).encode("gb18030"))
 
@@ -164,14 +169,14 @@ def main() -> int:
             with urllib.request.urlopen(f"{base}/demo/page.js", timeout=10) as answer:
                 expect("the page has its words in Chinese", "运行自带的例子" in answer.read().decode("utf-8"), True)
             demo = post(f"{base}/api/tender/link/demo")
-            expect("example, list A: containers", demo["rev_a"]["plan"]["containers_used"], 6)
-            expect("example, list B: containers", demo["rev_b"]["plan"]["containers_used"], 8)
+            expect("example, list A: containers", demo["rev_a"]["plan"]["containers_used"], CONTAINERS[0])
+            expect("example, list B: containers", demo["rev_b"]["plan"]["containers_used"], CONTAINERS[1])
             expect("example: sentences to check again", demo["rev_b"]["stale_statements"], STALE)
 
             samples, session = home / "samples", {"session_id": "web-smoke001"}
             first = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels.xlsx"}, session)
             second = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels_rev_b.xlsx"}, session)
-            expect("own files: containers", [r["plan"]["containers_used"] for r in (first, second)], [6, 8])
+            expect("own files: containers", [r["plan"]["containers_used"] for r in (first, second)], CONTAINERS)
             expect("own files: sentences to check again", second["stale_statements"], STALE)
             table = work / "list.csv"
             table.write_text("Mark,Qty,Length,Width,Height,Weight\nP01,2,3000,1500,200,450\n", encoding="utf-8")
@@ -180,7 +185,7 @@ def main() -> int:
             tender = work / "招标.docx"
             word_file(samples / "facade_itt_doc.md", tender)
             other = post(f"{base}/api/tender/link", {"tender": tender, "panel_list": samples / "facade_panels.xlsx"}, {"session_id": "web-smoke003"})
-            expect("a tender as .docx is read: containers", other["plan"]["containers_used"], 6)
+            expect("a tender as .docx is read: containers", other["plan"]["containers_used"], CONTAINERS[0])
             got = {}
             for item in second["files"]:
                 with urllib.request.urlopen(base + item["url"], timeout=30) as answer:

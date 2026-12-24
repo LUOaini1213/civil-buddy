@@ -23,8 +23,8 @@ Civil Buddy 试用版 / trial version          (English: scroll down / 英文在
 状态的意思
   已满足：排柜能证明        部分满足：其余由人确认        不满足：要改
   要由人来定：程序不替人决定，表里写明谁来定              要重新核对：用到的数字变了
-看哪个文件：先打开网页上的“物流回复，Word，中文”。其他文件在“技术信息”里。所有结果都在 output 文件夹，
-  按时间排，最新的在最后。都是草稿：绑扎、箱架、到货顺序由人来定。文件不会上传到别处。
+看哪个文件：先打开网页上的“物流回复，Word，中文”。其他文件在“技术信息”里。结果都存在 output\web-link
+  里面，按修改日期排就能找到最新的。都是草稿：绑扎、箱架、到货顺序由人来定。文件不会上传到别处。
 用完请告诉我：做成了吗？卡在哪一步？下周真有标书，你会用它吗？
 
 【English】
@@ -52,7 +52,7 @@ Status words
   covered: the plan shows it       partly covered: a person confirms the rest       not met: change something
   needs a person: the program does not decide it, the table says who       check again: its figures changed
 Which file to open: "Logistics reply, Word, English" on the page. The others are under "Technical details". All
-  results are in the output folder, in order of time, the newest last. They are drafts: lashing, crates and delivery
+  results are kept in output\web-link; sort by date to find the newest. They are drafts: lashing, crates and delivery
   order are decided by people. Your files are not sent anywhere.
 Please tell me afterwards: did it work, where did you get stuck, and would you use it for a real tender next week?
 Problems and ideas: https://github.com/LUOaini1213/civil-buddy/issues

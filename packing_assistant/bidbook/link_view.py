@@ -452,8 +452,17 @@ def packaging_line(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang:
 # ---------------------------------------------------------------------------------------------------------
 # one row per clause
 
+def _ask_zh(words: str) -> str:
+    """The clause's own words ("purpose-made steel stillages") by the thing they name; others stay as written."""
+    if words in _ASKS_ZH or re.match(r"no[tn]?\b", words):
+        return _ASKS_ZH.get(words, words)
+    advance = re.search(r"(\d+)[ -]*(?:hours?|hrs?).{0,12}(?:advance|notice)", words)
+    return (f"提前 {advance.group(1)} 小时通知" if advance else "A 字架" if re.search(r"(?i)a[\s-]?frame", words) else
+            "钢架" if re.search(r"(?i)stillage|steel (?:rack|frame)", words) else words)
+
+
 def _asks_zh(words: Any) -> str:
-    return "、".join(_ASKS_ZH.get(w.strip(), w.strip()) for w in str(words or "").split(",") if w.strip())
+    return "、".join(dict.fromkeys(_ask_zh(w.strip()) for w in str(words or "").split(",") if w.strip()))
 
 
 def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
@@ -493,7 +502,7 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
         if limit is None:
             many = f.get("limit_kg")
             listed = "、".join(_exact(x) + " kg" for x in many) if isinstance(many, list) else ""
-            return f"{at}写了几个重量{'（' + listed + '）' if listed else ''}，程序不能判断用哪一个。请物流看原文决定。"
+            return at + (f"写了几个重量（{listed}），程序不能判断用哪一个。请物流看原文决定。" if listed else "程序没有读出确定的限重。请物流看原文。")
         basis = "装货重量" if f.get("limit_basis") == "cargo" else "总重"
         if gross is None or not fits:
             return f"{at}每柜{basis}不超过 {_exact(limit)} kg；{no_plan}，还不能对照。"

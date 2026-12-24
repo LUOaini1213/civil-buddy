@@ -52,11 +52,14 @@ os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 for _key in [k for k in os.environ if k.endswith("_API_KEY")] + ["CIVIL_SANDBOX", "CIVIL_APPROVAL", "CIVIL_JOB_ROOT"]:
     os.environ.pop(_key, None)
 
+sys.path.insert(0, str(ROOT / "scripts"))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from gateway import app as gateway  # noqa: E402
 from gateway import web_link  # noqa: E402
 from packing_assistant import storage  # noqa: E402
+# what the page shows of a run has its own test file; it runs with this one (check_project.py names only this file)
+from test_link_view import (Changes, FirstLine, OwnBidBook, Packaging, Reading, Statements, Strings, WordFiles)  # noqa: E402,F401
 
 EX = ROOT / "examples" / "facade-demo"
 TOKEN = "t6-web-link-token"
@@ -65,6 +68,8 @@ REMOTE = {"base_url": "http://remote.invalid", "client": ("192.0.2.1", 12345)}
 ITT = (EX / "facade_itt_doc.md").read_bytes()
 REV_A = (EX / "facade_panels.xlsx").read_bytes()
 REV_B = (EX / "facade_panels_rev_b.xlsx").read_bytes()
+#: containers the example needs for list A and list B; smoke_trial_pack.py pins the same two
+COUNT_A, COUNT_B = 6, 8
 DELIVERABLES = {"tender-packing-link.md", "bidbook.en.md", "tender-packing-link.json", "pack-plan.json",
                 "logistics-reply.docx", "logistics-reply.zh.docx"}
 
@@ -207,7 +212,7 @@ class UploadTests(Case):
         self.assertEqual({"covered": 1, "partial": 2, "gap": 0, "human_required": 4}, d["counts"])
         self.assertEqual("40HQ", d["container"]["type"])
         self.assertEqual("4.8", d["container"]["clause"])
-        self.assertEqual({"container_type": "40HQ", "containers_used": 6}, {k: d["plan"][k] for k in ("container_type", "containers_used")})
+        self.assertEqual({"container_type": "40HQ", "containers_used": COUNT_A}, {k: d["plan"][k] for k in ("container_type", "containers_used")})
         self.assertEqual(5, len(d["clauses"]))
         self.assertEqual(sha(ITT), d["inputs"]["tender"]["sha256"])
         self.assertEqual(sha(REV_A), d["inputs"]["panel_list"]["sha256"])
@@ -247,7 +252,7 @@ class UploadTests(Case):
         self.assertTrue(second["ok"], second)
         self.assertEqual(first["job_id"], second["previous_job_id"])
         self.assertEqual(["S2", "S3", "S6", "S7"], second["stale_statements"])
-        self.assertEqual(8, second["plan"]["containers_used"])
+        self.assertEqual(COUNT_B, second["plan"]["containers_used"])
         self.assertIn("panel list", second["changes_since_previous"]["summary"])
         self.assertEqual(first["inputs"]["tender"]["sha256"], second["inputs"]["tender"]["sha256"])
         self.assertNotEqual(first["inputs"]["panel_list"]["sha256"], second["inputs"]["panel_list"]["sha256"])
@@ -264,10 +269,10 @@ class UploadTests(Case):
         pdf = self.upload(tender=("itt.pdf", pdf_bytes(text)), session_id="pdf").json()
         self.assertTrue(pdf["ok"], pdf)
         self.assertEqual(5, len(pdf["clauses"]))
-        self.assertEqual(6, pdf["plan"]["containers_used"])
+        self.assertEqual(COUNT_A, pdf["plan"]["containers_used"])
         csv = self.upload(panel=("panels.csv", csv_bytes(REV_A)), session_id="csv").json()
         self.assertTrue(csv["ok"], csv)
-        self.assertEqual({"container_type": "40HQ", "containers_used": 6}, {k: csv["plan"][k] for k in ("container_type", "containers_used")})
+        self.assertEqual({"container_type": "40HQ", "containers_used": COUNT_A}, {k: csv["plan"][k] for k in ("container_type", "containers_used")})
 
     def test_a_client_file_name_never_becomes_a_path(self) -> None:
         for name in ("../../escape.md", "..\\..\\escape.md", "/etc/passwd.md", "C:\\Windows\\x.md", ".env.md"):
@@ -384,8 +389,8 @@ class DemoTests(Case):
         self.assertTrue(d["session_id"].startswith("demo-"))
         self.assertIsNone(d["rev_a"]["previous_job_id"])
         self.assertEqual(d["rev_a"]["job_id"], d["rev_b"]["previous_job_id"])
-        self.assertEqual(6, d["rev_a"]["plan"]["containers_used"])
-        self.assertEqual(8, d["rev_b"]["plan"]["containers_used"])
+        self.assertEqual(COUNT_A, d["rev_a"]["plan"]["containers_used"])
+        self.assertEqual(COUNT_B, d["rev_b"]["plan"]["containers_used"])
         self.assertEqual(["S2", "S3", "S6", "S7"], d["stale_statements"])
         self.assertEqual(sha(REV_B), d["rev_b"]["inputs"]["panel_list"]["sha256"])
         self.assertEqual(before, {p.name: sha(p.read_bytes()) for p in EX.iterdir() if p.is_file()})
@@ -1111,7 +1116,7 @@ class PeopleTests(Case):
         self.assertEqual("P_ok.xlsx", after["compared_with"]["panel_list"])
         changes = after["view"]["en"]["changes"]
         self.assertIn("Compared with P_ok.xlsx, ", changes["title"])
-        self.assertIn("containers 6 \u2192 8", " ".join(changes["lines"]))
+        self.assertIn(f"containers {COUNT_A} \u2192 {COUNT_B}", " ".join(changes["lines"]))
         self.assertEqual(["S2", "S3", "S6", "S7"], after["stale_statements"])
         only_slips = self.upload(panel=("P_noweight.csv", b"Mark,Qty,Length,Width,Height\nP1,2,3000,1500,200\n"), session_id="slips")
         self.assertIsNone(self.upload(session_id="slips").json()["compared_with"], only_slips.text[:200])
