@@ -186,8 +186,8 @@ _OVER_KG = (r"(?<![A-Za-z])(?:over|above|beyond)\s+(?=\d[\d.,\s]{0,12}(?:t|kgs?|
             r"[>＞]\s*(?=\d)|[吨斤克](?:及|或)?以上")
 # Every frame that carries panels is one kind of thing, whatever the tender calls it: 周转架, 运输架, 专用钢制运输架, 插放架; "steel transport
 # frames", "each frame". A scaffold (脚手架), a bracket (支架) and a truss (桁架) carry none, nor does the frame of a window
-_CN_CARRIER = (r"(?:专用|(?![每个只件套座单一各该此在于用以由将与和及或连同含加的把为是其至到任入所有部得过应须需])[一-鿿]){0,6}?"
-               r"(?<!脚手)(?<!操作)(?<!支撑)(?<![支框构桁骨屋网刚排塔井搭满堂外爬吊上下书])架(?:子|体)?(?![设空构桥立线梁])")
+_CN_CARRIER = (r"(?:专用|(?![每个只件套座单一各该此在于用以由将与和及或连同含加的把为是其至到任入所有部得过应须需空按])[一-鿿]){0,6}?"
+               r"(?<!脚手)(?<!操作)(?<!支撑)(?<![支框构桁骨屋网刚排塔井搭满堂外爬吊上下书装])架(?:子|体)?(?!设|空|构|桥|立筋|线|梁)")
 _NO_CARRIER = "".join(f"(?<!{word} )" for word in "window door panel unit aluminium aluminum sub main structural space portal building concrete "
                       "glass glazing wall spandrel vent opening scaffold access time picture inner outer its the".split()) + r"(?<!sub-)"
 _OF_A_WINDOW = r"(?!\s+of\s+(?:(?:the|an?|each|any|all)\s+)?(?:\w+\s+)?(?:windows?|doors?|panels?|units?|buildings?|glass|openings?|canop(?:y|ies)))"
@@ -220,7 +220,7 @@ _SUBJECT_FRAMES = (
     re.compile(r"(?:mass|weight|wt\.?|payload|VGM|load|limit|tonnage)\s+(?:of|per|for|in)\s+(?:(?:each|every|any|a|an|the|one|single|"
                r"individual|loaded|laden|packed|such)\s+){0,3}(?<![A-Za-z])(?:" + _ANY_SUBJECT + r")(?![A-Za-z])", re.I),
     re.compile(r"(?<![A-Za-z])(?:per|each|every|any|single|individual|no)\s+(?:[\w'’-]+\s+){0,2}?(?:" + _ANY_SUBJECT
-               + r")(?![A-Za-z])|每(?:个|只|件)?(?:" + _ANY_SUBJECT + r")", re.I),
+               + r")(?![A-Za-z])|(?:每一?|单|各)(?:个|只|件|套|台|座)?(?:" + _ANY_SUBJECT + r")", re.I),
     # "container weight", "the mobile crane capacity for container offloading": a crane's capacity is a lift's limit
     re.compile(r"(?<![A-Za-z])(?:" + _ANY_SUBJECT + r")\s+(?:gross\s+|total\s+|loaded\s+|lifting\s+|rated\s+)?"
                r"(?:mass|weight|wt(?![A-Za-z])|payload|load|capacity)", re.I),
@@ -576,7 +576,8 @@ _FACE_RE = re.compile(r"(?:glass|panel|finished|exposed)?\s*(?:faces?|surfaces?)
 # how a clause is referred to, the way the tender writes it: "4.9", "4.8.1", "Clause 12", "Part C Clause 12.3(b)", "12.3(b)"
 _REF_RE = re.compile(r"^\s*(?:(?P<part>(?:Part|Section|Appendix|Annex|Schedule|Volume)\s+(?-i:[A-Z]|\d{1,2}|[IVX]{1,5}))\s*[,:\-–—]?\s*)?"
                      r"(?:(?P<word>clause|cl\.|item|para(?:graph)?|article|art\.|section(?=\s+\d+\.\d))\s*)?"
-                     r"(?P<num>\d+(?:\.\d+){0,3})(?P<sub>(?:\s*\((?:[a-z]{1,2}|[ivx]{1,5}|\d{1,2})\))*)(?=[\s.:)\-–—,]|$)", re.I)
+                     # ("C2.3", "A34/140": a clause number may begin with a letter)
+                     r"(?P<num>\d+(?:\.\d+){0,3}|(?-i:[A-Z]{1,2}\d{0,2})(?:[./]\d{1,3}){1,3})(?P<sub>(?:\s*\((?:[a-z]{1,2}|[ivx]{1,5}|\d{1,2})\))*)(?=[\s.:)\-–—,]|$)", re.I)
 # a sub-item: "(a) ...", "b) ...", "(iv) ...", "(5) ...", full-width "（5）...", "（二）...", "①..."
 _ITEM_RE = re.compile(r"^\s*(?:\(?([a-z]{1,2}|[ivx]{1,5}|\d{1,2})\)(?:\s+(?=\S)|(?=[一-鿿]))|"
                       r"[（(]\s*([a-z]{1,2}|[ivx]{1,5}|\d{1,2}|[一二三四五六七八九十]{1,3})\s*[)）]\s*(?=\S)|([①-⑳])\s*(?=\S))")
@@ -638,7 +639,7 @@ def _explicit_ref(line: str) -> Optional[Tuple[str, str, bool]]:
         return None
     part, word, num = found.group("part"), found.group("word"), found.group("num")
     sub = re.sub(r"\s+", "", found.group("sub") or "")
-    if not word and "." not in num:
+    if not word and "." not in num and "/" not in num:
         return None
     word = {"cl.": "Clause", "art.": "Article"}.get(word.lower(), word.capitalize()) if word else ""
     written = " ".join(p for p in (part, word or ("" if part else "Clause"), num + sub) if p)
@@ -678,7 +679,7 @@ def _title_of(line: str) -> str:
         found = mark.match(plain)
         if found:
             return plain[found.end():].strip(" 　:：.、")
-    return re.sub(r"^(?:(?:clause|cl\.|item|article|art\.)\s*)?\d+(?:\.\d+){0,4}[.)、]?(?:\s+|(?=[一-鿿]))", "", plain, flags=re.I).strip()
+    return re.sub(r"^(?:(?:clause|cl\.|item|article|art\.)\s*)?(?:\d+(?:\.\d+){0,4}|(?-i:[A-Z]{1,2}\d{0,2})(?:[./]\d{1,3}){1,3})[.)、]?(?:\s+|(?=[一-鿿]))", "", plain, flags=re.I).strip()
 
 
 def _title_like(line: str) -> bool:
@@ -767,42 +768,74 @@ def _with_units(header: Sequence[str], cells: Sequence[str]) -> Optional[str]:
 
 
 def _number_of(ident: str) -> str:
-    found = re.match(r"(?:Section\s+)?(\d+(?:\.\d+)*)", ident)
+    found = re.match(r"(?:Section\s+)?(\d+(?:\.\d+)*|[A-Z]{1,2}\d{0,2}(?:[./]\d{1,3}){1,3})", ident)
     return found.group(1) if found else ""
 
 
 class _Items:
-    """The clause a sub-item belongs to. "（5）..." under 4.4 is "4.4 (5)", "(a) ..." under 4.9 is "4.9(a)" as English
-    tenders write it, "①..." under "4.4 (1)" is "4.4 (1) ①"."""
+    """The clause a sub-item belongs to, with every list it stands in: "(i)" under "(b)" under 5.1 is "5.1(b)(i)" - the tender has no
+    Clause 5.1(i) -, "1、" under "（二）" under "一、" is "一（二）1", "（5）..." under 4.4 is "4.4 (5)" and "①..." under "4.4 (1)" is
+    "4.4 (1) ①". A mark of a style that is open already is the next item of that list, any other begins a list inside the last item."""
 
     def __init__(self) -> None:
         self.parent: Optional[Tuple[str, str]] = None       # (id, cite) of the last numbered clause, article or chapter
-        self.item: Optional[Tuple[str, str]] = None         # the last "(n)" under it: what "①" stands under
-        self.listed = 0                                     # the last "3." counted under the parent
+        self.open: List[Tuple[str, str, str, str]] = []     # (style, mark, id, cite) of the lists open under it, outermost first
 
     def set(self, ident: Optional[str], cite: str = "") -> None:
-        self.parent, self.item, self.listed = ((ident, cite or f"Clause {ident}") if ident else None), None, 0
+        self.parent, self.open = ((ident, cite or f"Clause {ident}") if ident else None), []
+        # "12.3(b) ...": what follows stands beside or under (b)
+        found = re.fullmatch(r"(.*?[^\s(])((?:\([a-z0-9]{1,5}\))+)", ident or "")
+        if found and self.parent and self.parent[1].endswith(found.group(2)):
+            base = (found.group(1), self.parent[1][:-len(found.group(2))])
+            self.parent = base
+            for mark in re.findall(r"\(([a-z0-9]{1,5})\)", found.group(2)):
+                base = (f"{base[0]}({mark})", f"{base[1]}({mark})")
+                self.open.append((self._style(mark), mark, *base))
+
+    def _style(self, mark: str) -> str:
+        """"(i)" is a letter only after "(h)"."""
+        last = next((m for style, m, _, _ in self.open if style == "letter"), "")
+        if re.fullmatch(r"[ivx]+", mark) and not (len(mark) == 1 and len(last) == 1 and ord(mark) == ord(last) + 1):
+            return "roman"
+        return "digit" if mark.isdigit() else "letter" if mark.isascii() else "circled" if re.fullmatch(r"[①-⑳]", mark) else "cn"
+
+    def _enter(self, style: str) -> Optional[Tuple[str, str]]:
+        """The place an item of this style stands in: the lists inside the last item of its own list end here."""
+        for at, (own, _, _, _) in enumerate(self.open):
+            if own == style:
+                del self.open[at:]
+                break
+        return self.open[-1][2:] if self.open else self.parent
+
+    def chinese(self) -> bool:
+        """Whether a list "一、" is open: its items are named as Chinese tenders do, "一（二）1"."""
+        return bool(self.open and self.open[0][0] == "list-cn")
 
     def ref(self, body: str, parent: Optional[Tuple[str, str]] = None) -> Optional[Tuple[str, str]]:
         found = _ITEM_RE.match(body)
         if not found:
             return None
-        mark = found.group(1) or found.group(2) or found.group(3)
-        base = parent or self.parent
-        if found.group(3):
-            under = self.item or base
-            if under is None:
-                words = _first_words(body)
-                return f'"{words}"', f'item "{words}"'
-            return f"{under[0]} {mark}", f"{under[1]} {mark}"
+        mark = (found.group(1) or found.group(2) or found.group(3)).lower()
+        style = self._style(mark)
+        base = self._enter(style) or parent
         wide = "（" in found.group(0) or "）" in found.group(0) or not mark.isascii()
-        shown = f" ({mark})" if wide else f"({mark})"
+        shown = mark if style == "circled" else f"（{mark}）" if self.chinese() else f"({mark})"
         if base is None:
-            words = _first_words(body[found.end():])
-            self.item = (f'({mark}) "{words}"', f'item ({mark}) "{words}"')
-        else:
-            self.item = (base[0] + shown, base[1] + shown)
-        return self.item
+            return self._named(style, mark, f"({mark})" if style != "circled" else mark, body[found.end():])
+        if base[0].startswith("("):
+            return self._named(style, mark, base[0].split(' "')[0] + shown, body[found.end():])
+        gap = "" if self.chinese() or not (wide or style == "circled") else " "
+        ident = (base[0].rstrip("、") if self.chinese() and style != "circled" else base[0]) + gap + shown
+        return self._add(style, mark, ident, f"Clause {ident}" if self.chinese() else base[1] + gap + shown)
+
+    def _add(self, style: str, mark: str, ident: str, cite: str) -> Tuple[str, str]:
+        self.open.append((style, mark, ident, cite))
+        return ident, cite
+
+    def _named(self, style: str, mark: str, path: str, words: str) -> Tuple[str, str]:
+        """An item under no numbered clause: its own first words say which it is."""
+        words = _first_words(words)
+        return self._add(style, mark, f'{path} "{words}"', f'item {path} "{words}"')
 
     def list_number(self, body: str) -> Optional[Tuple[str, str]]:
         """"3. ..." / "3、...": an item of the clause above when the count began at 1 under it, else an item of its own."""
@@ -811,24 +844,34 @@ class _Items:
         if chinese:
             ident = (chinese.group(1) + "、", f"item {chinese.group(1)}、")
             self.set(*ident)
+            self.open.append(("list-cn", chinese.group(1), *ident))
             return ident
         if not found:
             return None
-        number = int(found.group(1))
-        above = re.search(r"\d+", self.parent[0]) if self.parent else None
-        if self.listed and number == self.listed + 1 and above and number == int(above.group(0)) + 1:
+        number, words = int(found.group(1)), body[found.end():]
+        before = next((int(mark) for style, mark, _, _ in self.open if style == "list"), 0)
+        above = re.search(r"\d+", self.parent[0]) if self.parent and self.parent[0].startswith("item ") and len(self.open) == 1 else None
+        if before and number == before + 1 and above and number == int(above.group(0)) + 1:
             # "item 2" with its own 1. and 2., and now "3.": the next of either. Named by its words, not by a guess
-            words = f'item {number} "{_first_words(body[found.end():])}"'
-            self.set(words, words)
-            return words, words
-        if self.parent and (number == 1 or number == self.listed + 1 and self.listed):
-            self.listed, self.item = number, (f"{self.parent[0]} item {number}", f"{self.parent[1]}, item {number}")
-            return self.item
+            named = f'item {number} "{_first_words(words)}"'
+            self.set(named, named)
+            return named, named
+        if number == 1 or (before and number == before + 1) or self.chinese():
+            base = self._enter("list")
+            if base is not None and base[0].startswith("("):
+                return self._named("list", str(number), f"{base[0].split(' ' + chr(34))[0]} {number}", words)
+            if base is not None and self.chinese():
+                ident = f"{base[0]}{number}"
+                return self._add("list", str(number), ident, f"Clause {ident}")
+            if base is not None:
+                return self._add("list", str(number), f"{base[0]} item {number}", f"{base[1]}, item {number}")
         ident = (f"item {number}", f"item {number}")
         self.set(*ident)
         return ident
 
-
+    def last(self) -> Optional[Tuple[str, str]]:
+        """The item a line without a mark goes on with."""
+        return self.open[-1][2:] if self.open else None
 def _chapter_then_clause(line: str) -> Optional[Tuple[str, str]]:
     """(the chapter's title, the clause with its number) of a line that begins with the chapter in front of its number:
     "第四章 包装运输 4.3 单元板块应 ..." -> ("包装运输", "4.3 单元板块应 ..."). None for every other line."""
@@ -842,6 +885,52 @@ def _chapter_then_clause(line: str) -> Optional[Tuple[str, str]]:
 
 def _is_section_line(line: str) -> bool:
     return bool(_SECTION_LINE_RE.match(line)) and not _DOTTED_SECTION_RE.match(line)
+
+
+_PAGE_LINE_RE = re.compile(r"^〔第\d+页〕$")
+_SECTION_NO_RE = re.compile(r"^\s*#*\s*(?:(?P<word>SECTION|PART|CHAPTER|APPENDIX|ANNEX|SCHEDULE|VOLUME)\s+(?P<no>\d{1,2}(?:\.\d+)*|[IVX]{1,5}|[A-Z])(?![A-Za-z\d])|(?P<bare>\d{1,2}(?:\.\d+)*)[.、]?\s)", re.I)
+
+
+def _section_label(line: str) -> str:
+    """What a section is called in front of its clauses: "Section 6", "Part C", "第六章", else its title in quote marks."""
+    chapter = _CHAPTER_RE.match(line or "")
+    if chapter:
+        return chapter.group(1)
+    found = _SECTION_NO_RE.match(line or "")
+    if found:
+        return f"Section {found.group('bare')}" if found.group("bare") else f"{found.group('word').capitalize()} {found.group('no')}"
+    words = _first_words(_title_of(line or "") or line or "")
+    return f'"{words}"' if words else ""
+
+
+def _marked(text: str) -> bool:
+    """Whether a line carries a mark of its own list: "(a)", "3.", "一、", "- "."""
+    return bool(_ITEM_RE.match(text) or _LIST_NO_RE.match(text) or _CN_LIST_RE.match(text) or _BULLET_RE.match(text))
+
+
+def _keep_apart(units: List[Dict[str, Any]]) -> None:
+    """One reference for one clause: where two sections both have a clause 1.2, the section stands in front ("Section 6 Clause 1.2"); two items
+    of one section with the same mark (two lists "1., 2., 3.") are told apart by their first words. A reference that fits two clauses
+    put the words of the one beside the answer to the other."""
+    def same() -> List[List[Dict[str, Any]]]:
+        by: Dict[str, List[Dict[str, Any]]] = {}
+        for unit in units:
+            by.setdefault(unit["clause"], []).append(unit)
+        return [group for group in by.values() if len(group) > 1]
+
+    for group in same():
+        if len({u.get("section") or "" for u in group}) > 1:
+            for unit in group:
+                label = unit.get("section") or ""
+                if label and not unit["cite"].startswith(label):
+                    unit["cite"] = f"{label}{' ' if unit['cite'].startswith('Clause ') and not label.startswith(chr(34)) else ', '}{unit['cite']}"
+                    unit["clause"] = unit["cite"]
+    for group in same():
+        own = [u for u in group if not u.get("context") and '"' not in u["clause"] and (_explicit_ref(u["text"]) or _marked(u["text"]))]
+        if len(own) > 1 and len({u["text"] for u in own}) > 1:
+            for unit in own:
+                words = _first_words(_title_of(unit["text"]) or unit["text"])
+                unit["clause"], unit["cite"] = f'{unit["clause"]} "{words}"', f'{unit["cite"]} "{words}"'
 
 
 def _hand_down(units: List[Dict[str, Any]]) -> None:
@@ -893,9 +982,9 @@ def _hand_down(units: List[Dict[str, Any]]) -> None:
             lead = near.rstrip(" :：") + ":"
         if lead:
             unit["lead"] = lead[-_LOOK_BACK:]
-        if _LEAD_IN_RE.search(text):
+        if _LEAD_IN_RE.search(text) or unit.get("group"):           # "(b) Stillages" over "(i) gross weight not more than 2,000 kg each"
             last = [s for s in _SENTENCE_RE.split(_title_of(text) or text) if s and s.strip()]
-            words = re.sub(r"\s+", " ", last[-1] if last else text).strip()
+            words = re.sub(r"\s+", " ", last[-1] if last else text).strip() + ("" if _LEAD_IN_RE.search(text) else ":")
             open_.append((style, number if not style else "", words[-_LOOK_BACK:]))
 
 
@@ -929,35 +1018,54 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
         row_no = 0
         chapter = None
         last_number = ""
+        section = ""
+        listing, line_before = False, 0         # below a line that ends in ":" stand its items
         article: Optional[Tuple[str, str]] = None       # "第五条", which the document reader does not count
         for piece in doc.pieces:
             if piece.chapter != chapter:
                 chapter, last_number, article = piece.chapter, "", None
+                section = _section_label(chapter)
                 heads.section(_title_of(chapter) or chapter)
                 named = _CHAPTER_RE.match(chapter or "")
                 items.set(named.group(1) if named else None, named.group(1) if named else "")
-            if piece.kind == "header":
+                listing = False
+            kind = piece.kind
+            if kind == "header":
                 row_no = 0              # rows without a number of their own are counted from the header: "row 1"
                 continue
             body = piece.text.strip()
             number = str(piece.number or "").strip()
+            # "(a) deliver on Fridays" below "5.2 The Sub-Contractor shall not:" - the document reader takes the short line for a heading
+            if listing and not number and kind != "row" and (_ITEM_RE.match(body) or piece.line == line_before):
+                number, kind = last_number, "text"
+            listing = bool(_LEAD_IN_RE.search(body)) or (listing and kind != "row" and number == last_number)
+            line_before = piece.line
             inline = next((c for c in chapters.get(number, ()) if c[1].startswith(body)), None) if number and number != last_number else None
             if inline and inline[0] and inline[0] != heads.chapter:
                 heads.section(inline[0])
-            if piece.kind == "heading":
+            # "1、板块用A字架竖放。" under "一、" and "（二）" is no clause 1 of the tender: 一（二）1
+            listed = bool(re.fullmatch(r"\d{1,3}", number)) and items.open and (_LIST_NO_RE.match(body) or number == last_number == items.open[-1][1])
+            if kind == "heading":
                 if body == piece.chapter or _is_section_line(body):
                     if body != piece.chapter:
+                        section = _section_label(body)
                         heads.section(_title_of(body) or body)
                     if not _ASKS_RE.search(_title_of(body)):
                         continue
-                elif number and number != last_number:
+                elif number and number != last_number and not listed:
                     heads.at(number)
                 if _title_like(body) or not _title_of(body):
-                    heads.add(number, _title_of(body))
+                    if _CN_LIST_RE.match(body) or listed:
+                        items.list_number(body)         # "一、包装运输" over "（一）包装" over "1、..."
+                    elif not number and _ITEM_RE.match(body):
+                        items.ref(body)
+                    if _CN_LIST_RE.match(body):
+                        heads.numbered = []
+                    heads.add("" if listed else number, _title_of(body))
                     caption, row_no = (body if _TABLE_LABEL_RE.match(body) else ""), 0
                     continue
                 # "4.2.1 板块应竖直运输", "4.8 40HQ containers": short, but it asks for something - read as a clause
-            if piece.kind != "row":
+            if kind != "row":
                 caption = body if _TABLE_LABEL_RE.match(body) else ""
                 row_no = 0
             else:
@@ -967,7 +1075,7 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
             if unit is None:
                 context = ""
                 read = None
-                if piece.kind == "row":
+                if kind == "row":
                     cells = list(piece.cells)
                     row = number or (cells[0] if cells and _ROW_REF_RE.fullmatch(cells[0] or "") else "")
                     # (the document reader calls every front table 投标人须知前附表, also where the tender does not)
@@ -976,19 +1084,22 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                     context = " ".join([label or "", *piece.header])
                     read = _with_units(list(piece.header), cells)
                 else:
-                    if number != last_number:
+                    if listed:
+                        last_number, article = number, None
+                    elif number != last_number:
                         # (the items and the text that follow under the same number keep its own title: "4.4 包装要求：")
                         if number:
                             heads.at(number)
                         last_number, article = number, None
-                        items.set(number or None)
+                        if number or not items.chinese():
+                            items.set(number or None)
                     explicit = _explicit_ref(body)
                     if explicit and (explicit[2] or not number):
                         ident, cite = explicit[0], explicit[1]          # "Part C Clause 12", "12.3(b)": as written
                         items.set(ident, cite)
                         article = (ident, cite) if ident.startswith("第") else None
                     else:
-                        found = None if number.endswith(")") else items.ref(body)
+                        found = None if number.endswith(")") else items.ref(body) or ((items.list_number(body) or items.last()) if listed else None)
                         if found:
                             ident, cite = found                          # "(a)" under 4.9 is 4.9(a), "（5）" is 4.4 (5)
                         elif article:
@@ -1000,12 +1111,12 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                         if piece.page and '"' in cite:
                             ident, cite = f"page {piece.page} {ident}", f"page {piece.page} of {where}, {cite}"
                 near = heads.near()
-                if piece.kind != "row" and number and not _ITEM_RE.match(body) and (_LEAD_IN_RE.search(body) or _title_like(body)):
+                if kind != "row" and number and not _ITEM_RE.match(body) and (_LEAD_IN_RE.search(body) or _title_like(body)):
                     # "3.2 Packing, Transport and Delivery to Site" (too long for the document's own headings) and
                     # "4.4 装柜作业应满足下列要求：": what follows stands under it
                     heads.add(number, _title_of(body))
-                grouped[key] = unit = {"clause": ident, "cite": cite, "locator": piece.ref, "line": piece.line,
-                                       "context": context, "heads": heads.text(), "number": number, "near": near, "parts": []}
+                grouped[key] = unit = {"clause": ident, "cite": cite, "locator": piece.ref, "line": piece.line, "section": section, "depth": len(items.open),
+                                       "context": context, "heads": heads.text(), "number": "" if listed else number, "near": near, "parts": []}
                 if read:
                     unit["read"] = read
                 units.append(unit)
@@ -1016,11 +1127,13 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
             if _LEAD_IN_RE.search(unit["text"]) and not unit["context"]:
                 unit["lead_in"] = True
     else:
-        caption = ""
+        caption = section = ""
         header: Optional[List[str]] = None
         table_caption, table_line, row_no = "", 0, 0
         for n, raw in enumerate((text or "").splitlines(), 1):
             line = raw.strip()
+            if _PAGE_LINE_RE.match(line):
+                continue                        # "〔第2页〕" is the PDF reader's own mark, no line of the tender
             if not line:
                 header = None
                 continue
@@ -1034,7 +1147,7 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                 row_no += 1
                 row = cells[0] if cells and _ROW_REF_RE.fullmatch(cells[0] or "") else str(row_no)
                 ident, cite = _table_ref(table_caption, table_caption, row, table_line, where, header)
-                units.append({"clause": ident, "cite": cite, "locator": f"L{n}", "line": n, "text": line, "heads": heads.text(),
+                units.append({"clause": ident, "cite": cite, "locator": f"L{n}", "line": n, "text": line, "heads": heads.text(), "section": section,
                               "context": " ".join([table_caption, *header]), "read": _with_units(header, cells)})
                 continue
             header = None
@@ -1044,21 +1157,20 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                 line = inline[1]
                 if inline[0] and inline[0] != heads.chapter:
                     heads.section(inline[0])
-            unit = {"locator": f"L{n}", "line": n, "text": line, "context": ""}
             title = _title_like(line)
             number = ""
             if _is_section_line(line):
                 # a new section: "(a)" below it is not under the last clause
+                section = _section_label(line)
                 heads.section(_title_of(line) or line)
                 named = _CHAPTER_RE.match(line)
                 items.set(named.group(1) if named else None, named.group(1) if named else "")
                 explicit = _explicit_ref(re.sub(r"^#+\s*", "", line))
-                ident, cite = (named.group(1), named.group(1)) if named else _by_words(line)
+                ident, cite = (named.group(1), named.group(1)) if named else (_CN_LIST_RE.match(line) and items.list_number(line)) or _by_words(line)
                 if explicit:
                     ident, cite = explicit[0], explicit[1]
                     items.set(ident, cite)
                     number = _number_of(ident)
-                unit["title"] = title
             else:
                 explicit = _explicit_ref(line)
                 if explicit:
@@ -1069,24 +1181,34 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                         heads.at(number)
                 else:
                     ident, cite = items.ref(line) or items.list_number(line) or _by_words(line)
-            unit.update(clause=ident, cite=cite, heads=heads.text(), near=heads.near(), number=number, titled=title)
+            unit = {"locator": f"L{n}", "line": n, "text": line, "context": "", "section": section, "title": title if _is_section_line(line) else None}
+            unit.update(clause=ident, cite=cite, heads=heads.text(), near=heads.near(), number=number, titled=title, depth=len(items.open))
             if title and not unit.get("title") and not _ITEM_RE.match(line) and not _TABLE_LABEL_RE.match(line):
                 heads.add(number, _title_of(line))
             elif number and _LEAD_IN_RE.search(line):
                 heads.add(number, _title_of(line))          # "4.4 装柜作业应满足下列要求：" - its items are about 装柜 too
+            if _LEAD_IN_RE.search(line):
                 unit["lead_in"] = True
             caption = line if len(line) <= 80 else ""
             units.append(unit)
     # a bare heading asks for nothing when its own clauses follow it ("4.3 集装箱运输" over 4.3.1, "4.9 Container limits"
-    # over (a)); alone, it stays a line a person reads. A short line without a number may be a heading or an item of a
-    # list ("Upright transport"): what it names is still read, it only makes no "not placed" row
-    for unit, after in zip(units, units[1:]):
-        if unit.get("titled") and not unit.get("title"):
-            own, following = unit.get("number") or "", after.get("number") or ""
-            unit["title"] = bool(own and (following.startswith(own + ".") or _ITEM_RE.match(after["text"])))
-        if unit.get("titled") and not unit.get("number"):
-            unit["name_only"] = True
+    # over (a)); alone, it stays a line a person reads. A short line without a number may be a heading ("Upright transport"): what it
+    # names is still read, it only makes no "not placed" row. An item of a list is no heading, however short: "(a) deliver on Fridays"
+    # under "The Sub-Contractor shall not:" is a requirement - only "(b) Stillages" over "(i) ..." names what follows
     units = [u for u in units if u.get("text")]
+    listing = False                                             # below a line that ends in ":" a short line is one of its items
+    for unit, after in zip(units, [*units[1:], {}]):
+        marked, below = not unit.get("context") and _marked(unit["text"]), after.get("number") or ""
+        deeper = bool(after) and not after.get("context") and after.get("depth", 0) > unit.get("depth", 0) and _marked(after["text"])
+        if unit.get("titled") and not unit.get("title"):
+            own = unit.get("number") or ""
+            unit["title"] = bool(own and not (marked and not _explicit_ref(unit["text"])) and (below.startswith(own + ".") or (after and _ITEM_RE.match(after["text"]))))
+        if unit.get("titled") and marked and deeper:
+            unit["group"] = unit["title"] = True
+        elif unit.get("titled") and not marked and not unit.get("number") and not listing:
+            unit["name_only"] = True
+        listing = bool(unit.get("lead_in") or (listing and not unit.get("context") and not _explicit_ref(unit["text"]) and not _is_section_line(unit["text"])))
+    _keep_apart(units)
     _hand_down(units)
     return units
 
@@ -2319,8 +2441,7 @@ _HOLDER = (r"(?:stillages?|a[-‐–\s]?frames?|racks?|crates?|pallets?|cages?|t
 _BIG_HOLDER = (r"(?:containers?|CTUs?|trucks?|lorr(?:y|ies)|trailers?|vehicles?|deliver(?:y|ies)|shipments?|consignments?|trips?|days?|floors?|levels?|storeys?|"
                r"(?:20|40|45)\s*(?:ft|foot|['’])?\s*-?\s*(?:HQ|HC|GP))(?![A-Za-z])")
 _COUNT_WORDS = "(?:" + "|".join([*list(_ONES)[1:], "twenty", "thirty", "forty"]) + ")(?![A-Za-z])"
-_N = r"(?<![\d.,/])(?P<n>\d{1,3}(?![\d.,]*\d)|" + _COUNT_WORDS + r")(?:\s*\(\s*\w{1,6}\s*\))?"
-_RANGE = r"(?:(?:\d{1,2}|" + _COUNT_WORDS + r")\s*(?:to|-|–|or)\s*)?"
+_N = r"(?<![\d.,/])(?P<n>\d{1,3}(?![\d.,]*\d)|(?<![A-Za-z])" + _COUNT_WORDS + r")(?:\s*\(\s*\w{1,6}\s*\))?"
 _NOS = r"(?:(?:nos?\.?|pcs\.?|off|x|×)\s*(?:of\s+)?)?"
 _WORDS = r"(?:(?!(?:per|each|every|and|or|in|on|of|for|with|to|than)\s)[\w'’-]+\s+)"
 _ONE_OF = r"(?:(?:per|each|every|any|one|an?|single|/)\s*" + _WORDS + r"{0,3}?" + _HOLDER + ")"
@@ -2400,9 +2521,9 @@ def _loading_rules(body: str) -> Tuple[Optional[int], List[str]]:
     for sentence in _SENTENCE_RE.split(body):
         if not sentence or len(sentence) > MAX_SENTENCE_CHARS or not re.search(r"(?i)\d|[一二两三四五六七八九十]|" + _COUNT_WORDS, sentence):
             continue
-        read, unsure = [], False
+        read, unsure, written = [], False, sentence
         sentence = _FROM_TO_RE.sub(_spaces, sentence)
-        plain = _NOT_A_COUNT_RE.sub(_spaces, sentence)
+        plain = _NOT_A_COUNT_RE.sub(_spaces, _WORD_MASS_RE.sub(_spaces, _MASS_RE.sub(_spaces, sentence)))
         big = "集装箱" in sentence or "柜" in sentence
         for pattern in (*_COUNT_RES, *_CN_COUNT_RES):
             for m in pattern.finditer(plain):
@@ -2421,7 +2542,7 @@ def _loading_rules(body: str) -> Tuple[Optional[int], List[str]]:
         per_big = _PER_BIG_RE.search(plain) or _PER_BIG_THEN_RE.search(plain) or (counted and (_BIG_HOLDER_RE.search(plain) or _CN_BIG_RE.search(plain)))
         in_holder = counted and re.search("(?i)(?<![A-Za-z])" + _HOLDER + "|" + _CN_HOLDER, plain) and re.search("(?i)" + _PANELS + "|" + _CN_PANELS, plain)
         if per_big or (unsure and not read) or (in_holder and not read) or _sized(sentence):
-            rules.append(_plain_words(sentence))
+            rules.append(_plain_words(written))
     return min(most, default=None), list(dict.fromkeys(rules))
 
 
@@ -2571,6 +2692,15 @@ def _floor_rules(body: str) -> List[str]:
             if s and len(s) <= MAX_SENTENCE_CHARS and _FLOOR_MIX_RE.search(s) and _ONE_LOAD_RE.search(s) and _HOLDS_GOODS_RE.search(s)][:3]
 
 
+# a clause about the goods on their way, whatever its heading: covered in transit, inspected on arrival, insured, kept on site
+_GOODS_ON_THE_WAY_RE = re.compile(
+    r"(?<![A-Za-z])(?:(?:up)?on\s+(?:arrival|receipt|delivery)|in\s+transit|(?:un|off)[\s-]?load\w*|transit\s+damage|transport\s+insurance|marine\s+insurance|stillages?|crat(?:es?|ing)|a-frames?|"
+    r"(?:pack(?:ed|ing|aging)?|transport(?:ed|ation|ing)?|shipp?(?:ed|ing|ment|ments)|deliver(?:ed|y|ies)|stor(?:ed|age)|haul(?:age|ed)|convey(?:ed|ance)|consignments?)(?![A-Za-z])[^.;]{0,120}?"
+    r"(?<![A-Za-z])(?:panels?|units?|goods|materials?|cargo|site|vehicles?|lorr(?:y|ies)|trucks?|damaged?)|"
+    r"(?:panels?|units?|goods|materials?|cargo|vehicles?|lorr(?:y|ies)|trucks?)(?![A-Za-z])[^.;]{0,120}?(?<![A-Za-z])(?:pack(?:ed|ing|aging)?|transport(?:ed|ation|ing)?|shipp?(?:ed|ing|ment)|"
+    r"deliver(?:ed|y|ies)|stored?|storage|arriv\w+))(?![A-Za-z])|"
+    r"包装|运输|装运|装车|卸[货车]|到货|送货|交货|搬运|发货|成品保护|(?:板块|材料|货物|货|构件|单元|[架箱柜车]|成品)[^。；;]{0,30}(?:到场|进场|供应|堆放|存放|仓储|保管|破损)|"
+    r"(?:到场|进场|供应|堆放|存放|仓储|保管|破损)[^。；;]{0,30}(?:板块|材料|货物|构件|单元|成品)", re.I)
 # a clause that lets a thing go: "deliveries need not follow the installation sequence", "no packing plan need be submitted"
 _NEEDLESS_RE = re.compile(r"(?<![A-Za-z])(?:need(?:s|ed)?\s+not|no\s+(?:need|requirement|obligation)|"
                           r"no\s+(?:[\w'’-]+\s+){1,5}?(?:needs?\s+(?:to\s+)?be|(?:is|are)\s+(?:required|needed|necessary))|"
@@ -2641,11 +2771,19 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
     # every row of a table shares its caption and header: what they say is read once per table, not once per row
     arounds: Dict[str, Tuple[bool, bool]] = {}
     chapters: Dict[str, bool] = {}
+    # a clause under a neutral heading ("Particular requirements", "Schedule of Compliance") is listed when it speaks of the goods on their way
+    # and the reader has used another clause of the same section; the rest of the tender (glass, tests, drawings) is nobody's surprise
+    left_over: List[Tuple[Any, Dict[str, Any]]] = []
+    used: set = set()
+    top = ""
     for unit in _clause_units(text, source):
         _checkpoint()
+        first = re.match(r"[A-Z]{0,2}\d+|第[^条]{1,5}条|[一二三四五六七八九十]+(?=[、（])", unit.get("number") or unit["clause"])
+        top = first.group(0) if first else "" if _is_section_line(unit["text"]) else top
+        place = (unit.get("section") or "", unit.get("context") or top)
         # a table row is read with its column's unit ("5" under "Max gross mass (t)" is 5 t); the row is quoted as written
         # (long runs of spaces read as one: the patterns below are written for words, not for layout)
-        body = re.sub(r"\s{2,}", " ", unit.get("read") or unit["text"])
+        body = _LIST_NO_RE.sub("", re.sub(r"\s{2,}", " ", unit.get("read") or unit["text"]))
         around = unit.get("context") or ""
         if around not in arounds:
             arounds[around] = (bool(_CONTEXT_RE.search(around)), bool(_TRANSPORT_RE.search(around)))
@@ -2664,6 +2802,9 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
         lead = unit.pop("lead", "")
         turning = lead if lead and (_TURN_RE.search(lead) or _LIFT_RE.search(lead)) else ""
         weighing = turning or (lead if lead and not _mass_figures(lead) and (_LIMIT_RE.search(lead) or _SUBJECT_RE.search(lead)) else "")
+        near = unit.get("under") or ""
+        if near and not weighing and len(near) <= 40 and not _SUBJECT_RE.search(body) and len(_subject_kinds(_SUBJECT_RE.finditer(near)) - {"lift"}) == 1:
+            weighing = f"{near}:"                   # "5.4 Stillages" over "5.4.2 Gross weight not more than 2,000 kg each"
         types = _container_types(body, turning)
         if types["named"] or types["sizes"] or types["by_leave"]:
             kinds.append("container_type")
@@ -2678,6 +2819,8 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
             lowest: Dict[str, float] = {}
             for word, kg in zip(limits["package_subjects"], limits["package"]):
                 lowest[_noun(word)] = min(kg, lowest.get(_noun(word), kg))
+            if lowest.get("A-frame") is not None and lowest["A-frame"] == lowest.get("frame"):
+                del lowest["frame"]                 # "每个 A 字架 ..., 连同架体": one and the same
             kinds.append("per_package_limit")
             detail.update(package_limits_kg=sorted(set(lowest.values())), package_subjects=list(dict.fromkeys(limits["package_subjects"])),
                           package_pairs=sorted(lowest.items()), gear_included=limits["gear"])
@@ -2762,12 +2905,19 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
         if limits["written"]:
             detail["limits_written"] = {_kg(kg): written for kg, written in limits["written"].items()}
         if kinds:
-            found.append({**unit, "kinds": kinds, **detail, "sha256": _sha(unit["text"].encode("utf-8"))})
-        elif in_chapter and not_used is not None and not (
+            found.append({**{k: v for k, v in unit.items() if k not in ("depth", "group", "under")}, "kinds": kinds, **detail, "sha256": _sha(unit["text"].encode("utf-8"))})
+        elif not_used is not None and not (
                 unit.get("lead_in") or unit.get("name_only") or (_is_section_line(unit["text"]) and not _ASKS_RE.search(_title_of(unit["text"])))
                 or (_TABLE_LABEL_RE.match(unit["text"]) and len(unit["text"].split()) <= 8)):
-            not_used.append({"clause": unit["clause"], "cite": unit["cite"], "locator": unit["locator"],
-                             "heading": _quote(under, 160), "text": _quote(unit["text"], _QUOTE_CHARS)})
+            # (an item stands with the line above it: "The Sub-Contractor shall not: (a) deliver on Fridays")
+            whole = f"{lead} {unit['text']}" if lead and _LEAD_IN_RE.search(lead) and len(lead) < _LOOK_BACK else unit["text"]
+            entry = {"clause": unit["clause"], "cite": unit["cite"], "locator": unit["locator"], "heading": _quote(under, 160), "text": _quote(whole, _QUOTE_CHARS)}
+            if in_chapter or _GOODS_ON_THE_WAY_RE.search(whole):
+                left_over.append((None if in_chapter else place, entry))
+        if kinds:
+            used.add(place)
+    if not_used is not None:
+        not_used += [entry for place, entry in left_over if place is None or place in used]
     return found
 
 
