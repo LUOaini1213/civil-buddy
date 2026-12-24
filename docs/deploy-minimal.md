@@ -134,7 +134,7 @@ on every restart. Use it only if no AWS or Linux host is available.
 - [ ] `GET /api/health` → 200, `gateway: UP`
 - [ ] `GET /api/tools` without the token → 401; with `Authorization: Bearer <token>` → 200
 - [ ] `/` without the token shows the English page "This server is private", not an error
-- [ ] `/?token=<token>` → redirect and cookie; `/demo` → **Run the linked demo** → rev A 6 × 40HQ, rev B 8 × 40HQ,
+- [ ] `/?token=<token>` → redirect and cookie; `/demo` → **Run the linked demo** → rev A 2 × 40HQ, rev B 3 × 40HQ,
       stale statements S2, S3, S6, S7
 - [ ] Upload `examples/facade-demo/facade_itt_doc.md` + `facade_panels.xlsx` on `/demo` → S1–S7 with sha256s
 - [ ] Reachable from a phone on mobile data (not the office LAN)

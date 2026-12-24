@@ -4,7 +4,7 @@
 
 **Download `civil-buddy-trial-0.5.0-windows.zip`, unzip it, double-click `start.bat`.** No Python, no key and no internet needed. Windows 10 / 11, 64-bit.
 
-![A list of 24 panels gives 6 containers; the list changes to 30 panels, the plan becomes 8 and four sentences turn yellow](https://raw.githubusercontent.com/LUOaini1213/civil-buddy/main/docs/assets/tender-demo.gif)
+![A list of 24 panels gives 2 containers; the list changes to 30 panels, the plan becomes 3 and four sentences turn yellow](https://raw.githubusercontent.com/LUOaini1213/civil-buddy/main/docs/assets/tender-demo.gif)
 
 **这版能做什么**
 
