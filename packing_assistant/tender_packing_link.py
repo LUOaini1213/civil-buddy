@@ -145,11 +145,11 @@ _LIMIT_RE = re.compile(r"exceed|(?:not|no)\s+(?:be\s+)?(?:more|heavier|greater)\
                        r"(?<![A-Za-z])(?:capped|(?:cap|ceiling)\s+of)(?![A-Za-z])|"
                        r"safe\s+working\s+load|"
                        r"≤|≦|<=|不(?:得|应|能|宜|可|许|准)?(?:超过|超出|大于|高于|多于|重于|超(?=\s*\d))|小于等于|以内|之内|(?<=[吨斤克])以下|控制在|限制在|"
-                       r"最大(?!的?(?:构件|板块|单件|单元|件|板|尺寸))|最多|至多|限重|限载|限装|限值|上限|封顶|为限|超过|超出|大于|额定", re.I)
+                       r"最大(?!的?(?:构件|板块|单件|单元|件|板|尺寸))|最多|至多|限重|限载|限装|限值|上限|封顶|为限|超过|超出|大于|额定|限(?=\s*[\d一二两三四五六七八九十]{1,6}(?:\.\d+)?\s*(?:吨|公斤|千克|t|kg))", re.I)
 # a plain comparison is a limit where it stands at the figure itself: "below 14 t", "less than 2 t", "24 t or less", "16吨及以下".
 # Elsewhere "under", "over" and "less" are words like others ("under the supervision of", "in less than 14 days")
 _LIMIT_BEFORE_RE = re.compile(r"(?:(?<![A-Za-z])(?:below|under|(?:be|stay|remain|keep|kept)\s+within|over|above|beyond|(?:less|lighter|lower)\s+than)|"
-                              r"[<＜>＞]|小于|低于|少于|轻于|超)\s*"
+                              r"[<＜>＞]|小于|低于|少于|轻于|超|限(?:为|于|在)?)\s*"
                               r"(?:(?:a|the)\s+)?(?:(?:total|gross|combined|overall)\s+)?(?:(?:weight|mass|load)\s+of\s+)?$", re.I)
 _LIMIT_AFTER_RE = re.compile(r"\s*(?:(?:gross|net|loaded|each)\s+)?(?:[,(（，]\s*)?(?:(?:and|or)\s+(?:below|under|less|lighter|lower|above|over|more|"
                              r"heavier)(?![A-Za-z])|"
@@ -192,7 +192,8 @@ _CN_CARRIER = (r"(?:专用|(?![每个只件套座单一各该此在于用以由�
 _NO_CARRIER = r"(?=frame)" + "".join(f"(?<!{word} )" for word in "window door panel unit aluminium aluminum sub main structural space portal building concrete "
                       "glass glazing wall spandrel vent opening scaffold access time picture inner outer its the".split()) + r"(?<!sub-)"
 _OF_A_WINDOW = r"(?!\s+of\s+(?:(?:the|an?|each|any|all)\s+)?(?:\w+\s+)?(?:windows?|doors?|panels?|units?|buildings?|glass|openings?|canop(?:y|ies)))"
-_EN_CARRIER = (r"(?:(?:(?:steel|metal|transport(?:ation)?|transit|shipping|delivery|packing|storage|returnable|reusable|loaded|laden|galvani[sz]ed|purpose[\s-](?:made|built))\s+){1,4}frames?|"
+_EN_CARRIER = (r"(?:(?:(?:steel|metal|transport(?:ation)?|transit|shipping|delivery|packing|storage|returnable|reusable|loaded|laden|galvani[sz]ed|"
+               r"purpose[\s-](?:made|built))\s+){1,4}frames?|"
                r"(?=frame)(?:(?<=each\s)|(?<=every\s)|(?<=any\s)|(?<=per\s)|(?<=no\s)|(?<=single\s)|(?<=one\s)|(?<=\sa\s)|(?<=such\s)|(?<=/)|(?<=/\s))frame|"
                r"frames?(?=,?\s+(?:(?:when|if|once|is|are|being)\s+)?(?:fully\s+)?(?:loaded|laden|packed|carrying|holding)(?![A-Za-z]))|" + _NO_CARRIER
                + r"frames)" + _OF_A_WINDOW)
@@ -206,7 +207,8 @@ _SUBJECT_WORDS = {
              r"twist[\s-]?locks?|corner\s+(?:castings?|fittings?)|axles?|floors?|slabs?|decks?|platforms?|绑扎点|系固点|地环|吊点|吊耳|吊环|吊梁|吊索|吊带|吊具|"
              r"扁担梁|卸扣|钢丝绳|绑带|角件|车轴|单轴|轴(?=荷|重|载)|地面|楼面|楼板|平台|堆场",
     "container": r"containers?|CTUs?|(?:20|40|45)\s*(?:ft|foot|feet|['’])?\s*-?\s*(?:HQ|HC|GP|DV|DC)|集装箱|货柜|柜",
-    "package": r"stillages?|a[-‐–\s]frames?(?!\s+of(?![A-Za-z]))|crates?|" + _EN_BOX + r"|packages?|pallets?|bundles?|(?<!flat )(?<!flat-)racks?|skids?|cages?|cassettes?|trolleys?|doll(?:y|ies)|"
+    "package": r"stillages?|a[-‐–\s]frames?(?!\s+of(?![A-Za-z]))|crates?|" + _EN_BOX + r"|packages?|pallets?|bundles?|(?<!flat )(?<!flat-)racks?|skids?|cages?|"
+               r"cassettes?|trolleys?|doll(?:y|ies)|"
                + _EN_CARRIER + r"|loads?\s+(?:to\s+be\s+|being\s+)?(?:lifted|hoisted)|(?:lifted|hoisted)\s+loads?|panels?|pieces?|"
                r"items?|units?|lifts?|lifting|cranes?|hoists?|SWL|forklifts?(?:\s+trucks?)?|A\s?(?:字[型形]?|[型形])\s?(?:钢|铁)?架|[每单整]架|" + _CN_CARRIER
                + r"|[每单]件(?:包装|货物)|包装件|包装箱|木箱|铁箱|板条箱|托盘|每托|单托|单件|每件|构件|"
@@ -237,9 +239,9 @@ _CONTENTS_OF_CONTAINER_RE = re.compile(
 # "any one crate, stillage or container": one limit named for a package AND a container - whose is it? a person reads it
 _MIXED_LIST_RE = re.compile(r"(?<![A-Za-z])(?:" + _ANY_SUBJECT + r")(?:\s*(?:,|/|&|\band/or\b|\bor\b|\band\b)\s*(?:" + _ANY_SUBJECT
                             + r")(?![A-Za-z]))+", re.I)
-_INCLUDED_RE = re.compile(r"(?<![A-Za-z])(?:including|incl\.?|inclusive\s+of|together\s+with)\s+"
-                          r"[^,;:()]{0,80}", re.I)
-_INCLUDED_APPOSITIVE_RE = re.compile(r",\s*" + _INCLUDED_RE.pattern + r"\s*,", re.I)
+_INCLUDED = r"(?<![A-Za-z])(?:including|incl\.?|inclusive\s+of|together\s+with)\s+[^,;:()]{0,80}"
+_INCLUDED_RE = re.compile(_INCLUDED + r"|[（(](?:包括|包含|含)[^（）()。；;]{0,60}", re.I)
+_INCLUDED_APPOSITIVE_RE = re.compile(r",\s*" + _INCLUDED + r"\s*,", re.I)
 # "... shall weigh no more than 1,500 kg each": a bare "each" after the figure
 # where one part of a sentence ends and the next begins, for a trailing "each"; and a list of subjects, which is none
 _CONJUNCT_RE = re.compile(r"[,;:]|(?<![A-Za-z])(?:and|but|while|whereas)(?![A-Za-z])", re.I)
@@ -311,6 +313,8 @@ _TOGETHER_RE = re.compile(
     r"(?:" + "|".join(_FEW[1:]) + r"|both)\s+(?:[\w-]+\s+){0,2}?(?:containers|trucks|lorries|vehicles|trailers|stillages|crates|pallets|racks|"
     r"a-frames|packages|panels|units))(?![A-Za-z])|"
     r"每一?(?:楼层|层|批|次(?![吊起])|日|天|趟|周|月|区)|(?:整|本|同|单)(?:批|层)|[两二三四五六七八九十]\s*(?:个|只|件|台|辆|块|套)[^，,。；;\d]{0,10}?(?:总重|合计|共)", re.I)
+# "包装箱可以两层堆放，上层重量不得超过1吨": what may stand on top is no limit of every crate
+_ON_TOP_RE = re.compile(r"(?<![A-Za-z])(?:(?:upper|top)\s+(?:layer|tier|crate|stillage|pallet|one)|(?:stacked|placed|loaded)\s+on\s+top)(?![A-Za-z])|[上顶]层", re.I)
 # "containers of up to 10 t may be delivered to Gate 2", "20吨以下的集装箱每柜150元": a class of things, and no limit
 _CLASS_AFTER_RE = re.compile(r"\s*(?:(?:gross|net|each|or\s+less|(?:and|or)\s+(?:below|under))\s+)*(?P<modal>may|can|shall|must|should|will|need)\s+"
                              r"(?:(?:only|also)\s+)?(?:be\s+)?(?!(?:(?:only|also|be)\s|not|us|accept|allow|permit|admit|provid|suppl|employ|enter|"
@@ -334,7 +338,7 @@ _EXCL_TARE_RE = re.compile(
 # "24 t plus tare": beside the figure the tare comes on top ("the cargo plus tare shall not exceed 24 t" counts it)
 _PLUS_TARE_RE = re.compile(r"\s*(?:gross\s*|net\s*)?[,，(（]?\s*(?:(?:plus|in\s+addition\s+to|on\s+top\s+of)\s+(?:the\s+)?" + _TARE_WORD
                            + r"|(?:另加|外加|再加)" + _TARE_CN + r")", re.I)
-_TARE_RE = re.compile(r"tare|including\s+the\s+container|incl\.?\s+(?:the\s+)?container|all[\s-]in|box\s+included|含柜|柜重(?!量)|箱体自重|柜体自重|柜自重|含箱|皮重", re.I)
+_TARE_RE = re.compile(r"tare|including\s+the\s+container|incl\.?\s+(?:the\s+)?container|all[\s-]in|box\s+included|含柜|柜重(?!量)|箱体自重|柜体自重|柜自重|(?:集装箱|货柜)的?自重|含箱|皮重", re.I)
 _TARE_PART_RE = re.compile(r"(?<![A-Za-z])tare(?![A-Za-z])|empty\s+(?:container|box)|container\s+itself|(?:own|dead)\s+(?:weight|mass)|自重|皮重|柜重(?!量)|箱重|空柜|空箱", re.I)
 _LEFT_OUT_RE = re.compile(r"(?<![A-Za-z])(?:exclu\w+|excl|before|net\s+of|less|minus|besides|apart|ignor\w+|disregard\w*|deduct\w*|subtract\w*|"
                           r"separate\w*|extra|additional\w*|on\s+top)(?![A-Za-z])|不|未|无|非|除|另|扣|减", re.I)
@@ -559,7 +563,8 @@ _HANDLING_LABELS = (
     # (what the clause says, the label, the label when the clause forbids it)
     (r"(?<![A-Za-z])(?:upright|vertical(?:ly)?(?!\s+(?:transport|hoist|lift|access|movement)))(?![A-Za-z])|(?<![A-Za-z])on\s+(?:its\s+|their\s+)?edge(?![A-Za-z])|竖放|立放|直立|竖立|竖直|立式|垂直(?:放置|运输|装运)",
      "upright transport", "no upright transport"),
-    (r"(?<![A-Za-z])(?:laid|lying|lay|lie|placed|packed|stored|shipped|delivered|transported|stacked|loaded)\s+(?:down\s+)?(?:flat(?![\s-]*racks?)|horizontal(?:ly)?|in\s+(?:a|the)\s+"
+    (r"(?<![A-Za-z])(?:laid|lying|lay|lie|placed|packed|stored|shipped|delivered|transported|stacked|loaded)\s+(?:down\s+)?(?:flat(?![\s-]*racks?)|horizontal(?:ly)?|"
+     r"in\s+(?:a|the)\s+"
      r"horizontal\s+position)(?![A-Za-z])|(?<![A-Za-z])flat\s+on\s+(?:timber|wooden|steel|pallets?|bearers?|battens?|skids?)(?![A-Za-z])|"
      r"平放|平躺|卧放|平置|平铺|水平(?:放置|码放|摆放|叠放|包装|装运|堆放)", "laid flat", "not laid flat"),
     (r"(?<![A-Za-z])(?:double[\s-])?stack(?:ed|ing|able|s)?(?![A-Za-z])|堆叠|叠放|堆码|叠压|(?:placed|stacked|loaded)\s+on\s+top", "stacking rules", "no stacking"),
@@ -892,7 +897,8 @@ def _is_section_line(line: str) -> bool:
 
 
 _PAGE_LINE_RE = re.compile(r"^〔第\d+页〕$")
-_SECTION_NO_RE = re.compile(r"^\s*#*\s*(?:(?P<word>SECTION|PART|CHAPTER|APPENDIX|ANNEX|SCHEDULE|VOLUME)\s+(?P<no>\d{1,2}(?:\.\d+)*|[IVX]{1,5}|[A-Z])(?![A-Za-z\d])|(?P<bare>\d{1,2}(?:\.\d+)*)[.、]?\s)", re.I)
+_SECTION_NO_RE = re.compile(r"^\s*#*\s*(?:(?P<word>SECTION|PART|CHAPTER|APPENDIX|ANNEX|SCHEDULE|VOLUME)\s+(?P<no>\d{1,2}(?:\.\d+)*|[IVX]{1,5}|[A-Z])(?![A-Za-z\d])|"
+                            r"(?P<bare>\d{1,2}(?:\.\d+)*)[.、]?\s)", re.I)
 
 
 def _section_label(line: str) -> str:
@@ -923,7 +929,8 @@ def _keep_apart(units: List[Dict[str, Any]]) -> None:
         return [group for group in by.values() if len(group) > 1]
 
     for group in same():
-        if len({u.get("section") or "" for u in group}) > 1:
+        # (a line of the contents page and a bare heading set nothing: "Section 5 Clause 5.1" only where two sections have one)
+        if len({u.get("section") or "" for u in group if not u.get("titled") and not re.search(r"[.．·…]{4,}|\s\d{1,3}$", u["text"])}) > 1:
             for unit in group:
                 label = unit.get("section") or ""
                 if label and not unit["cite"].startswith(label):
@@ -1152,6 +1159,7 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
                 row_no += 1
                 row = cells[0] if cells and _ROW_REF_RE.fullmatch(cells[0] or "") else str(row_no)
                 ident, cite = _table_ref(table_caption, table_caption, row, table_line, where, header)
+                titled = None
                 units.append({"clause": ident, "cite": cite, "locator": f"L{n}", "line": n, "text": line, "heads": heads.text(), "section": section,
                               "context": " ".join([table_caption, *header]), "read": _with_units(header, cells)})
                 continue
@@ -1166,7 +1174,7 @@ def _clause_units(text: str, source: Optional[str] = None) -> List[Dict[str, Any
             number = ""
             if _is_section_line(line):
                 # a new section: "(a)" below it is not under the last clause
-                section = _section_label(line)
+                section, titled = _section_label(line), None
                 heads.section(_title_of(line) or line)
                 named = _CHAPTER_RE.match(line)
                 items.set(named.group(1) if named else None, named.group(1) if named else "")
@@ -1264,7 +1272,7 @@ def _mass_figures(text: str) -> List[Tuple[float, int, int]]:
         if unit == "吨" and text[end:end + 1] == "半":
             number, end = number + 0.5, end + 1                 # "1吨半"
         read.append((_in_kg(number, unit), start, end))
-    for m in _WORD_MASS_RE.finditer(text) if not _SPELT.isdisjoint(re.findall(r"[a-z]+|[½¼¾)）]", text.lower())) else ():
+    for m in _WORD_MASS_RE.finditer(text) if _may_be_spelt(text) else ():
         spelt = _spelt(m) if not m.group("unit").lower().startswith("pound") else None         # ("five thousand pounds" is money)
         if spelt is not None and not any(a < m.end() and m.start() < b for _, a, b in read):
             read.append((_in_kg(spelt, re.sub(r"\s+", " ", m.group("unit").lower())), m.start(), m.end()))
@@ -1302,7 +1310,12 @@ def _in_kg(number: float, unit: str) -> float:
 
 
 # (most tenders write no mass in words: a look for the words first keeps the reader quick)
-_SPELT = {*_ONES, *_TENS, "hundred", "thousand", "half", "a", "½", "¼", "¾", ")", "）"} - {"zero"}
+_SPELT = {*_ONES, *_TENS, "hundred", "thousand", "half", "½", "¼", "¾", ")", "）"} - {"zero"}
+
+
+def _may_be_spelt(text: str) -> bool:
+    low = text.lower()
+    return not _SPELT.isdisjoint(re.findall(r"[a-z]+|[½¼¾)）]", low)) or "than a" in low or "exceed a" in low
 
 
 def _spelt(m: "re.Match[str]") -> Optional[float]:
@@ -1409,7 +1422,7 @@ def _no_limit_of_one(said: str, cut: int, start: int, end: int, since: int = 0) 
     else than the limit of one thing: a tolerance ("the difference between the declared and the actual weight"), a test load, a
     share, a price, the mass of a whole floor or of several things together, or a class of things."""
     own = said[cut:start]
-    if _OTHER_FIGURE_RE.search(own) or _DEVIATION_RE.search(said, since, start) or _SHARE_AFTER_RE.match(said, end):
+    if _OTHER_FIGURE_RE.search(own) or _DEVIATION_RE.search(said, since, start) or _SHARE_AFTER_RE.match(said, end) or _ON_TOP_RE.search(own):
         return True
     if _CLASS_CN_RE.match(said, end) and not re.search(r"[仅只限才准禁]|方可|允许|不[得可]", said):
         return True
@@ -1741,16 +1754,24 @@ def _other_use(sentence: str) -> bool:
 # Whose limit it is: the plan packs panels. A pallet of sealant, a box of fixings, a gondola, the mini crane that hangs the panels: a limit on
 # these says nothing about the stillages, and one of them alone gave 8 containers for 2. It goes to a person instead
 _OTHER_GOODS_RE = re.compile(
-    r"(?<![A-Za-z])(?:sealants?|silicone|fixings?|fasteners?|brackets?|accessor(?:y|ies)|ancillar(?:y|ies)|loose\s+(?:items?|parts?|materials?|goods|components?|"
+    r"(?<![A-Za-z])(?:sealants?|silicone|fixings|fixing\s+(?:materials?|items?)|fasteners?|brackets?|accessor(?:y|ies)|ancillar(?:y|ies)|loose\s+(?:items?|parts?|"
+    r"materials?|goods|components?|"
     r"pieces?)|small\s+(?:items?|parts?)|sundr(?:y|ies)|consumables?|tools?|gaskets?|bolts?|screws?|hardware|ironmongery|embeds?|cast-in\s+\w+|insulation|"
-    r"flashings?|spare\s+parts?|spares|steelwork|canop(?:y|ies))(?![A-Za-z])|密封胶|结构胶|耐候胶|硅胶|胶水|配件|附件|零件|五金|螺栓|螺丝|辅材|辅料|埋件|转接件|连接件|挂件|散件|散装|零星|小件|工具|耗材|机具|保温棉|岩棉", re.I)
+    r"flashings?|spare\s+parts?|spares|steelwork|canop(?:y|ies))(?![A-Za-z])|密封胶|结构胶|耐候胶|硅胶|胶水|配件|"
+    # (附件三 is an annex, 运输工具 a lorry)
+    r"(?<![见本该])附件(?=[、，和及与等]|应|须|采用|用|装|包装|单独|随)|零件|五金|螺栓|螺丝|辅材|辅料|埋件|转接件|连接件|挂件|散件|散装|零星|小件|(?<!运输)(?<!装卸)(?<!吊装)(?<!起重)(?<!绑扎)(?:工具|机具)|"
+    r"耗材|保温棉|岩棉", re.I)
 _PANEL_GOODS_RE = re.compile(r"(?<![A-Za-z])(?:panels?|units?|modules?|glass|glazing|glazed|fa[cç]ades?|curtain|cladding)(?![A-Za-z])|板块|单元|幕墙|玻璃|构件|面板", re.I)
-# ... and what a stillage takes along is no other goods: "each stillage, including brackets and dunnage", "每架连同板块及配件"
+# ... and what a stillage takes along or is closed with is no other goods: "each stillage, including brackets and dunnage", "每架连同板块及配件",
+# "crates closed with screws"
 _TAKEN_ALONG_RE = re.compile(r"(?<![A-Za-z])(?:including|incl\.?|inclusive\s+of|complete\s+with|together\s+with|along\s+with|plus|(?:and|with)\s+(?:its|their|the|all|any))\s"
-                             r"[^,;.()|]{0,80}|(?:含|连同?|包括|以及|及|和)[^，,。；;|]{0,16}", re.I)
+                             r"[^,;.()|]{0,80}|(?<![A-Za-z])(?:(?:closed|fixed|fastened|secured|screwed|joined|assembled|opened|held|lined|"
+                             r"made)\s+(?:\w+\s+){0,3}?(?:with|by|using|of|from)|without|using)\s"
+                             r"[^,;.()|]{0,40}|(?:含|连同?|包括|以及|及|和)[^，,。；;|]{0,16}", re.I)
 _CARRIER_RE = re.compile(r"(?<![A-Za-z])(?:stillages?|a[-‐–\s]frames?|(?<!flat )(?<!flat-)racks?|crates?|" + _EN_BOX + r"|pallets?|cages?|cassettes?|trolleys?|packages?|" + _EN_CARRIER
                          + r")(?![A-Za-z])|A\s?(?:字[型形]?|[型形])\s?(?:钢|铁)?架|[每单整]架|" + _CN_CARRIER + r"|木箱|包装箱|铁箱|托盘|每托", re.I)
-_UPKEEP_RE = re.compile(r"(?<![A-Za-z])(?:gondolas?|building\s+maintenance\s+units?|BMUs?|suspended\s+(?:\w+\s+)?platforms?|davits?|window[\s-]cleaning|rope\s+access|scaffold\w*|"
+_UPKEEP_RE = re.compile(r"(?<![A-Za-z])(?:gondolas?|building\s+maintenance\s+units?|BMUs?|suspended\s+(?:\w+\s+)?platforms?|davits?|window[\s-]cleaning|rope\s+access|"
+                        r"scaffold\w*|"
                         r"mast[\s-]climb\w*|(?:working|access)\s+platforms?|cherry\s+pickers?|(?:scissor|boom)\s+lifts?|MEWPs?|passenger\s+(?:lifts?|hoists?))(?![A-Za-z])|"
                         r"吊篮|擦窗机|蜘蛛人|曲臂|升降车|升降平台|高空作业|脚手架|客梯|清洗", re.I)
 _INSTALLER_RE = re.compile(r"(?<![A-Za-z])(?:monorails?|(?:mini|spider|floor|glazing)[\s-]?cranes?|robots?|vacuum\s+\w+|suction\s+\w+|winch(?:es)?|chain\s+blocks?|cradles?|"
@@ -1758,12 +1779,16 @@ _INSTALLER_RE = re.compile(r"(?<![A-Za-z])(?:monorails?|(?:mini|spider|floor|gla
 _INSTALL_HEAD_RE = re.compile(r"(?<![A-Za-z])(?:install\w*|erection|maintenance|access\s+equipment|clean\w*)(?![A-Za-z])|安装|维护|维修|清洗", re.I)
 _UNLOADS_RE = re.compile(r"(?<![A-Za-z])(?:(?:un|off)[\s-]?load\w*|deliver\w*|containers?|trucks?|lorr(?:y|ies))(?![A-Za-z])|卸|到货|集装箱|货车|送货", re.I)
 # "the container including prime mover and trailer": a vehicle's figure
-_WITH_VEHICLE_RE = re.compile(r"(?:(?<![A-Za-z])(?:includ\w+|incl\.?|inclusive\s+of|with|plus|and|on)\s+|[+&]\s*)(?:(?:the|its|their|an?|any)\s+)?(?:[\w-]+\s+){0,2}?(?:"
+_WITH_VEHICLE_RE = re.compile(r"(?:(?<![A-Za-z])(?:includ\w+|incl\.?|inclusive\s+of|with|plus|and|on(?=\s+(?:its|their|chassis)(?![A-Za-z])))\s+|[+&]\s*)(?:(?:the|"
+                              r"its|their|an?|any)\s+)?"
+                              r"(?:(?!(?:by|on|in|from|to|each|every|no|shall|is|are)\s)[\w-]+\s+){0,2}?(?:"
                               r"trucks?|lorr(?:y|ies)|trailers?|prime\s+movers?|tractors?|chassis|vehicles?)(?![A-Za-z])|"
                               r"(?:含|连|包括|及|和|与|加)[^，,。；;]{0,6}?(?:拖车|车头|牵引车|挂车|车辆|货车|卡车|板车|底盘)", re.I)
-_THEN_VEHICLE_RE = re.compile(r"[\s,，(（]*(?:(?:includ\w+|incl\.?|inclusive\s+of|with|plus)\s+(?:(?:the|its|a)\s+)?(?:[\w-]+\s+){0,2}?(?:trucks?|lorr(?:y|ies)|trailers?|prime\s+movers?|tractors?|chassis|"
+_THEN_VEHICLE_RE = re.compile(r"[\s,，(（]*(?:(?:includ\w+|incl\.?|inclusive\s+of|with|plus)\s+(?:(?:the|its|a)\s+)?(?:[\w-]+\s+){0,2}?(?:trucks?|lorr(?:y|ies)|"
+                              r"trailers?|prime\s+movers?|tractors?|chassis|"
                               r"vehicles?)(?![A-Za-z])|(?:含|连同?|包括)[^，,。；;]{0,6}?(?:拖车|车头|牵引车|挂车|车辆|货车|卡车|板车|底盘))", re.I)
-_WITHOUT_RE = re.compile(r"(?<![A-Za-z])(?:exclud\w+|excl\.?|exclusive\s+of|without|not\s+(?:including|counting))(?![A-Za-z])[^,;.()]{0,60}|(?:不含|不包括|不计|扣除|除去)[^，,。；;]{0,16}", re.I)
+_WITHOUT_RE = re.compile(r"(?<![A-Za-z])(?:exclud\w+|excl\.?|exclusive\s+of|without|not\s+(?:including|counting))(?![A-Za-z])[^,;.()]{0,60}|(?:不含|不包括|不计|扣除|"
+                         r"除去)[^，,。；;]{0,16}", re.I)
 # the slings and the spreader beam count towards the limit: "including the lifting gear", "含吊具"
 _GEAR = r"(?:(?:lifting|hoisting)\s+(?:gear|tackle|equipment|accessor\w+|beams?|frames?|devices?|attachments?)|slings?|spreaders?|rigging|shackles?|吊索具|吊具|索具|吊索|吊梁|吊带|钢丝绳)"
 _GEAR_IN_RE = re.compile(r"(?:(?<![A-Za-z])(?:includ\w+|incl\.?|inclusive\s+of|with|plus|and)(?![A-Za-z])|[+&(（]|含|连|包括|及|和|与|加)[^;.。；]{0,80}?" + _GEAR, re.I)
@@ -1827,8 +1852,8 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False, lead: s
         before = carried
         limit, massy = bool(_LIMIT_RE.search(said)) or before[0], bool(_MASS_WORD_RE.search(plain)) or before[1]
         carried = (limit, massy) if sentence.endswith((";", "；")) else (False, False)
+        own_goods = _other_goods(plain) if other else None
         if other:
-            own_goods = _other_goods(plain)
             holders = {_noun(m.group(0)) for m in _CARRIER_RE.finditer(plain)}
             if own_goods is not None or (goods and (holders & {"stillage", "A-frame", "frame", "rack"} or (held and holders - held))):
                 goods = bool(own_goods)         # (a stillage, or a holder the sentence about the accessories did not name, is the panels' again)
@@ -1842,7 +1867,7 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False, lead: s
         limit = limit or any(rules)
         # "Each 40HQ shall not exceed 26 t": a container type code is a container term too
         # ... and under a packing / transport heading a limit needs no transport word of its own ("4.3.2 每件不得超过2吨")
-        transport = bool(clause_transport or _TRANSPORT_RE.search(plain) or _names_container(plain) or (in_chapter and limit))
+        transport = bool(clause_transport or _TRANSPORT_RE.search(plain) or _names_container(plain) or (limit and (in_chapter or _CARRIER_RE.search(plain))))
         if dense:
             # only a sentence whose figures could be read as a limit (placed or not placed below) goes to a person
             if (limit and (massy or transport)) or (transport and massy):
@@ -1884,7 +1909,7 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False, lead: s
                     _WITH_VEHICLE_RE.search(_WITHOUT_RE.sub(" ", plain[max(earlier, start - _LOOK_BACK):start])) or _THEN_VEHICLE_RE.match(plain, end)):
                 subject = "vehicle"                     # "the container including prime mover and trailer": 38 t is the road's limit
             types = _types_said(plain) or _types_said(about) or _types_said(context) if subject == "container" else set()
-            if (subject == "package" and (goods or _not_the_panels(plain, nouns, about))) or (subject == "container" and goods and not types):
+            if (subject == "package" and (goods or _not_the_panels(plain, nouns, about))) or (subject == "container" and own_goods and not types):
                 out["unplaced"].append(sentence)        # a pallet of sealant, a gondola: a limit, and not the panels'
                 continue
             if subject == "container" and not _CONTAINER_KG[0] <= kg <= _CONTAINER_KG[1]:
@@ -2002,7 +2027,8 @@ _MAIN_VERB_RE = re.compile(r"(?<![A-Za-z])(?:shall|must|should|will|may|might|ca
 _ONLY_RE = re.compile(r"(?<![A-Za-z])only(?![A-Za-z])|仅|只|全部|一律", re.I)
 # "are not accepted", "不得使用" refuse; "shall not be stacked" only says something else of the containers it names
 _TAKES_RE = re.compile(r"(?<![A-Za-z])(?:accept\w*|allow\w*|permit\w*|us(?:e|ed|ing)|suitabl\w*|admit\w*|receiv\w*|tak(?:e|es|en|ing)|enter\w*|"
-                       r"pass\w*|access\w*|fit\w*|approv\w*|offer\w*|consider\w*|employ\w*|turn(?=\s+(?:in|into|at|round|around|within|on|here)(?![A-Za-z]))|negotiate|man(?:oeuv|euv)\w*|reach|"
+                       r"pass\w*|access\w*|fit\w*|approv\w*|offer\w*|consider\w*|employ\w*|turn(?=\s+(?:in|into|at|round|around|within|on|here)(?![A-Za-z]))|"
+                       r"negotiate|man(?:oeuv|euv)\w*|reach|"
                        r"(?:get|drive|go)\s+(?:in|into|through|to|round|past)|brought\s+(?:in|into|to|onto))(?![A-Za-z])|"
                        r"接受|使用|采用|选用|允许|进入|进场|入场|通过|通行|驶入|开进|转弯|掉头|到达|适用|适合|考虑", re.I)
 # a refusing part that names no type may refuse a thing of its own: behind the refusal ("shall not use soft tops", "no LCL",
@@ -2219,17 +2245,22 @@ def _sides(sentence: str, named_in: Any) -> Tuple[set, set, set, set]:
 
 # why a type is asked for or refused is no word about the type: "Only 20 ft containers can be used because the access road is not wide enough for
 # longer trailers", "因隧道限高，..." - but "because a 40 ft container does not fit through the gate" refuses the 40 ft
-_REASON_RE = re.compile(r"[,;]?\s*(?:(?<![A-Za-z])(?:because|since|due\s+to|owing\s+to|in\s+view\s+of|given\s+that|for\s+the\s+reason|as(?=\s+(?:the|an?|our|its|it|there|no|these|those|this|\d)(?![A-Za-z])))"
+_REASON_RE = re.compile(r"[,;]?\s*(?:(?<![A-Za-z])(?:because|since|due\s+to|owing\s+to|in\s+view\s+of|given\s+that|for\s+the\s+reason|as(?=\s+(?:the|an?|our|its|it|"
+                        r"there|no|these|those|this|\d)(?![A-Za-z])))"
                         r"(?![A-Za-z])|:(?=\s+(?:the|an?|our|it|there|no)\s)|\s[–—-]\s(?=(?:the|an?|our|it|there|no)\s))", re.I)
-_REASON_FIRST_RE = re.compile(r"\s*(?:\d[\d.]*\s*)?(?:(?:because|since|as|due\s+to|owing\s+to|in\s+view\s+of|given)(?![A-Za-z])[^,;.]{1,120},|(?:因为?|由于|鉴于|考虑到)[^，,。；;]{1,60}[，,])", re.I)
+_REASON_FIRST_RE = re.compile(r"\s*(?:\d[\d.]*\s*)?(?:(?:because|since|as|due\s+to|owing\s+to|in\s+view\s+of|given)(?![A-Za-z])[^,;.]{1,120},|(?:因为?|由于|鉴于|"
+                              r"考虑到)[^，,。；;]{1,60}[，,])", re.I)
 # a "not" that holds for some hours only refuses no type: "40HQ containers will not be allowed to enter the site before 9 am"
 _FOR_SOME_HOURS_RE = re.compile(
-    r"(?<![A-Za-z])(?:(?:before|after|until|between|from|during|outside|earlier\s+than|later\s+than)\s+(?:\d{1,2}(?:[.:]\d\d)?\s*(?:am|pm|a\.m|p\.m|hrs?|hours|noon)|\d{1,2}:\d\d|\d{4}\s*(?:hrs?|h)|noon|"
-    r"midnight|(?:the\s+)?(?:\w+\s+){0,2}(?:peak|rush|school|night|working|normal|office)[\s-]+(?:hours?|times?|period|run))|on\s+(?:any\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|public\s+"
+    r"(?<![A-Za-z])(?:(?:before|after|until|between|from|during|outside|earlier\s+than|later\s+than)\s+(?:\d{1,2}(?:[.:]\d\d)?\s*(?:am|pm|a\.m|p\.m|hrs?|hours|noon)|"
+    r"\d{1,2}:\d\d|\d{4}\s*(?:hrs?|h)|noon|"
+    r"midnight|(?:the\s+)?(?:\w+\s+){0,2}(?:peak|rush|school|night|working|normal|office)[\s-]+(?:hours?|times?|period|run))|on\s+(?:any\s+)?(?:(?:mon|tues|wednes|"
+    r"thurs|fri|satur|sun)days?|public\s+"
     r"holidays?|weekends?)|at\s+night|overnight|for\s+(?:more|longer)\s+than\s+\w+\s+(?:hours?|days?|minutes?))(?![A-Za-z])|"
     r"\d{1,2}\s*(?:[:：]\s*\d\d|[点时])|夜间|高峰|白天|周末|节假日|(?:周|星期)[一二三四五六日天]|过夜", re.I)
 # "Any container other than 40HQ needs the written consent of ...", "除40HQ外，其他柜型不得使用": the type that is left out is the one asked for
-_OTHER_THAN_RE = re.compile(r"(?<![A-Za-z])(?:(?:any|no|all|other)\s+(?:[\w-]+\s+){0,3}?)?(?:containers?|types?|sizes?)\s+(?:(?:types?|sizes?)\s+)?(?:other\s+than|except(?:ing)?(?:\s+for)?|apart\s+from|"
+_OTHER_THAN_RE = re.compile(r"(?<![A-Za-z])(?:(?:any|no|all|other)\s+(?:[\w-]+\s+){0,3}?)?(?:containers?|types?|sizes?)\s+(?:(?:types?|sizes?)\s+)?(?:other\s+than|"
+                            r"except(?:ing)?(?:\s+for)?|apart\s+from|"
                             r"different\s+from|differing\s+from)\s+(?P<type>[^,.;]{2,30})|"
                             r"除(?:了)?(?P<cn>[^，,。；;]{2,14}?)(?:以|之)?外[，,]?[^，,。；;]{0,6}?(?:其他|其它|其余|任何|所有)|(?P<cn2>[^，,。；;]{2,14}?)(?:以|之)外的(?:其他|其它)?(?:柜|集装箱|箱)", re.I)
 _LEAVE_WORD_RE = re.compile(r"(?<![A-Za-z])(?:consent|approval|permission|approved)(?![A-Za-z])|批准|同意|许可|认可", re.I)
@@ -2522,7 +2553,8 @@ def _handling_terms(body: str, lead: str = "", unasked: Optional[List[str]] = No
 # exceed 2", "3 per stillage", "每架装 5 块", a table row "Panels per stillage | 2". The plan keeps to the lowest number. The same words about a
 # container or a truck are a rule the plan does not know, and so is every number of panels the reader cannot place: these sentences are handed on whole
 _PANELS = r"(?:panels?|units?|pieces?|pcs|modules?|elements?)(?![A-Za-z])"
-_HOLDER = (r"(?:stillages?|a[-‐–\s]?frames?|(?<!flat )(?<!flat-)racks?|crates?|pallets?|cages?|cassettes?|trolleys?|packages?|box(?:es)?|cases?|bundles?|" + _NO_CARRIER.replace("(?<!the )", "") + r"frames?)(?![A-Za-z])")
+_HOLDER = (r"(?:stillages?|a[-‐–\s]?frames?|(?<!flat )(?<!flat-)racks?|crates?|pallets?|cages?|cassettes?|trolleys?|packages?|box(?:es)?|"
+           r"cases?|bundles?|" + _NO_CARRIER.replace("(?<!the )", "") + r"frames?)(?![A-Za-z])")
 _BIG_HOLDER = (r"(?:containers?|CTUs?|trucks?|lorr(?:y|ies)|trailers?|vehicles?|deliver(?:y|ies)|shipments?|consignments?|trips?|days?|floors?|levels?|storeys?|"
                r"(?:20|40|45)\s*(?:ft|foot|['’])?\s*-?\s*(?:HQ|HC|GP))(?![A-Za-z])")
 _COUNT_WORDS = "(?:" + "|".join([*list(_ONES)[1:], "twenty", "thirty", "forty"]) + ")(?![A-Za-z])"
@@ -2535,11 +2567,13 @@ _COUNT_RES = tuple(re.compile(p, re.I) for p in (
     # "four panels per stillage", "6 units shall be placed in one stillage"
     _N + r"\s*" + _NOS + _WORDS + r"{0,2}?" + _PANELS + r"(?P<between>[^.;:|]{0,60}?)(?<![A-Za-z])(?:(?:per|each|every|any|one|a|an|the|to|in|on|into|onto)\s+)" + _WORDS + r"{0,2}?" + _HOLDER,
     # "each A-frame shall carry a maximum of four (4) panels", "Stillages shall not hold more than three units", "Stillages: max. 2 panels each"
-    _HOLDER + r"(?P<between>\s*[:,–-]" + _ANYTHING + r"{0,30}?|[^.;]{0,30}?(?<![A-Za-z])(?:hold\w*|carr\w+|contain\w*|tak\w+|accommodat\w*|ha(?:ve|s|ving)|load\w*|pack\w*|fill\w*|stor\w+|with|of|for|receiv\w+|limited|"
+    _HOLDER + r"(?P<between>\s*[:,–-]" + _ANYTHING + r"{0,30}?|[^.;]{0,30}?(?<![A-Za-z])(?:hold\w*|carr\w+|contain\w*|tak\w+|accommodat\w*|ha(?:ve|s|ving)|load\w*|"
+              r"pack\w*|fill\w*|stor\w+|with|of|for|receiv\w+|limited|"
     r"exceed\w*|than|max\w*|most)(?![A-Za-z])" + _ANYTHING + r"{0,40}?)" + _N + r"\s*" + _NOS + _WORDS + r"{0,2}?" + _PANELS,
     # "the number of panels per stillage shall not exceed 2", "Maximum number of panels per stillage | 2"
     _PANELS + r"\s*(?:\w+\s+)?(?:per|in|on|to|/)\s*(?:(?:each|every|any|one|an?|the|single)\s+)?" + _WORDS + r"{0,2}?" + _HOLDER
-    + r"(?P<between>(?:[\s|:：=,()≤<一-鿿-]|(?<![A-Za-z])(?:shall|must|should|is|are|be|not|no|exceed|more|than|limited|limits?|allowed|permitted|restricted|fixed|to|max(?:imum)?|at|most|of|up|"
+    + r"(?P<between>(?:[\s|:：=,()≤<一-鿿-]|(?<![A-Za-z])(?:shall|must|should|is|are|be|not|no|exceed|more|than|limited|limits?|allowed|permitted|restricted|fixed|to|"
+      r"max(?:imum)?|at|most|of|up|"
     r"nos?|number|quantity|when|loaded)(?![A-Za-z])\.?)*)"
     + _N + r"(?!\s*(?:mm|cm|m|kgs?|t|te|tonnes?|tons?|%|°|days?|hours?|hrs?|weeks?|high|layers?|tiers?|floors?|levels?)(?![A-Za-z]))",
     # "packed 3 per stillage", "4 nos./stillage", "three to a crate"
@@ -2552,44 +2586,53 @@ _CN_COUNT_RES = tuple(re.compile(p, re.I) for p in (
     # "每架装 5 块", "每个 A 字架最多放 4 块", "每托不多于 6 块", "每架块数 | 不超过 6 块", "每架以4～6块为宜"
     _CN_HOLDER + r"(?P<between>[^。；;\d一二两三四五六七八九十柜车批层吨重]{0,20}?)" + _CN_RANGE + _CN_N + _CN_PANELS + r"(?!\s*[/／每])",
     # "周转架装板数量 | 最多4块"
-    r"(?:A\s?(?:字[型形]?|[型形])\s?(?:钢|铁)?架|" + _CN_CARRIER + r"|木箱|包装箱|托盘)(?P<between>\s*(?:最多|最大|可|应|内|上|应最多|限)?(?:装|放|载|容)[^。；;\d一二两三四五六七八九十柜车批层吨重]{0,16}?)" + _CN_N + r"(?:块|片|件|樘|榀)(?!\s*[/／每])",
+    r"(?:A\s?(?:字[型形]?|[型形])\s?(?:钢|铁)?架|" + _CN_CARRIER + r"|木箱|包装箱|托盘)(?P<between>\s*(?:最多|最大|可|应|内|上|应最多|限)?"
+    r"(?:装|放|载|容)[^。；;\d一二两三四五六七八九十柜车批层吨重]{0,16}?)" + _CN_N + r"(?:块|片|件|樘|榀)(?!\s*[/／每])",
     # "每架装板数量 | 6"
     _CN_HOLDER + r"(?P<between>(?:[\s|:：≤为应最多大不得超过于允许的装放载板块单元数量])*(?:数量?|不(?:得|应|宜)?(?:超过|大于|多于)|最多|≤)[\s|:：]*)" + _CN_N + r"(?=\s*(?:$|[。；;，,|)）]|块|片|件|樘|榀))",
     # "每5块装一架", "6块/架"
     r"(?:每|按|以)\s*" + _CN_N + _CN_PANELS + r"\s*(?P<between>[^。；;，,\d柜车]{0,4}?)(?:[/／]|一|1\s*)\s*(?:个|只)?\s*(?:" + _CN_CARRIER + r"|木?箱|托|包(?!装))",
     _CN_N + _CN_PANELS + r"\s*(?P<between>)[/／每]\s*(?:" + _CN_CARRIER + r"|木?箱|托|包(?!装))"))
-_AT_LEAST_RE = re.compile(r"(?<![A-Za-z])(?:at\s+least|min(?:imum|\.)?|(?:not|no)\s+(?:less|fewer)|(?:less|fewer)\s+than|below|under|or\s+more|and\s+(?:above|over|more))(?![A-Za-z])|"
+_AT_LEAST_RE = re.compile(r"(?<![A-Za-z])(?:at\s+least|min(?:imum|\.)?|(?:not|no)\s+(?:less|fewer)|(?:less|fewer)\s+than|below|under|or\s+more|and\s+(?:above|over|"
+                          r"more))(?![A-Za-z])|"
                           r"至少|最少|不(?:得|应|能|宜)?(?:少于|低于|小于)|(?<!不)(?:少于|小于|低于|不足)|及?以上|起", re.I)
 _CLAUSE_NO_RE = re.compile(r"^\s*(?:(?i:clause)\s+)?(?:\d{1,3}(?:\.\d{1,3})+|[A-Z]{1,2}\d{0,2}(?:[./]\d{1,3}){1,3}|\d{1,3}[.、)](?=\s))(?:\([a-z0-9]{1,3}\))*\s*")
 # numbers that count nothing: a type, a length, a time, a clause
-_NOT_A_COUNT_RE = re.compile(r"(?i)(?:clause|section|table|item|ISPM|ISO|level|no\.)\s*[\d.]+|" + r"(?:20|40|45)\s*-?\s*(?:ft|foot|feet|['’]|HQ|HC|GP|尺|英尺)[^,.;，。；]{0,12}?(?=containers?|柜|\s|[,.;，。；]|$)|\d+(?:\.\d+)?\s*(?:mm|cm|m|kgs?|t|te|tonnes?|tons?|%|days?|hours?|"
+_NOT_A_COUNT_RE = re.compile(r"(?i)(?:clause|section|table|item|ISPM|ISO|level|no\.)\s*[\d.]+|" + r"(?:20|40|45)\s*-?\s*(?:ft|foot|feet|['’]|HQ|HC|GP|尺|"
+                             r"英尺)[^,.;，。；]{0,12}?(?=containers?|柜|\s|[,.;，。；]|$)|\d+(?:\.\d+)?\s*(?:mm|cm|m|kgs?|t|te|tonnes?|tons?|%|days?|hours?|"
                              r"hrs?|weeks?|months?|am|pm|a\.m|p\.m|吨|公斤|千克|米|毫米|厘米|天|小时|日|月|层)(?![A-Za-z])|\d{1,2}[:：]\d\d")
 _CN_BIG_RE = re.compile(r"[每单整一各同](?:个|只|辆|台)?\s*(?:集装箱|货柜|柜|货?车|卡车|车次|\d\d\s*(?:HQ|GP|尺|英尺)[^，。；;]{0,6}?柜?)|(?:柜内|车内|集装箱内)", re.I)
 _CN_PER_BIG_RE = re.compile("(?:" + _CN_BIG_RE.pattern + r")[^。；;，,\d一二两三四五六七八九十]{0,20}?" + _CN_N + r"(?:块|片|件|樘|榀|单元|板|架|箱|托)", re.I)
 _CN_COUNTED_RE = re.compile(_CN_N + r"(?:块|片|件|樘|榀|单元|板|架|箱|托|个?" + _CN_CARRIER + ")", re.I)
 _EN_COUNTED_RE = re.compile(_N + r"\s*" + _NOS + _WORDS + r"{0,3}?(?:" + _PANELS + "|" + _HOLDER + ")", re.I)
-_BIG_HOLDER_RE = re.compile(r"(?<![A-Za-z])(?:containers?|CTUs?|trucks?|lorr(?:y|ies)|trailers?|vehicles?|(?:20|40|45)\s*(?:ft|foot|['’])?\s*-?\s*(?:HQ|HC|GP))(?![A-Za-z])", re.I)
+_BIG_HOLDER_RE = re.compile(r"(?<![A-Za-z])(?:containers?|CTUs?|trucks?|lorr(?:y|ies)|trailers?|vehicles?|(?:20|40|45)\s*(?:ft|foot|['’])?\s*-?\s*(?:HQ|HC|"
+                            r"GP))(?![A-Za-z])", re.I)
 _PER_BIG_RE = re.compile(_N + r"\s*(?:nos?\.?|pcs\.?|max\.?)?\s*(?:per|/|to\s+(?:a|each)|in\s+each)\s*(?:" + _WORDS + r"{0,2})" + _BIG_HOLDER, re.I)
 _PER_BIG_THEN_RE = re.compile("(?:" + _PANELS + "|" + _HOLDER + r")\s*(?:per|in|on|/)\s*(?:(?:each|every|any|one|a|the)\s+)?" + _WORDS + r"{0,2}?(?:containers?|trucks?|lorr(?:y|ies)|trailers?|vehicles?)"
                               r"(?![A-Za-z])[^.;]{0,40}?" + _N, re.I)
 # the size of what the panels stand in: "Stillages shall not be higher than 1.8 m", "架体外形尺寸不得超过 4.5 m × 1.1 m × 2.3 m"
-_SIZE_WORD_RE = re.compile(r"(?<![A-Za-z])(?:high|higher|height|tall|taller|wide|wider|width|long|longer|length|deep|deeper|depth|sizes?|dimensions?|footprint|overall|envelope|exceed\w*|larger|"
+_SIZE_WORD_RE = re.compile(r"(?<![A-Za-z])(?:high|higher|height|tall|taller|wide|wider|width|long|longer|length|deep|deeper|depth|sizes?|dimensions?|footprint|"
+                           r"overall|envelope|exceed\w*|larger|"
                            r"bigger|measur\w+)(?![A-Za-z])|[高宽长深]|尺寸|外形", re.I)
-_SIZE_FIGURE_RE = re.compile(r"(?<![\d.])\d[\d,]*(?:\.\d+)?\s*(?:(?:mm|cm|m|met(?:re|er)s?|ft|feet)(?![A-Za-z])|米|公尺|毫米|厘米)|(?<![\d.])\d[\d,.]*\s*(?:mm|m)?\s*[x×X*]\s*\d[\d,.]*", re.I)
+_SIZE_FIGURE_RE = re.compile(r"(?<![\d.])\d[\d,]*(?:\.\d+)?\s*(?:(?:mm|cm|m|met(?:re|er)s?|ft|feet)(?![A-Za-z])|米|公尺|毫米|厘米)|(?<![\d.])\d[\d,.]*\s*(?:mm|"
+                             r"m)?\s*[x×X*]\s*\d[\d,.]*", re.I)
 _SIZED_RE = re.compile(r"(?P<holder>(?<![A-Za-z])" + _HOLDER + r"|A\s?(?:字[型形]?|[型形])\s?(?:钢|铁)?架|" + _CN_CARRIER + r"|木箱|包装箱|托盘)|(?<![A-Za-z])(?:" + _PANELS
-                       + r"|glass|vehicles?|lorr(?:y|ies)|trucks?|trailers?|containers?|gates?|access|roads?|bays?|clearance|headroom|lifts?|hoists?|doors?|openings?|aisles?|gaps?|pads?|bearers?|battens?|"
+                       + r"|glass|vehicles?|lorr(?:y|ies)|trucks?|trailers?|containers?|gates?|access|roads?|bays?|clearance|headroom|lifts?|hoists?|doors?|openings?|"
+                         r"aisles?|gaps?|pads?|bearers?|battens?|"
                        r"spacers?|strips?|floors?|ground|cranes?|radius)(?![A-Za-z])|板块|单元|玻璃|车|集装箱|柜|大门|门洞|通道|净空|道路|塔吊|垫|间距|间隔|距离|地面|楼面", re.I)
 
 
 # "not less than 4 and not more than 6 panels per stillage", "不少于 4 块、不多于 6 块": the second number is the most
-_FROM_TO_RE = re.compile(r"(?i)(?:(?:not|no)\s+(?:less|fewer)\s+than|at\s+least|min(?:imum|\.)?)\s+\w{1,6}\s+(?:panels?\s+|units?\s+)?(?:and|but|or|,)\s*(?=(?:not|no)\s+more|at\s+most|max|up\s+to)|"
+_FROM_TO_RE = re.compile(r"(?i)(?:(?:not|no)\s+(?:less|fewer)\s+than|at\s+least|min(?:imum|\.)?)\s+\w{1,6}\s+(?:panels?\s+|units?\s+)?(?:and|but|or|,)\s*(?=(?:not|"
+                         r"no)\s+more|at\s+most|max|up\s+to)|"
                          r"(?:不(?:得|应|宜)?(?:少于|低于)|至少|最少)\s*[\d一二两三四五六七八九十]{1,3}\s*(?:块|片|件)?\s*[、，,且并和及]{1,2}\s*(?=不|最多|至多)")
 
 
 _IN_HOLDER_RE = re.compile("(?<![A-Za-z])(?:" + _HOLDER + r"|(?:stacks?|piles?|on\s+top|high)(?![A-Za-z]))|" + _CN_HOLDER + r"|A\s?(?:字[型形]?|[型形])\s?(?:钢|铁)?架|" + _CN_CARRIER
                            + "|木箱|托盘|[叠摞垛]", re.I)
 # "Units per stillage | 2 (Tower B: 3)", "每架装板数量": a number that stands with these words and was not read
-_PER_HOLDER_RE = re.compile(_PANELS + r"\s*(?:\w+\s+)?(?:per|/)\s*(?:(?:each|an?|one)\s+)?" + _WORDS + r"{0,2}?" + _HOLDER + r"[^.;。；]{0,40}?\d|" + _CN_HOLDER + r"[^。；;，,\d]{0,6}?(?:块数|数量)[^。；;\d]{0,12}\d", re.I)
+_PER_HOLDER_RE = re.compile(_PANELS + r"\s*(?:\w+\s+)?(?:per|/)\s*(?:(?:each|an?|one)\s+)?" + _WORDS + r"{0,2}?" + _HOLDER + r"[^.;。；]{0,40}?\d|"
+                            + _CN_HOLDER + r"[^。；;，,\d]{0,6}?(?:块数|数量)[^。；;\d]{0,12}\d", re.I)
 _LOADED_RE = re.compile(r"cassette|stillage|frame|rack|crate|pallet|cage|trolley|package|box|case|bundle|panel|unit|piece|pcs|module|架|箱|托|笼|块|片|件|樘|榀", re.I)
 _ANY_NUMBER_RE = re.compile(r"\d|[一二两三四五六七八九十]|(?<![A-Za-z])(?:" + _COUNT_WORDS + ")", re.I)
 
@@ -2618,6 +2661,7 @@ def _loading_rules(body: str) -> Tuple[Optional[int], List[str]]:
     keep): panels or stillages per container or truck, the size of a stillage or crate, and a number of panels the reader cannot place."""
     most: List[int] = []
     rules: List[str] = []
+    counts: List[Tuple[int, str]] = []
     if not _LOADED_RE.search(body):
         return None, []
     for sentence in _SENTENCE_RE.split(_CLAUSE_NO_RE.sub("", body)):
@@ -2635,7 +2679,8 @@ def _loading_rules(body: str) -> Tuple[Optional[int], List[str]]:
                     continue
                 if big and re.match(r"[每单一各]一?(?:个|只)?\s*箱", m.group(0)):
                     continue                    # "采用40HQ集装箱，每箱装 20 块": the container's
-                if pattern is _COUNT_RES[-1] and (_MONEY_RE.search(sentence) or not re.search(r"(?i)pack|load|hold|carr|contain|plac|stand|ship|panel|unit|module|max|most|exceed", sentence)):
+                if pattern is _COUNT_RES[-1] and (_MONEY_RE.search(sentence) or not re.search(r"(?i)pack|load|hold|carr|contain|plac|stand|ship|panel|unit|module|max|"
+                                                                                              r"most|exceed", sentence)):
                     continue                    # "storage is charged at 15 per stillage per week"
                 # ("每个A字架每侧放3块" is six in the frame: a number per side is a person's to read)
                 if _PER_SIDE_RE.search(between) or _PER_SIDE_RE.match(sentence, m.end()):
@@ -2645,6 +2690,7 @@ def _loading_rules(body: str) -> Tuple[Optional[int], List[str]]:
                 else:
                     unsure = True
         most += read
+        counts += [(number, _plain_words(written)) for number in read[:1]]
         counted = [m for m in (*_EN_COUNTED_RE.finditer(plain), *_CN_COUNTED_RE.finditer(plain)) if m.group("n").lower() not in ("one", "一")
                    or re.search(r"(?i)(?:only|than|exceed|most|仅|只|超过|最多)\s*$", plain[max(0, m.start() - 8):m.start()])]
         others = [m for m in counted if _count(m.group("n")) not in read]
@@ -2652,6 +2698,8 @@ def _loading_rules(body: str) -> Tuple[Optional[int], List[str]]:
         in_holder = counted and _IN_HOLDER_RE.search(plain) and re.search("(?i)" + _PANELS + "|" + _CN_PANELS, plain)
         if per_big or (not read and (unsure or in_holder or _PER_HOLDER_RE.search(plain))) or _sized(sentence):
             rules.append(_plain_words(written))
+    if len({number for number, _ in counts}) > 1:       # "not more than 5 panels. For Tower B ... not more than 3": the plan keeps the lower one for all
+        rules += [said for _, said in counts]
     return min(most, default=None), list(dict.fromkeys(rules))
 
 
@@ -2697,13 +2745,16 @@ def _is_quote(term: str) -> bool:
 
 # hours for which somebody must say yes first, or that lie outside the ordinary ones: "Deliveries from 5 pm to 10 pm need prior approval",
 # "Out-of-hours deliveries (18:00 - 22:00) can be arranged"
-_BY_FAVOUR_RE = re.compile(r"(?<![A-Za-z])(?:approvals?|consent|permission|permits?|escorts?|dispensation|(?:can|may|must|shall|to)\s+be\s+(?:specially\s+)?arranged(?=\s+(?:with|by|in)|[.,;]|$)|"
+_BY_FAVOUR_RE = re.compile(r"(?<![A-Za-z])(?:approvals?|consent|permission|permits?|escorts?|dispensation|(?:can|may|must|shall|"
+                           r"to)\s+be\s+(?:specially\s+)?arranged(?=\s+(?:with|by|in)|[.,;]|$)|"
                            r"by\s+(?:\w+\s+)?(?:arrangement|request)|on\s+request|out[\s-]+of[\s-]+(?:\w+[\s-]+)?hours|after[\s-]+hours|overtime|extended\s+hours)(?![A-Za-z])|"
                            r"批准|同意|许可|审批|报批|特批|加班|非工作时间|协商|另行", re.I)
 # hours of the site and not of its deliveries: "The site is open from 8 am to 6 pm, but deliveries ..."
-_SITE_OPEN_RE = re.compile(r"(?<![A-Za-z])(?:(?:site|gates?|office|building|mall|shops?|school)\s+(?:is|are|will\s+be|shall\s+be)\s+(?:normally\s+)?(?:open|closed|manned|in\s+operation)|"
+_SITE_OPEN_RE = re.compile(r"(?<![A-Za-z])(?:(?:site|gates?|office|building|mall|shops?|school)\s+(?:is|are|will\s+be|shall\s+be)\s+(?:normally\s+)?(?:open|closed|"
+                           r"manned|in\s+operation)|"
                            r"(?:working|site|opening|operating|business|office|school)\s+hours)(?![A-Za-z])|(?:开放|营业|办公|作业|施工|工作|上班)时间", re.I)
-_ONE_CLOCK_RE = re.compile(r"(?<![\d.:])(?:(?:2[0-3]|[01]?\d)[.:][0-5]\d\s*(?:am|pm|a\.m|p\.m|hrs?)|(?:2[0-3]|[01]?\d):[0-5]\d|(?:1[0-2]|0?[1-9])\s*(?:am|pm|a\.m|p\.m|noon)|(?:[01]\d|2[0-3])[0-5]\d\s*(?:hrs?|hours)|noon|midnight)(?![A-Za-z\d])|"
+_ONE_CLOCK_RE = re.compile(r"(?<![\d.:])(?:(?:2[0-3]|[01]?\d)[.:][0-5]\d\s*(?:am|pm|a\.m|p\.m|hrs?)|(?:2[0-3]|[01]?\d):[0-5]\d|(?:1[0-2]|0?[1-9])\s*(?:am|pm|a\.m|"
+                           r"p\.m|noon)|(?:[01]\d|2[0-3])[0-5]\d\s*(?:hrs?|hours)|noon|midnight)(?![A-Za-z\d])|"
                            r"(?<!\d)(?:2[0-4]|[01]?\d)\s*(?:[:：]\s*[0-5]\d|[点时](?!间|段|内))", re.I)
 
 
@@ -2842,10 +2893,13 @@ def _floor_rules(body: str) -> List[str]:
 
 # a clause about the goods on their way, whatever its heading: covered in transit, inspected on arrival, insured, kept on site
 _GOODS_ON_THE_WAY_RE = re.compile(
-    r"(?<![A-Za-z])(?:(?:up)?on\s+(?:arrival|receipt|delivery)|in\s+transit|(?:un|off)[\s-]?load\w*|transit\s+damage|transport\s+insurance|marine\s+insurance|stillages?|crat(?:es?|ing)|a-frames?|"
-    r"(?:pack(?:ed|ing|aging)?|transport(?:ed|ation|ing)?|shipp?(?:ed|ing|ment|ments)|deliver(?:ed|y|ies)|stor(?:ed|age)|haul(?:age|ed)|convey(?:ed|ance)|consignments?)(?![A-Za-z])[^.;]{0,120}?"
+    r"(?<![A-Za-z])(?:(?:up)?on\s+(?:arrival|receipt|delivery)|in\s+transit|(?:un|off)[\s-]?load\w*|transit\s+damage|transport\s+insurance|marine\s+insurance|"
+    r"stillages?|crat(?:es?|ing)|a-frames?|"
+    r"(?:pack(?:ed|ing|aging)?|transport(?:ed|ation|ing)?|shipp?(?:ed|ing|ment|ments)|deliver(?:ed|y|ies)|stor(?:ed|age)|haul(?:age|ed)|convey(?:ed|ance)|"
+    r"consignments?)(?![A-Za-z])[^.;]{0,120}?"
     r"(?<![A-Za-z])(?:panels?|units?|goods|materials?|cargo|site|vehicles?|lorr(?:y|ies)|trucks?|damaged?)|"
-    r"(?:panels?|units?|goods|materials?|cargo|vehicles?|lorr(?:y|ies)|trucks?)(?![A-Za-z])[^.;]{0,120}?(?<![A-Za-z])(?:pack(?:ed|ing|aging)?|transport(?:ed|ation|ing)?|shipp?(?:ed|ing|ment)|"
+    r"(?:panels?|units?|goods|materials?|cargo|vehicles?|lorr(?:y|ies)|trucks?)(?![A-Za-z])[^.;]{0,120}?(?<![A-Za-z])(?:pack(?:ed|ing|aging)?|transport(?:ed|ation|"
+    r"ing)?|shipp?(?:ed|ing|ment)|"
     r"deliver(?:ed|y|ies)|stored?|storage|arriv\w+))(?![A-Za-z])|"
     r"包装|运输|装运|装车|卸[货车]|到货|送货|交货|搬运|发货|成品保护|(?:板块|材料|货物|货|构件|单元|[架箱柜车]|成品)[^。；;]{0,30}(?:到场|进场|供应|堆放|存放|仓储|保管|破损)|"
     r"(?:到场|进场|供应|堆放|存放|仓储|保管|破损)[^。；;]{0,30}(?:板块|材料|货物|构件|单元|成品)", re.I)
@@ -2876,7 +2930,8 @@ def _notice_terms(body: str) -> List[str]:
 
 
 # "insurance from warehouse to warehouse", 仓至仓: how far an insurance or a freight rate goes, and no storage
-_WAREHOUSE_TO_RE = re.compile(r"(?i)(?:from\s+)?(?:the\s+)?warehouse[\s-]*(?:to|-|–|/)[\s-]*(?:the\s+)?(?:warehouse|site|port|door)|(?:door|port|factory)[\s-]*to[\s-]*warehouse|仓(?:库)?[至到]仓(?:库)?")
+_WAREHOUSE_TO_RE = re.compile(r"(?i)(?:from\s+)?(?:the\s+)?warehouse[\s-]*(?:to|-|–|/)[\s-]*(?:the\s+)?(?:warehouse|site|port|door)|(?:door|port|"
+                              r"factory)[\s-]*to[\s-]*warehouse|仓(?:库)?[至到]仓(?:库)?")
 
 
 def _storage_text(body: str) -> str:
@@ -2910,9 +2965,13 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
 
     ``source``: the tender's file name (a page of a PDF is cited with it).
     ``not_used``: a list that receives the clauses standing under a packing / transport / delivery heading that the reader
-    found no use for, with their text - so that a requirement it does not know is still in front of a person.
+    found no use for, with their text - so that a requirement it does not know is still in front of a person. Under a neutral heading
+    ("Particular requirements") those that speak of the goods on their way, when another clause of that section is used.
     A clause inherits the context of its headings: "4.2.1 ...A字架竖直放置" needs no 包装 of its own under "4.2 包装要求", and
     an item the words of the line above its list: "(a) each loaded container: 24 t gross" under "Mass limits:" is a limit.
+    Beside the limits a clause carries ``limit_for`` (the container types its mass limit is said of; [] for all), ``gear_included`` (a lift
+    limit counts the slings), ``max_panels``, ``laid_flat`` and ``load_rules``: the sentences that set a number the plan does not keep, such as panels
+    per container or the height of a stillage. A limit on accessories, a gondola or an installing crane is quoted and steers nothing.
     Nothing with a mass or container term in a transport or packing context disappears: a clause (or a sentence of
     one) that the reader cannot place in a kind becomes an "unplaced" clause, which build_checks turns into a row
     for a person that quotes it. So does a mass figure no kind took beside other kinds, and a sentence that turns, lifts
@@ -3057,6 +3116,9 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
         if limits["written"]:
             detail["limits_written"] = {_kg(kg): written for kg, written in limits["written"].items()}
         if kinds:
+            if turning and _LEAD_IN_RE.search(turning):
+                # whoever quotes "(a) stack stillages" must not leave out "The Sub-Contractor shall not:"
+                unit["text"] = f"{turning} {unit['text']}"
             found.append({**{k: v for k, v in unit.items() if k not in ("depth", "group", "under")}, "kinds": kinds, **detail, "sha256": _sha(unit["text"].encode("utf-8"))})
         elif not_used is not None and not (
                 unit.get("lead_in") or unit.get("name_only") or (_is_section_line(unit["text"]) and not _ASKS_RE.search(_title_of(unit["text"])))

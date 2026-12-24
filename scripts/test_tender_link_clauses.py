@@ -1346,6 +1346,11 @@ class ThirdRound(unittest.TestCase):
         got = self.read("5.1 The panels shall be shipped in 40HQ containers.\n5.2 20ft containers may be used for accessories and brackets.")
         self.assertEqual(container_decision(got["found"])["type"], "40HQ")
         self.assertIsNone(container_decision(self.read("5.2 20GP containers shall be used for brackets.")["found"])["type"])
+        # a word for an accessory that is none: screws that close the crate, an annex, the fixing of the cargo, a lorry; and the next sentence's container
+        self.each("package_pairs", {"5.2 Crates shall be closed with screws and shall not weigh more than 2 t.": [("crate", 2000.0)], "5.2 Each crate shall be openable without tools and shall not exceed 1.5 t.": [("crate", 1500.0)],
+                                    "附件3 包装运输要求\n1、每架总重不超过2吨。": [("frame", 2000.0)], "5.4 Fixing of cargo\n5.4.1 Each pallet shall not exceed 1 t.": [("pallet", 1000.0)]})
+        self.each("limits_kg", {"5.2 Fixings shall be delivered in the first container. The gross weight of each container shall not exceed 24 t.": [24000.0]})
+        self.nobody_s("5.4 包装箱可以两层堆放，上层重量不得超过1吨。", "5.4 Crates stacked on top shall not exceed 500 kg.")                  # what may stand on top is no limit of every crate
 
     def test_1_a_limit_on_a_machine_that_installs_or_cleans(self):
         self.nobody_s("8.1 Panels shall be installed by mini crane with a capacity of 1 tonne.", "8.2 No lift shall exceed 900 kg.", "8.1 The panels are hung one by one by a monorail hoist limited to 800 kg.",
@@ -1389,6 +1394,8 @@ class ThirdRound(unittest.TestCase):
                 got = self.read(text)
                 self.assertEqual((got["load_rules"], got["max_panels"]), ([text[4:]], None))
                 self.assertIn("handling", got["found"][0]["kinds"])
+        towers = self.read("5.2 Each stillage shall hold not more than 5 panels. For panels of Tower B each stillage shall hold not more than 3 panels.")
+        self.assertEqual((towers["max_panels"], len(towers["load_rules"])), (3, 2))                    # the lower one for all, and a person sees both
         both = self.read("5.2 单元板块采用 A 字架竖放，每架装 5 块，每柜装 4 架。")
         self.assertEqual((both["max_panels"], both["load_rules"]), (5, ["单元板块采用 A 字架竖放，每架装 5 块，每柜装 4 架。"]))
         self.each("load_rules", {text: [] for text in ("5.2 No more than 4 panels shall be placed on any stillage.", "5.2 Panels shall be packed in stillages with 20 mm foam pads.",
@@ -1494,6 +1501,9 @@ class ThirdRound(unittest.TestCase):
         self.assertEqual([u["cite"] for u in self.left], ["Clause 5.2 (1)", "Clause 5.2 (2)", "Clause 5.2 (3)"])
         self.read("7.2.2 Each stillage shall be marked with:\n(a) the unit reference and floor;\n(b) the gross mass; and\n(c) the lifting points.")
         self.assertEqual([u["cite"] for u in self.left], ["Clause 7.2.2(a)", "Clause 7.2.2(b)", "Clause 7.2.2(c)"])
+        # an item that is used is quoted with the "not" above it
+        turned = self.read("5.2 The Sub-Contractor shall not:\n(a) stack stillages in the loading bay;")["found"]
+        self.assertEqual(turned[0]["text"], "The Sub-Contractor shall not: (a) stack stillages in the loading bay;")
         # a neutral heading: the clauses about the goods on their way, beside one that is used - not the glass, the drawings and the tests
         self.read("5 PARTICULAR REQUIREMENTS\n5.1 Goods shall be shipped in 40-foot HC containers.\n5.2 Panels shall be covered with waterproof sheeting during sea and road transport.\n"
                   "5.3 A joint inspection shall be carried out upon arrival.\n5.4 Transport insurance (warehouse to warehouse) shall be maintained until the panels are fixed.\n5.5 Glass shall be heat soaked and tested.\n"
@@ -1515,7 +1525,9 @@ class ThirdRound(unittest.TestCase):
                 got = self.read(text)
                 self.assertEqual((got["limits_kg"], got["vehicle_limits_kg"]), ([], [38000.0]))
         self.each("limits_kg", {"5.2 The gross weight of each container, excluding prime mover and trailer, shall not exceed 24 tonnes.": [24000.0],
-                                "5.2 The gross mass of each container shall not exceed 30 t, and each delivery truck shall not exceed 38 t.": [30000.0]})
+                                "5.2 The gross mass of each container shall not exceed 30 t, and each delivery truck shall not exceed 38 t.": [30000.0],
+                                "5.2 The gross weight of each container delivered on a truck shall not exceed 24 t.": [24000.0], "5.2 每个集装箱装载后的总重（包括集装箱自重、钢架及绑扎材料）不得超过24吨。": [24000.0],
+                                "5.2 每柜毛重（含柜皮）限24吨。": [24000.0]})
 
     def test_cn7_flat_packing_is_said(self):
         self.each("laid_flat", {"5.2 Panels shall be transported lying flat on timber bearers.": True, "5.2 Panels shall be stacked horizontally on pallets.": True, "3.1 板块应水平放置在钢制托盘上运输，每托不多于 6 块。": True,
