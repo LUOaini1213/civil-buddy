@@ -998,10 +998,24 @@ class SecondRound(unittest.TestCase):
         self.assertEqual(self.page(out)["headline"]["tone"], "stop")
         model = out["plan"]["packaging_model"]
         self.assertLess(model["heaviest_unit_kg"], 700)
+        self.assertIn("kg of panels, stillages and crates; with the 40HQ tare", self.one(out, "gross_mass")["text"])
         frames = self.one(self.go([self.TYPE, self.MASS, self.STILL, "4.4 Each stillage shall not exceed 700 kg."], rows), "per_package_limit")
         self.assertEqual((frames["status"] == "gap", frames["figures"]["heaviest_unit"]), (False, "stillage"))
         lift = self.one(self.go([self.TYPE, self.MASS, self.STILL, "4.4 Any single lift shall not exceed 700 kg."], rows), "per_package_limit")
         self.assertEqual((lift["status"], lift["figures"]["heaviest_unit"]), ("gap", "crate"))
+
+    def test_one_crate_is_one_crate(self):
+        from packing_assistant.tender_packing_link import _figure_text
+
+        rows = "mark,description,quantity,length_mm,width_mm,thickness_mm,weight_kg\nP1,Facade panel,3,3000,1500,150,400\nB1,Bracket box,1,1000,800,600,180\n"
+        out = self.go([self.TYPE, self.MASS, self.STILL], rows)
+        count = self.one(out, "containers_used")
+        shown = next(s for s in self.page(out)["statements"] if s["title"] == "Number of containers")["figure"]
+        self.assertEqual((count["figures"]["crates"], count["figures"]["stillages"]), (1, 1))
+        for text in (shown, _figure_text(count["figures"])):
+            self.assertIn("1 container", text)
+            self.assertIn("1 crate; ", text + "; ")
+            self.assertNotRegex(text, r"\b1 (?:containers|crates|stillages)\b")
 
     def test_the_upright_count_keeps_the_limits_of_the_clauses(self):
         head = ["4.1 Panels shall be shipped in 20GP containers.", "4.2 The gross mass of each loaded container shall not exceed 8,000 kg.",

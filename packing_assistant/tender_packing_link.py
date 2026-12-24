@@ -1999,7 +1999,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         head = (f"{_cap(_ref(clause))} limits the {'cargo' if basis == 'cargo' else 'gross'} mass of each loaded container to "
                 f"{_kg(limit)} kg" + (f" (written as {written}; {_conversion(written)})" if written else "")
                 + f". The heaviest planned container (no. {heaviest.get('container_no')} of {len(per)}) carries "
-                f"{_kg(cargo)} kg of panels and {packed}; with the {ctype} tare of {_kg(tare)} kg (knowledge base, approximate - the "
+                f"{_kg(cargo)} kg of {'panels, stillages and crates' if ' and ' in packed else 'panels and ' + packed}; with the {ctype} tare of {_kg(tare)} kg (knowledge base, approximate - the "
                 f"container's CSC plate governs) its gross mass is {_kg(gross)} kg.")
         if compared > limit:
             if basis == "unstated" and cargo <= limit:
@@ -2237,8 +2237,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                  figures, "structure check", False))
             checks[-1]["text"] += " the planner's structural check."
         else:
-            found = [f"{st[key]} {word}" for key, word in (("pass", "pass"), ("needs_reinforcement", "need reinforcement"), ("fail", "fail"),
-                                                           ("pending_design", "pending detailed design")) if st.get(key)]
+            said = {"pass": ("passes", "pass"), "needs_reinforcement": ("needs reinforcement", "need reinforcement"), "fail": ("fails", "fail"),
+                    "pending_design": ("pending detailed design",) * 2}
+            found = [f"{st[key]} {one if st[key] == 1 else many}" for key, (one, many) in said.items() if st.get(key)]
             checks.append(_check("crate_structure", crate_clause, "human_required",
                                  _placeholder("the packing designer", f"{unit} structure: of {st.get('n_boxes')} {packed}, {', '.join(found)}. "
                                               "The planner designs none of them"),
@@ -2513,6 +2514,7 @@ _FIGURE_LABEL = {
     "rows": "{} rows", "stopped_at": "the search stopped at {} containers", "panels_per_unit": "{} panels per stillage",
     "max_panels": "at most {} allowed",
     "stillages": "{} stillages", "heaviest_panel_kg": "heaviest panel {} kg", "heaviest_unit_kg": "heaviest packed unit about {} kg",
+    "heaviest_unit": "it is a {}",
     "with_approval_only": "{} only with approval", "vehicle_limit_kg": "vehicle limit {} kg", "access_terms": "{}", "limit_per": "per {}",
     "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
     "crates": "{} crates", "limit_kg": "limit {} kg", "limit_basis": "limit on {} mass",
@@ -2538,13 +2540,18 @@ def _figure_value(key: str, value: Any) -> str:
 _NOT_PRINTED = ("loads", "reason", "packaging_open")
 
 
+def counted(words: str, value: Any) -> str:
+    """"{} crates" for one crate is "{} crate"."""
+    return re.sub(r"^(\{\} (?:container|piece|crate|stillage|row))s\b", r"\1", words) if value == 1 and value is not True else words
+
+
 def _figure_text(figures: Dict[str, Any]) -> str:
     parts = []
     for k, v in figures.items():
         if v in (None, "", [], {}) or k in _NOT_PRINTED:
             continue
         text = _figure_value(k, v)
-        parts.append(text if k == "can_fit" else _FIGURE_LABEL.get(k, k.replace("_", " ") + " {}").format(text))
+        parts.append(text if k == "can_fit" else counted(_FIGURE_LABEL.get(k, k.replace("_", " ") + " {}"), v).format(text))
     return "; ".join(parts) or "—"
 
 

@@ -772,12 +772,14 @@ _FIGURE = (("containers_used", "{} containers", "{} 个柜"), ("container_type",
 
 
 def _figures(figures: Dict[str, Any], lang: str) -> str:
+    from packing_assistant.tender_packing_link import counted
+
     out = []
     for key, words_en, words_zh in _FIGURE:
         value = figures.get(key)
         if value in (None, "", []):
             continue
-        out.append((words_en if lang == "en" else words_zh).format(
+        out.append((counted(words_en, value) if lang == "en" else words_zh).format(
             " / ".join(_exact(v) for v in value) if isinstance(value, list) else _exact(value)))
     return ("; " if lang == "en" else "；").join(out)
 
