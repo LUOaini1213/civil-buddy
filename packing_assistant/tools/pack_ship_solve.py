@@ -138,6 +138,23 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
     return out
 
 
+def parsed_file(parsed: Dict[str, Any]) -> Dict[str, Any]:
+    """What the table reader returned for a file, as load_materials gives it and plan_blockers reads it."""
+    mats = parsed.get("materials") or []
+    reading = dict(parsed.get("reading") or {})
+    return {
+        # row by row, for the questions; reading["problems"] is the same as a person reads it
+        "problems_by_row": reading.pop("problems_by_row", None) or [],
+        "ok": bool(parsed.get("ok")) and bool(mats),
+        "materials": mats,
+        "column_map": parsed.get("column_map") or {},
+        "stats": parsed.get("stats") or {},
+        "errors": parsed.get("errors") or [],
+        "source": "file",
+        "reading": reading,
+    }
+
+
 def load_materials(
     materials: Any = None,
     file_path: str = "",
@@ -150,20 +167,7 @@ def load_materials(
     from packing_assistant.tools.table_mapper import parse_table_file
 
     if file_path:
-        pr = parse_table_file(file_path)
-        mats = pr.get("materials") or []
-        reading = dict(pr.get("reading") or {})
-        return {
-            # row by row, for the questions; reading["problems"] is the same as a person reads it
-            "problems_by_row": reading.pop("problems_by_row", None) or [],
-            "ok": bool(pr.get("ok")) and bool(mats),
-            "materials": mats,
-            "column_map": pr.get("column_map") or {},
-            "stats": pr.get("stats") or {},
-            "errors": pr.get("errors") or [],
-            "source": "file",
-            "reading": reading,
-        }
+        return parsed_file(parse_table_file(file_path))
     if isinstance(materials, list):
         return {
             "ok": bool(materials),
@@ -188,6 +192,8 @@ def load_materials(
 #: what run_plan copies from the parse into its result: the column map, the counts, the source, and how the sheet was
 #: read (header row, units, columns not read, total rows skipped, the sheet row of each material)
 _PARSE_KEYS = ("column_map", "stats", "source", "reading")
+#: what the engine says beside its count: how the goods are packed, where the search ended, the estimate before packing
+_ENGINE_NOTES = ("packaging_model", "search", "estimate_containers")
 
 
 def unread_columns_sentence(reading: Optional[Dict[str, Any]], limit: int = 6) -> str:
@@ -488,6 +494,12 @@ def _one_question_per_row(entries: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     return first
 
 
+def _rows_of(loaded: Dict[str, Any]) -> Optional[List[Optional[int]]]:
+    """The sheet row of each material read from a file, or None when they came from no sheet."""
+    rows = (loaded.get("reading") or {}).get("rows")
+    return rows if isinstance(rows, list) and len(rows) == len(loaded["materials"]) else None
+
+
 def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str = "zh") -> List[Dict[str, Any]]:
     """Everything that stops a plan of a file, one entry per row: the gates (rows_blocking_plan) and what the reader
     found in the cells - a row without weight and size, a quantity left empty, a unit that is not one, a weight of
@@ -498,8 +510,7 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
 
     mats = loaded["materials"]
     reading = loaded.get("reading") or {}
-    rows = reading.get("rows")
-    sheet_rows = rows if isinstance(rows, list) and len(rows) == len(mats) else None
+    sheet_rows = _rows_of(loaded)
     if loaded.get("source") != "file" or "problems" not in reading:
         return rows_blocking_plan(mats, container_type, lang=lang, sheet_rows=sheet_rows)      # rows from no sheet: as before
     text_key = "text" if lang == "en" else "text_zh"
@@ -588,13 +599,15 @@ def _unknown_container(container_type: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _not_conserved(solved: Dict[str, Any], n_rows: int, *, lang: str = "zh") -> Optional[Dict[str, Any]]:
-    """成箱结果与装箱单对不上就不出方案：柜数、N0、VGM 都建立在箱上，箱里的货不对，后面全错。"""
+def _not_conserved(solved: Dict[str, Any], n_rows: int, *, lang: str = "zh",
+                   sheet_rows: Optional[Sequence[Optional[int]]] = None) -> Optional[Dict[str, Any]]:
+    """成箱结果与装箱单对不上就不出方案：柜数、N0、VGM 都建立在箱上，箱里的货不对，后面全错。
+    sheet_rows: the sheet row of each material, so that a refused piece is named by its row."""
     from packing_assistant.tools.cargo_conservation import NOT_CONSERVED, physical_split_issues, violation_sentences
 
     conservation = solved.get("conservation") or {}
     physical_issues = physical_split_issues((solved.get("state") or {}).get("materials") or [],
-                                           solved.get("boxes") or [], lang=lang)
+                                           solved.get("boxes") or [], lang=lang, sheet_rows=sheet_rows)
     if physical_issues and conservation.get("ok", True):
         return {"ok": False, "can_fit": False, "solver_connected": True, "source": "needs_human",
                 "error": physical_issues[0]["reason"], "needs_human": physical_issues,
@@ -788,7 +801,7 @@ def run_plan(
         failed["parse"] = {k: loaded[k] for k in _PARSE_KEYS}
         failed["elapsed_s"] = round(time.time() - t0, 3)
         return failed
-    lost = _not_conserved(solved, len(mats), lang=lang)
+    lost = _not_conserved(solved, len(mats), lang=lang, sheet_rows=_rows_of(loaded))
     if lost:
         lost["parse"] = {k: loaded[k] for k in _PARSE_KEYS}
         lost["elapsed_s"] = round(time.time() - t0, 3)
@@ -839,6 +852,8 @@ def run_plan(
         # 单一箱型 × N。引擎不支持混柜（recommend_container 只回一种箱型，
         # pack_with_auto_containers 装 N 个同型柜），不要说成"箱型组合"。
         "container_mix_supported": False,
+        # how the goods are packed (crates or stillages), where the search ended, the estimate made before packing
+        **{k: plan[k] for k in _ENGINE_NOTES if k in plan},
         "elapsed_s": round(time.time() - t0, 3),
     }
 
@@ -865,11 +880,16 @@ def plan_report_md(result: Dict[str, Any], file_name: str) -> str:
         return "\n".join(lines) + "\n"
     lines += [f"- 柜型：{value('container_type')}（单一柜型 × N；引擎不支持混柜）",
               f"- 物料行：{value('n_materials')} · 成箱：{value('n_boxes')}",
-              f"- 用柜数：{value('containers_used')} · 订柜下限 N0：{value('n0')}",
+              f"- 用柜数：{value('containers_used')} · 装箱前估算：{result.get('estimate_containers', value('n0'))}",
               f"- can_fit：{value('can_fit')}",
               f"- 空间利用率：{value('utilization')} · 载重利用率：{value('weight_utilization')} · 地板利用率：{value('floor_utilization_avg')}",
               f"- 约束：{value('binding_constraint')} · mid50：{value('mid50')}",
               f"- 系固待办：{value('系固待办')}"]
+    if result.get("packaging_model"):
+        # 柜数建立在「怎么包装」的假设上：一块板一个箱，和几块板共用一个竖放的架子，柜数能差几倍
+        from packing_assistant.bidbook.link_view import packaging_line
+
+        lines.append(f"- 包装假设：{packaging_line({}, result, 'zh')}")
     kept = result.get("conservation") or {}
     if kept:
         lines.append(f"- 货物核对（装箱单 → 箱内）：件数 {kept.get('pieces_in')} → {kept.get('pieces_out')} · "
@@ -904,7 +924,7 @@ def plan_report_md(result: Dict[str, Any], file_name: str) -> str:
 _RECORD_KEYS = ("ok", "source", "error", "n_rows", "can_fit", "containers_used", "container_type", "n0", "utilization",
                 "weight_utilization", "floor_utilization_avg", "binding_constraint", "mid50", "n_materials", "n_boxes",
                 "per_container", "conservation", "structure", "custom_section_boxes", "detail", "cargo_feasibility",
-                "container_mix_supported", "elapsed_s")
+                "container_mix_supported", *_ENGINE_NOTES, "elapsed_s")
 
 
 def plan_record_json(result: Dict[str, Any], file_name: str) -> str:
@@ -932,7 +952,7 @@ def plan_reply(result: Dict[str, Any], file_name: str) -> str:
         failed = (result.get("structure") or {}).get("fail") or 0
         caveat = (f"其中 {failed} 个箱按预置截面结构验算不通过，须加固或提供详设结构后再核。" if failed else "")
         return (f"装箱引擎已按 {file_name} 算出方案：{result.get('containers_used', UNSPECIFIED)} 个 "
-                f"{result.get('container_type', UNSPECIFIED)}，订柜下限 N0={result.get('n0', UNSPECIFIED)}，"
+                f"{result.get('container_type', UNSPECIFIED)}（装箱前估算 {result.get('estimate_containers', result.get('n0', UNSPECIFIED))} 个），"
                 f"can_fit={result.get('can_fit', UNSPECIFIED)}，空间利用率 {result.get('utilization', UNSPECIFIED)}、"
                 f"载重利用率 {result.get('weight_utilization', UNSPECIFIED)}。{caveat}明细见 pack-plan.md。内部草稿，不可直接订舱。")
     rows = result.get("needs_human") or []

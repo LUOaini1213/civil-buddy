@@ -24,7 +24,7 @@ import zipfile
 from pathlib import Path
 
 #: the built-in example (also uploaded as the sample files): containers for list A and list B, sentences to check again
-CONTAINERS = [6, 8]
+CONTAINERS = [2, 3]
 STALE = ["S2", "S3", "S6", "S7"]
 
 
@@ -202,9 +202,9 @@ def main() -> int:
             for name in (samples / "中文-构件清单A.xlsx", samples / "中文-构件清单B.xlsx", saved):
                 other = post(f"{base}/api/tender/link", {"tender": tender, "panel_list": name}, zh)
                 facts = dict(other["view"]["zh"]["reading"]["facts"])
-                totals.append((other["plan"] is not None and other["plan"]["can_fit"], facts.get("件数"), facts.get("总重")))
+                totals.append((other["plan"] and other["plan"]["can_fit"] and other["plan"]["containers_used"], facts.get("件数"), facts.get("总重")))
                 expect("the page shows the file's own name", other["inputs"]["panel_list"]["original_name"], name.name)
-            expect("Chinese samples: planned, pieces, mass", totals, [(True, "36", "8,424 kg"), (True, "48", "11,472 kg"), (True, "36", "8,424 kg")])
+            expect("Chinese samples: containers, pieces, mass", totals, [(2, "36", "8,424 kg"), (3, "60", "14,280 kg"), (2, "36", "8,424 kg")])
             with urllib.request.urlopen(base + next(f["url"] for f in other["files"] if f["name"] == "logistics-reply.zh.docx"), timeout=30) as answer:
                 expect("the Chinese Word reply", "条款对照表" in word_text(answer.read()), True)
 

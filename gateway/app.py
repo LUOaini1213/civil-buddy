@@ -1709,15 +1709,15 @@ class TableParseJsonBody(BaseModel):
 
 
 def _table_needs_human(result: Dict[str, Any]) -> Dict[str, Any]:
-    """上传回执上的闸门：与 pack-ship 工具面同一套规则（rows_blocking_plan），不另写一套。
+    """上传回执上的闸门：与 pack-ship 工具面同一套规则（plan_blockers），不另写一套。
 
     有行缺重量、缺尺寸或数量读不出件数时 ok=False：表读出来了，但还不能拿去装。行照样回给页面
     （连同 needs_human 逐行的问题），只是不写进 session——此前回执 ok=True，页面提示「可点表材料跑」，
     读不出件数的行随后按 1 件成箱。口径与 pack-ship__ingest 一致。
     """
-    from packing_assistant.tools.pack_ship_solve import needs_human_sentences, rows_blocking_plan
+    from packing_assistant.tools.pack_ship_solve import needs_human_sentences, parsed_file, plan_blockers
 
-    needs = rows_blocking_plan(result.get("materials") or [])
+    needs = plan_blockers(parsed_file(result))
     result["needs_human"] = needs
     if needs:
         result["ok"] = False

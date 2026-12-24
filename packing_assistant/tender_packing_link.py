@@ -75,7 +75,7 @@ _NO_L = r"(?<![A-Za-z])"
 _NO_R = r"(?![A-Za-z])"
 _CONTEXT_RE = re.compile(r"transport|deliver|ship|pack|container|cargo|load|stillage|haul|lorr(?:y|ies)|truck|vehicle|"
                          r"crat(?:e|es|ing)|crane|hoist|lift|logistic|transit|freight|travel|call(?:ed)?[\s-]off|"
-                         r"运输|装运|包装|装柜|装箱|交货|发货|到货|集装箱|货物|货|柜|A[字型形]架|卸车|(?:材料|构件|板块)的?进场", re.I)
+                         r"运输|装运|包装|装柜|装箱|交货|发货|到货|集装箱|货物|货|柜|A\s?[字型形]\s?架|卸车|(?:材料|构件|板块)的?进场", re.I)
 # a heading (or a chapter title) whose clauses are about packing and transport: "4.2 包装要求", "3.2 Packing, Transport and
 # Delivery to Site". Its clauses inherit that context, and the ones the reader has no use for are listed. How to pack and
 # hand in the TENDER ("投标文件的包装和密封", "Submission and delivery of tenders") is not logistics
@@ -128,7 +128,7 @@ _LIMIT_RE = re.compile(r"exceed|(?:not|no)\s+(?:be\s+)?(?:more|heavier|greater)\
 _SUBJECT_WORDS = {
     "container": r"containers?|CTUs?|(?:20|40|45)\s*(?:ft|foot|feet|['’])?\s*-?\s*(?:HQ|HC|GP|DV|DC)|集装箱|货柜|柜",
     "package": r"stillages?|a[-‐–]frames?|crates?|(?:timber|wooden|packing)\s+cases?|packages?|pallets?|bundles?|racks?|skids?|panels?|pieces?|"
-               r"items?|units?|lifts?|lifting|cranes?|hoists?|SWL|forklifts?|A[字型形]架|铁架|钢架|货架|托架|包装件|木箱|托盘|单件|每件|构件|"
+               r"items?|units?|lifts?|lifting|cranes?|hoists?|SWL|forklifts?|A\s?[字型形]\s?架|铁架|钢架|货架|托架|每架|包装件|包装箱|木箱|铁箱|托盘|单件|每件|构件|"
                r"板块|塔吊|起重|吊",
     "vehicle": r"trucks?|lorr(?:y|ies)|vehicles?|trailers?|prime\s+movers?|GVW|axles?|车辆|货车|卡车|挂车|拖车|车货|整车",
 }
@@ -260,14 +260,14 @@ _TIME_CONTEXT_RE = re.compile(r"deliver|arriv|hours?|(?<![A-Za-z])hrs?(?![A-Za-z
                               r"traffic|time|送货|进场|时间", re.I)
 _RATIO_WORD_RE = re.compile(r"(?i)scales?|ratios?|slopes?|gradients?|falls?|mix(?:es)?|proportions?|比例|坡度")
 _CRATE_RE = re.compile(_NO_L + r"(?:crat(?:e|es|ed|ing)|timber\s+cases?|wooden\s+cases?|steel\s+frames?|packing\s+cases?)"
-                       + _NO_R + r"|木箱|铁架|钢架", re.I)
+                       + _NO_R + r"|包装箱|木箱|铁箱|铁架|钢架", re.I)
 # what a handling clause asks for, in words a bid statement can use. The words are the clause's own: a
 # clause that says "steel stillages" asks for steel stillages, not for A-frames, and a flat rack container is no rack
 _UNIT_ADJECTIVE = (r"(?:purpose[\s-](?:made|built)|returnable|reusable|steel|metal|timber|wooden|galvani[sz]ed|padded|upright|vertical|"
                    r"transport(?:ation)?|delivery|glazing|glass|custom(?:[\s-]made)?|a[\s-]?frame|dedicated)")
 _STILLAGE_RE = re.compile(r"(?<![A-Za-z])((?:" + _UNIT_ADJECTIVE + r"\s*,?\s+){0,4})(stillages?|a[-‐–\s]?frames?(?!\s+stillage)|(?<!flat )(?<!flat-)racks?)"
                           r"(?![A-Za-z])", re.I)
-_CN_STILLAGE = (("A[字型形]架", "A-frames"), ("(?:专用|钢制|周转)*(?:铁架|钢架|货架|托架|周转架|玻璃架)", "steel frames"))
+_CN_STILLAGE = ((r"A\s?[字型形]\s?架", "A-frames"), ("(?:专用|钢制|周转)*(?:铁架|钢架|货架|托架|周转架|玻璃架)", "steel frames"))
 _NOT_BEFORE = r"(?:(?<![A-Za-z])(?:not|no|never|nothing)(?![A-Za-z])(?:\s+[\w-]+){0,3}?\s+|(?:不得|严禁|禁止|不应|不可|不能|不允许|不准|切勿)[^。；;，,]{0,6}?)"
 _HANDLING_LABELS = (
     # (what the clause says, the label, the label when the clause forbids it)
@@ -1349,7 +1349,7 @@ def _ref_of(clauses: Sequence[Dict[str, Any]], ident: Optional[str]) -> str:
 
 
 _NOUN = {"crane": "lift", "cranes": "lift", "lifting": "lift", "lifts": "lift", "hoist": "lift", "hoists": "lift", "swl": "lift",
-         "塔吊": "lift", "起重": "lift", "吊": "lift", "木箱": "crate", "托盘": "pallet", "单件": "piece", "每件": "piece", "构件": "piece",
+         "塔吊": "lift", "起重": "lift", "吊": "lift", "木箱": "crate", "包装箱": "crate", "铁箱": "crate", "每架": "frame", "托盘": "pallet", "单件": "piece", "每件": "piece", "构件": "piece",
          "包装件": "package", "铁架": "frame", "钢架": "frame", "货架": "frame", "托架": "frame", "板块": "panel"}
 
 
@@ -1357,7 +1357,7 @@ def _noun(word: str) -> str:
     word = word.lower()
     if word in _NOUN:
         return _NOUN[word]
-    if re.match(r"a[字型形]架|a[-‐–\s]?frame", word):
+    if re.match(r"a\s?[字型形]\s?架|a[-‐–\s]?frame", word):
         return "A-frame"
     return word[:-1] if word.endswith("s") and not word.endswith("ss") else word
 
@@ -1595,6 +1595,9 @@ def _not_complete(plan: Dict[str, Any], ctype: Optional[str], unit: str) -> str:
     "the cargo does not fit"."""
     per = plan.get("per_container") or []
     search = plan.get("search") or {}
+    if search.get("limited_by") == "unit" and search.get("text"):
+        # more containers do not help here, and a shorter list neither: the planner says what does
+        return "the loading plan is not complete: " + str(search["text"]).strip().rstrip(".")
     placed = sum(int(item.get("boxes") or 0) for item in per)
     stopped = search.get("stopped_at") or len(per)
     needed = search.get("needed_at_least")
@@ -1634,6 +1637,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                                                               "site_access", "storage", "logistics_plan_submission", "unplaced")}
     model = (plan or {}).get("packaging_model") or {}
     unit = "stillage" if model.get("kind") == "stillage" else "crate"       # what the planner packed the panels in
+    packed = f"{unit}s and crates" if unit == "stillage" and model.get("crates") else f"{unit}s"
     unit_kg, unit_sure = heaviest_unit(plan if fits else None, totals)
     panel_kg = (totals or {}).get("heaviest_panel_kg")
     handling = by_kind["handling"]
@@ -1644,15 +1648,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
     if decision.get("type") is None:
         no_plan_why = decision.get("reason")
     else:
-        from packing_assistant.tools.pack_ship_solve import cell_text
-
-        rows = [f"{cell_text(r.get('id') or r.get('name'))} ({r.get('reason')})" + (f" in row {r['sheet_row']}" if r.get("sheet_row") else "")
-                for r in (plan or {}).get("needs_human") or [] if isinstance(r, dict)]
-        detail = (plan or {}).get("detail") or ""
-        detail = "; ".join(dict.fromkeys(str(d) for d in detail)) if isinstance(detail, (list, tuple)) else str(detail)
-        no_plan_why = (f"no plan ({(plan or {}).get('error') or 'not run'}): {detail}".strip(": ")
-                       + (f"; panel-list rows a person must fix first: {', '.join(rows[:6])}" + (" ..." if len(rows) > 6 else "")
-                          if rows else ""))
+        no_plan_why = _why_no_plan(plan)
     ctype = (plan or {}).get("container_type") if solved else decision.get("type")
     cons = (plan or {}).get("conservation") or {}
     per = (plan or {}).get("per_container") or []
@@ -1748,16 +1744,13 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             checks.append(_check("containers_used", count_clause, "gap", text, figures, "the plan is not complete", True))
         else:
             text = (f"{where}he loading plan places the {cons.get('pieces_in')} items ({_kg(cons.get('kg_in'))} kg net) of panel list "
-                    f"{panel_list} in {n} x {ctype} containers; every piece and kilogram "
+                    f"{panel_list} in {n} x {ctype} container{'' if n == 1 else 's'}; every piece and kilogram "
                     + ("the program read" if left_out else "on the list")
-                    + f" is in a {unit} (conservation check {cons.get('pieces_in')} -> {cons.get('pieces_out')} pieces).")
+                    + f" is in it ({cons.get('pieces_in')} pieces on the list, {cons.get('pieces_out')} in the plan).")
             if model.get("text"):
                 text += f" {_cap(str(model['text']).strip().rstrip('.'))}."
             elif cons.get("pieces_in") and cons.get("pieces_in") == plan.get("n_boxes") and plan["n_boxes"] > (n or 0):
                 text += " The plan puts each panel in a crate of its own; stillages that hold several panels usually need fewer containers."
-            needed = search.get("needed_at_least")
-            if needed and n and needed <= n:
-                text += f" The search ended at {search.get('stopped_at') or n} containers, where everything fits; at least {needed} are needed."
             if assumed:
                 text += " Assumed when the list was read: " + "; ".join(assumed) + "."
             status, note, placeholder = "covered", "count from the loading plan", False
@@ -1822,12 +1815,12 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             continue
         limit = limits[0]
         compared = cargo if basis == "cargo" else gross
-        label = "cargo mass (panels and crates)" if basis == "cargo" else "gross mass"
+        label = f"cargo mass (panels and {packed})" if basis == "cargo" else "gross mass"
         written = (clause.get("limits_written") or {}).get(_kg(limit))
         head = (f"{_cap(_ref(clause))} limits the {'cargo' if basis == 'cargo' else 'gross'} mass of each loaded container to "
                 f"{_kg(limit)} kg" + (f" (written as {written}; {_conversion(written)})" if written else "")
                 + f". The heaviest planned container (no. {heaviest.get('container_no')} of {len(per)}) carries "
-                f"{_kg(cargo)} kg of panels and crates; with the {ctype} tare of {_kg(tare)} kg (knowledge base, approximate - the "
+                f"{_kg(cargo)} kg of panels and {packed}; with the {ctype} tare of {_kg(tare)} kg (knowledge base, approximate - the "
                 f"container's CSC plate governs) its gross mass is {_kg(gross)} kg.")
         if compared > limit:
             if basis == "unstated" and cargo <= limit:
@@ -1845,10 +1838,17 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         text = head + f" That is {_kg(margin)} kg under the limit" + (" (compared as gross, the stricter reading, because the clause does not say)" if basis == "unstated" else "") + "."
         if unmodelled_packing:
             refs = _refs(handling)
-            text += " " + _placeholder("logistics", f"the mass of the packaging of {refs} and of dunnage is not included; confirm it fits "
-                                                    f"within the {_kg(margin)} kg margin before the VGM is signed")
-            checks.append(_check("gross_mass", clause, "partial", text, figures,
-                                 f"within the limit by the plan's figures; packaging mass of {refs} not modelled", False))
+            if unit == "stillage":
+                # the frames are in the figure, with a mass the planner assumed
+                text += " " + _placeholder("logistics", f"the plan counts {_kg(model.get('tare_kg_each'))} kg for each empty stillage, which is "
+                                                        "an assumption, and no dunnage; confirm both against the "
+                                                        f"{_kg(margin)} kg margin before the VGM is signed")
+                note = "within the limit by the plan's figures; the mass of the empty stillages is assumed"
+            else:
+                text += " " + _placeholder("logistics", f"the mass of the packaging of {refs} and of dunnage is not included; confirm it fits "
+                                                        f"within the {_kg(margin)} kg margin before the VGM is signed")
+                note = f"within the limit by the plan's figures; packaging mass of {refs} not modelled"
+            checks.append(_check("gross_mass", clause, "partial", text, figures, note, False))
         else:
             text += " Dunnage and lashing material are not included; the shipper's signed VGM governs."
             checks.append(_check("gross_mass", clause, "covered", text, figures, "per-container figure within the limit", False))
@@ -1920,9 +1920,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
     for clause in handling:
         words = ", ".join(clause.get("unmodelled") or [])
         frame = next((re.sub(r"s(?=$| \()", "", w) for w in clause.get("unmodelled") or [] if re.search(r"stillages|A-frames|racks|steel frames", w)), "")
-        if unit == "stillage" and frame:
-            why = ("The plan stands the panels in a stillage of its own size, which is an assumption and not a design; the planner does not "
-                   "check no-stacking or protection rules")
+        if unit == "stillage":
+            why = ("The plan stands the panels upright in stillages of its own size, which is an assumption and not a design; nothing stands on "
+                   "top of them. Protection of the panels is not checked")
         else:
             why = ("Not modelled: " + (f"the planner has no {frame} size, tare or capacity, and " if frame else "the planner ")
                    + "does not model upright, no-stacking or protection rules")
@@ -2030,7 +2030,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                  f"All {st.get('n_boxes')} crates pass the planner's structural check.", figures, "structure check", False))
         else:
             checks.append(_check("crate_structure", crate_clause, "human_required",
-                                 _placeholder("the packing designer", f"crate structure - of {st.get('n_boxes')} crates, "
+                                 _placeholder("the packing designer", f"{unit} structure - of {st.get('n_boxes')} {packed}, "
                                               f"{st.get('pending_design')} are pending detailed design, "
                                               f"{st.get('needs_reinforcement')} need reinforcement, {st.get('fail')} fail"),
                                  figures, "detailed design", True))
@@ -2559,8 +2559,6 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
              + _plan_sentence(plan, decision, solved, checks) + " "
              + (f"Panel list: {totals_sentence(totals)}. " if totals_sentence(totals) else "")
              + (f"Panel list read: {read_note}. " if read_note else "")
-             + "".join(f"Not in the plan: {t}. " for t in list_caveats(reading)[0])
-             + "".join(f"Assumed: {t}. " for t in list_caveats(reading)[1])
              + (_unread_columns(unread, solved, plan) + " " if unread else "")
              + (f"{len(not_used)} clause{'s' if len(not_used) > 1 else ''} of the packing and delivery chapters "
                 f"{'were' if len(not_used) > 1 else 'was'} not used: {_cites(not_used, 6)} (text in {REPORT_FILE}). " if not_used else "")
@@ -2586,10 +2584,6 @@ def _unread_columns(columns: Sequence[str], solved: bool, plan: Optional[Dict[st
             + "; the plan does not use what they hold.")
 
 
-_WHY_NO_PLAN = {"no_materials": "the program read no panel row in the list",
-                "physical_split_not_authorized": "one panel is heavier than a crate of the planner takes"}
-
-
 def _plan_sentence(plan: Optional[Dict[str, Any]], decision: Dict[str, Any], solved: bool, checks: Sequence[Dict[str, Any]]) -> str:
     """The plan in one sentence. The number a search stopped at is never printed as a container count."""
     if solved and plan and plan.get("can_fit") is True:
@@ -2601,8 +2595,7 @@ def _plan_sentence(plan: Optional[Dict[str, Any]], decision: Dict[str, Any], sol
         # on the page the box is there to choose in; a typed request says it in words
         typed = "" if _TEXT_LIMIT.get() is not None else " In a typed request, name the type, for example 'in 40HQ'."
         return f"No plan: {decision['reason']}" + (typed if _CHOOSE in decision["reason"] else "")
-    error = str((plan or {}).get("error") or "the planner gave no reason")
-    return f"No plan: {_WHY_NO_PLAN.get(error, error)}. {_refusal_rows(plan)}".strip()
+    return _why_no_plan(plan)
 
 
 def _readable_refs(rows: Sequence[Dict[str, Any]], text: str, source: str, parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -2631,17 +2624,19 @@ def _readable_refs(rows: Sequence[Dict[str, Any]], text: str, source: str, parse
             for r in rows]
 
 
-def _refusal_rows(plan: Optional[Dict[str, Any]], limit: int = 4) -> str:
-    """The panel-list rows a person must fix, as the English questions name them (sheet row and mark)."""
+def _why_no_plan(plan: Optional[Dict[str, Any]], limit: int = 4) -> str:
+    """Why there is no plan and what a person corrects first, in sentences. The questions name the sheet row and the
+    mark; the planner's codes ("missing_weight") are for programs and stay in the record."""
+    from packing_assistant.bidbook.link_view import no_plan_reason
+
     rows = [r for r in (plan or {}).get("needs_human") or [] if isinstance(r, dict)]
-    if not rows:
-        return ""
-    # one text for many rows is said once
-    said = list(dict.fromkeys(str(r.get("ask") or r.get("reason")) for r in rows))
-    asks = " ".join(said[:limit])
-    rows_more = len(said) - limit
-    more = f" ({rows_more} more in tender-packing-link.json)" if rows_more > 0 else ""
-    return f"{len(rows)} panel-list row{'s' if len(rows) > 1 else ''} to fix first: {asks}{more} "
+    detail = (plan or {}).get("detail") or []
+    detail = [detail] if isinstance(detail, str) else list(detail)
+    # one text for many rows is said once; what the list lacks as a whole is said when no row says it
+    said = list(dict.fromkeys(str(r["ask"]).strip() for r in rows if r.get("ask"))) or list(dict.fromkeys(str(d).strip() for d in detail))
+    more = f" ({len(said) - limit} more in {LINK_FILE})" if len(said) > limit else ""
+    return (f"No plan yet. {no_plan_reason((plan or {}).get('error'), rows=len(rows))}"
+            + (" To correct first: " + " ".join(s if s.endswith((".", "?", "!")) else s + "." for s in said[:limit]) + more if said else ""))
 
 
 def load_previous(path: str) -> Optional[Dict[str, Any]]:
@@ -2686,7 +2681,7 @@ def link_record_view(record: Dict[str, Any], *, where: str = "") -> Dict[str, An
                   "can_fit": plan.get("can_fit")} if plan else None),
         "plan_refusal": record.get("plan_refusal"),
         "heaviest_container": heaviest,
-        "labels": {"max_cargo_kg": "panels and crates in the heaviest loaded container, no tare",
+        "labels": {"max_cargo_kg": "panels with their crates or stillages in the heaviest loaded container, no container tare",
                    "max_gross_kg": "max_cargo_kg + container tare: the gross mass of the heaviest loaded container",
                    "limit_kg": "the clause's limit, not a plan figure"},
         "counts": counts,

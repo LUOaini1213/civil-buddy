@@ -31,7 +31,6 @@ the hashed .json record) carries a plain one.
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import logging
 import os
@@ -644,30 +643,6 @@ def _log_failure(job: Path, what: str, result: Dict[str, Any]) -> None:
         _LOG.exception("web link: run-error.log not written in job %s", job.name)
 
 
-def _pass_stillage(engine: Any, args: Dict[str, Any], panels: int) -> None:
-    """Hands "panels per stillage" to the link. The tool's contract refuses arguments it does not know, so while it does
-    not list this one, the tool of this request's own engine calls run_link with it directly. A link that cannot take
-    the number refuses: a number a person typed is never dropped in silence."""
-    spec = engine.tools["tender.packing_link"]
-    if "panels_per_stillage" in ((spec.input_schema or {}).get("properties") or {}):
-        args["panels_per_stillage"] = panels
-        return
-
-    from packing_assistant.tender_packing_link import earlier_exports, load_previous, run_link
-
-    if "panels_per_stillage" not in inspect.signature(run_link).parameters:
-        raise Refusal(422, "panels_per_stillage_unused", "this version of the link cannot take panels_per_stillage", "stillage_unused")
-
-    def handler(given: Dict[str, Any]) -> Any:
-        previous = str(given.get("previous_path") or "")
-        return run_link(given["tender_path"], given["packing_list"], previous=load_previous(previous),
-                        project_name=str(given.get("project_name") or ""),
-                        exports=earlier_exports(str(Path(previous).parent)) if previous else (),
-                        container_type=str(given.get("container_type") or "") or None, panels_per_stillage=panels)
-
-    spec.handler = handler
-
-
 def _with_names(text: str, record: Dict[str, Any], shown: Dict[str, str]) -> str:
     """The .json record keeps the names on disk (its statement hashes cover them) and gains the owner's names."""
     try:
@@ -711,7 +686,7 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
     if project_name:
         args["project_name"] = project_name
     if panels_per_stillage is not None:
-        _pass_stillage(engine, args, panels_per_stillage)
+        args["panels_per_stillage"] = panels_per_stillage
     with job_root_scope(job), tender_text_limit(max_tender_text_bytes()) as text_seen, \
             bidder_scope(DEMO_BIDDER if demo else OWN_BIDDER):
         result = engine.execute("tender.packing_link", args, expert_id="bid-parse", intent="run",

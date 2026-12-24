@@ -126,7 +126,8 @@
         return el("a", { cls: "button" + (i ? " second" : ""), href: f.url, download: f.name, text: S.files[f.name] || f.name, style: "margin:0 8px 8px 0" });
       })),
       el("h4", { text: t("tableTitle") })
-    ].concat(v.notes.map(function (n) { return el("p", { cls: "note", text: n }); }), [table(v), legend(), technical(run)]));
+    ].concat(v.notes.map(function (n) { return el("p", { cls: "note", text: n }); }),
+      [box("warn", t("unusedTitle"), v.unused), table(v), legend(), technical(run)]));
   }
 
   function failure(out, status, body) {

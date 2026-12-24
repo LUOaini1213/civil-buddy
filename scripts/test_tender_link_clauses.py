@@ -580,6 +580,11 @@ class FirstUsers(unittest.TestCase):
                 found = self.one(f"4.3.2 {said}。")
                 self.assertEqual((found["kinds"], found["limits_kg"]), (["gross_mass"], [float(kg)]))
         self.assertEqual(self.one("4.3.3 每件重量不高于两吨半。")["package_limits_kg"], [2500.0])
+        # what the limit is about, by its own name: with the space Chinese typography puts after a letter it was "package"
+        for said, noun in (("每个 A 字架装板后的总重", "A-frame"), ("每个A字架的总重", "A-frame"), ("每架总重", "frame"), ("每个包装箱（含箱体）总重", "crate"),
+                           ("每个木箱总重", "crate"), ("单个包装件重量", "package")):
+            with self.subTest(said=said):
+                self.assertEqual(self.one(f"4.1.2 {said}不得超过 2.5 吨。")["package_pairs"], [(noun, 2500.0)])
         # a lower bound, "tens of tonnes" and a plain 以下 are no limit
         for text in ("4.3.2 每个集装箱装载不得低于二十吨。", "4.3.2 每个集装箱可装载数十吨。", "4.3.2 每个集装箱应满足以下要求：自重二吨。"):
             with self.subTest(text=text):
@@ -716,7 +721,7 @@ class Linked(unittest.TestCase):
                                                         "exceed 20,000 kg including the container tare."),
             # round 3: a limit on the panels in each container; a continuation paragraph that the document reads as 4.9;
             # a limit in pounds
-            "itt_panels_5t.md": ITT.replace(MASS_CLAUSE, "4.9 The total mass of panels in each container shall not exceed 5 t."),
+            "itt_panels_9t.md": ITT.replace(MASS_CLAUSE, "4.9 The total mass of panels in each container shall not exceed 9 t."),
             "itt_continuation.md": ITT.replace(MASS_CLAUSE, MASS_CLAUSE + "\n\nAll loaded containers shall not exceed 24 tonnes "
                                                                           "gross including tare."),
             "itt_lbs.md": ITT.replace(MASS_CLAUSE, "4.9 Containers: the maximum permissible weight is 44,000 lbs gross per container."),
@@ -769,7 +774,7 @@ class Linked(unittest.TestCase):
     def test_a_rephrased_limit_is_read_and_checked(self):
         (mass,) = self.statements("itt_rephrased.md", "gross_mass")
         self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 6000.0, "gap"))
-        self.assertIn("exceeds the limit by 472.8 kg", mass["text"])
+        self.assertIn("exceeds the limit by 5,010 kg", mass["text"])
 
     def test_an_unreadable_limit_goes_to_a_person_quoted(self):
         out = self.link("itt_unreadable.md")
@@ -804,7 +809,7 @@ class Linked(unittest.TestCase):
         out = self.link("itt_no_mass.md")
         rows = {s["kind"]: s for s in out["statements"] if s["clause"] is None}
         self.assertEqual(set(rows), {"gross_mass", "securing"})
-        self.assertIn("6,472.8 kg gross", rows["gross_mass"]["text"])
+        self.assertIn("11,010 kg gross", rows["gross_mass"]["text"])
         self.assertIn("no cargo securing / lashing clause was recognised", rows["securing"]["text"])
         self.assertTrue(all(r["status"] == "human_required" for r in rows.values()))
 
@@ -816,13 +821,13 @@ class Linked(unittest.TestCase):
         self.assertEqual((access["clause"], access["status"], access["owner"]), ("4.14", "human_required", "project manager"))
 
     def test_a_limit_on_the_panels_in_each_container_is_checked_per_container(self):
-        # 923ed38: a 5,000 kg per-PANEL limit "not compared with any container's gross mass", while the heaviest
-        # container weighs 6,472.8 kg gross. Now it is the container's limit; the clause does not say whether the tare
-        # counts (cargo 2,582.8 kg is within it, gross is not), so a person decides - never a pass
-        (mass,) = self.statements("itt_panels_5t.md", "gross_mass")
-        self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 5000.0, "human_required"))
-        self.assertIn("gross mass is 6,472.8 kg", mass["text"])
-        self.assertFalse(self.statements("itt_panels_5t.md", "per_package_limit"))
+        # 923ed38: this limit was read as one per PANEL, "not compared with any container's gross mass", while the heaviest
+        # container was above it. Now it is the container's limit; the clause does not say whether the tare counts
+        # (cargo 7,120 kg is within 9,000 kg, gross 11,010 kg is not), so a person decides - never a pass
+        (mass,) = self.statements("itt_panels_9t.md", "gross_mass")
+        self.assertEqual((mass["clause"], mass["figures"]["limit_kg"], mass["status"]), ("4.9", 9000.0, "human_required"))
+        self.assertIn("gross mass is 11,010 kg", mass["text"])
+        self.assertFalse(self.statements("itt_panels_9t.md", "per_package_limit"))
 
     def test_a_limit_in_pounds_is_converted_and_said_as_written(self):
         (mass,) = self.statements("itt_lbs.md", "gross_mass")
@@ -836,7 +841,7 @@ class Linked(unittest.TestCase):
         for tender in ("itt.md", "itt_lbs.md"):
             with self.subTest(tender=tender):
                 (mass,) = self.statements(tender, "gross_mass")
-                self.assertIn("The heaviest planned container (no. 1 of 6) carries", mass["text"])
+                self.assertIn("The heaviest planned container (no. 1 of 2) carries", mass["text"])
                 self.assertFalse([s["id"] for s in self.link(tender)["statements"] if "{" in s["text"] or "}" in s["text"]])
 
     def test_statement_keys_are_unique_and_a_rerun_reports_every_change(self):
@@ -850,8 +855,8 @@ class Linked(unittest.TestCase):
                          previous=first["record"])
         changes = again["record"]["changes_since_previous"]
         moved = {c["id"]: c["figures"].get("max_gross_kg") for c in changes["changed"]}
-        # 923ed38: both keys were "gross_mass@4.9"; S3 (6,472.8 -> 6,752.8 kg) was in neither list
-        self.assertEqual((moved.get("S3"), moved.get("S4")), ([6472.8, 6752.8], [6472.8, 6752.8]))
+        # 923ed38: both keys were "gross_mass@4.9"; the change of S3 was in neither list
+        self.assertEqual((moved.get("S3"), moved.get("S4")), ([11010.0, 11430.0], [11010.0, 11430.0]))
         self.assertIn("S3", changes["needs_reconfirmation"])
         listed = {c["id"] for c in changes["changed"] + changes["unchanged"] + changes["new"]}
         self.assertEqual(listed, {s["id"] for s in again["statements"]})

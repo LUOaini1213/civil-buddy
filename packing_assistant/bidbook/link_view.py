@@ -38,7 +38,7 @@ _ASKS_ZH = {"A-frame stillages": "A 字架", "steel stillages": "钢架", "uprig
             "steel racks": "钢架", "laid flat": "平放", "not laid flat": "不得平放", "no upright transport": "不得竖直运输",
             "stacking rules": "叠放要求", "protective film": "贴保护膜", "padding / edge protection": "垫条或护角", "protection": "防护",
             "no A-frame stillages": "不得使用 A 字架", "stillages": "专用架", "A-frames": "A 字架", "steel frames": "钢架", "racks": "架子"}
-_NOUN_ZH = {"stillage": "架", "crate": "箱", "lift": "吊次", "panel": "板块", "piece": "单件", "package": "包装件", "pallet": "托盘"}
+_NOUN_ZH = {"stillage": "架", "A-frame": " A 字架", "frame": "架", "rack": "架", "crate": "箱", "lift": "吊次", "panel": "板块", "piece": "单件", "package": "包装件", "pallet": "托盘"}
 _FIELD = {
     "en": {"name": "panel name or mark", "id": "panel mark", "quantity": "quantity", "weight_kg": "weight", "total_weight_kg": "total weight",
            "length_mm": "length", "width_mm": "width", "height_mm": "thickness"},
@@ -82,6 +82,18 @@ _NO_PLAN = {
     "cargo_not_conserved": ("The crates did not hold exactly what is on the list, so the plan was thrown away.", "箱子里的货和清单对不上，这次排柜作废。"),
     "no_boxes": ("The program could not make crates from these rows.", "程序没能把这些行装成箱。"),
 }
+
+
+def no_plan_reason(error: Any, lang: str = "en", *, rows: int = 0) -> str:
+    """Why there is no plan, in words, for the planner's code. A code without words of its own that names rows to
+    correct (the reader has many) says that there is something to correct."""
+    words = _NO_PLAN.get(str(error or ""))
+    if words is None:
+        words = (("The list has something to correct first.", "清单里有要先改的地方。") if rows else
+                 ("The program could not make a plan.", "程序没能排柜。"))
+    return words[0 if lang == "en" else 1]
+
+
 COLUMNS_NEEDED = ("The list needs a panel mark or name, a quantity, the weight of one piece, and length, width and thickness.",
                   "清单要有这几列：编号或名称、数量、单件重量、长、宽、厚（或者宽、高、厚）。")
 _CJK = re.compile(r"[\u3400-\u9fff]")
@@ -393,6 +405,10 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
         need = need if need is not None and (stopped is None or need > stopped) else None
         if search.get("reason") == "fits":
             stopped = None
+        if search.get("limited_by") == "unit":
+            return {"text": f"{lead}No container count: some crates or stillages do not go into a {made.get('container_type')}" if en else
+                            f"{lead}没有柜数：有的箱或架放不进 {made.get('container_type')}", "tone": "stop",
+                    "next": "More containers do not help. Choose a larger container type." if en else "多加几个柜也没有用。请选大一点的柜型。"}
         if en:
             text = f"{lead}No container count: not everything is packed"
             text += f", {_plural(left, 'crate or stillage is', 'crates or stillages are')} left over" if left else ""
@@ -407,7 +423,7 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
         return {"text": text, "tone": "stop", "next": nxt}
     refusal = record.get("plan_refusal") or {}
     error = str(refusal.get("error") or "")
-    why = _NO_PLAN.get(error, ("The program could not make a plan.", "程序没能排柜。"))[0 if en else 1]
+    why = no_plan_reason(error, lang)
     if len(reading["problems"]) > 1 and error != "container_type_undecided" or (reading["problems"] and error not in _NO_PLAN):
         n = len(reading["problems"])
         why = f"{_plural(n, 'point')} in the list must be corrected first." if en else f"清单里有 {n} 处要先改。"
@@ -436,12 +452,21 @@ def packaging_line(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang:
     made = record.get("plan") or {}
     model = (plan or {}).get("packaging_model") or made.get("packaging_model") or {}
     if model:
-        per, units, tare = model.get("panels_per_unit"), model.get("units"), _num(model.get("tare_kg_each"))
-        if en or model.get("kind") not in ("stillage", "crate"):
+        # one sentence; the row about the number of containers has the planner's own text with every assumption
+        per, units, crates, tare = _num(model.get("panels_per_unit")), _num(model.get("units")), _num(model.get("crates")), _num(model.get("tare_kg_each"))
+        if model.get("kind") not in ("stillage", "crate") or not per or not units:
             return _short(model.get("text"), 400)
-        kind = "架" if model["kind"] == "stillage" else "箱"
-        text = f"柜数是按每{kind}最多 {fmt(per)} 块、共 {fmt(units)} 个{kind}算的" + (f"，每{kind}自重 {fmt(tare)} kg" if tare else "")
-        return text + ("。" if kind == "架" else "。用竖放的架子运，通常能装得更多。")
+        if model["kind"] == "stillage":
+            if en:
+                return (f"The count rests on {_plural(units, 'upright stillage')} with up to {_plural(per, 'panel')} in each"
+                        + (f" and {_plural(crates, 'crate')} for the other pieces" if crates else "")
+                        + (f"; an empty stillage is taken as {fmt(tare)} kg" if tare else "") + ". These are assumptions: check them with your packer.")
+            return (f"柜数是按竖放的架子算的：共 {fmt(units)} 个架，每架最多 {fmt(per)} 块" + (f"，每个空架按 {fmt(tare)} kg 算" if tare else "")
+                    + (f"；不是平板的货另装 {fmt(crates)} 个箱" if crates else "") + "。这些是程序的假设，请和包装方核对。")
+        if en:
+            return (f"The count rests on {_plural(units, 'crate')} with up to {_plural(per, 'piece')} in each. Upright stillages usually take more "
+                    "panels, so the real count can be lower.")
+        return f"柜数是按 {fmt(units)} 个箱、每箱最多 {fmt(per)} 件算的。用竖放的架子运，通常能装得更多，实际柜数可能更少。"
     boxes, pieces = _num(made.get("n_boxes")), _num((made.get("conservation") or {}).get("pieces_in"))
     if made.get("can_fit") is not True or not boxes or not pieces or boxes < pieces:
         return ""
@@ -490,7 +515,7 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
         text = (f"{at}清单上的 {_exact(f.get('pieces'))} 件（净重 {_exact(f.get('cargo_net_kg'))} kg）全部装进 "
                 f"{f.get('containers_used')} 个 {f.get('container_type')} 柜。")
         if status == "partial":
-            text += "柜数按程序自己的箱架模型计算，和招标要求的包装不一定相同，请物流核实。"
+            text += "柜数按程序假设的箱或架计算，和招标要求的包装不一定相同，请物流和包装方核实。"
         elif status == "human_required":
             text += "招标文件没有写明这个柜型，先确认柜型，再报柜数。"
         return text
@@ -515,6 +540,9 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
             return text + f"，超出 {_exact(round(over, 1))} kg，不满足这一条，要重新排。"
         text += f"，离上限还有 {_exact(margin)} kg。" if margin is not None else "。"
         if status == "partial":
+            model = (record.get("plan") or {}).get("packaging_model") or {}
+            if model.get("kind") == "stillage" and _num(model.get("tare_kg_each")):
+                return text + f"每个空架按 {_exact(model['tare_kg_each'])} kg 算，这是程序的假设，垫料没有算进去，签 VGM 之前请核实。"
             return text + "招标要求的包装和垫料的重量没有全部算进去，签 VGM 之前请核实。"
         if status == "human_required":
             return text + "条款没有说清楚限重含不含柜体自重，请物流确认。"
@@ -676,6 +704,17 @@ def changes_block(record: Dict[str, Any], compared: Optional[Dict[str, Any]], la
 # ---------------------------------------------------------------------------------------------------------
 # all of it, and the Word file
 
+def unused_clauses(record: Dict[str, Any], lang: str, limit: int = 12) -> List[str]:
+    """The clauses of the packing, transport and delivery chapters that no row of the table answers, with their text: a
+    person reads them, the program did not use them."""
+    skipped = _dicts(record.get("clauses_not_used"))
+    out = [f"{clause_name(c, lang)}{': ' if lang == 'en' else '：'}{_short(c.get('text'), 240)}" for c in skipped[:limit]]
+    if len(skipped) > limit:
+        n = len(skipped) - limit
+        out.append(f"and {n} more, in tender-packing-link.md" if lang == "en" else f"另有 {n} 条，见 tender-packing-link.md")
+    return out
+
+
 def build_view(record: Dict[str, Any], plan: Optional[Dict[str, Any]] = None, *, compared: Optional[Dict[str, Any]] = None,
                lang: str = "en") -> Dict[str, Any]:
     reading = reading_block(record, plan, lang)
@@ -685,6 +724,7 @@ def build_view(record: Dict[str, Any], plan: Optional[Dict[str, Any]] = None, *,
         notes.append("No packing or transport clause was found in the tender. If it has one, check that you uploaded the right part."
                      if lang == "en" else "招标文件里没有找到包装或运输条款。如果原文里有，请检查传的是不是对应的那一部分。")
     return {"headline": headline(record, plan, reading, lang), "packaging": packaging_line(record, plan, lang), "notes": notes,
+            "unused": unused_clauses(record, lang),
             "reading": {k: reading[k] for k in ("facts", "rows_not_used", "assumptions", "problems")},
             "statements": statements_block(record, stale, lang), "changes": changes_block(record, compared, lang)}
 
@@ -693,13 +733,13 @@ _WORD = {
     "en": {"title": "Logistics section of the tender reply (draft)",
            "draft": "Draft made by Civil Buddy. A person checks it before it goes out. Text in [TO CONFIRM ...] is open: replace it with your own answer.",
            "company": "Company", "fill_company": "[TO FILL: your company]", "tender": "Tender", "list": "Panel list", "result": "Result",
-           "read": "Read from the list", "not_used": "Rows not used", "assumed": "Assumed", "problems": "To fix in the list", "reply": "Text for the reply",
+           "read": "Read from the list", "unused": "Clauses to read yourself (the program did not use them)", "not_used": "Rows not used", "assumed": "Assumed", "problems": "To fix in the list", "reply": "Text for the reply",
            "table": "Clause table", "head": ("No.", "Tender clause", "What the tender says", "Subject", "Status", "Who", "Plan figure"),
            "colon": ": ", "none": "none"},
     "zh": {"title": "投标回复：物流部分（草稿）",
            "draft": "由 Civil Buddy 写出的草稿，要由人核对后才能发出。写着“请……确认”的地方还没有定，请换成你们自己的答复。",
            "company": "公司", "fill_company": "[待填：你们公司的名称]", "tender": "招标文件", "list": "构件清单", "result": "结果",
-           "read": "从清单读到的内容", "not_used": "没有用到的行", "assumed": "程序的假设", "problems": "清单里要改的地方", "reply": "回复正文",
+           "read": "从清单读到的内容", "unused": "请自己读一遍的条款（程序没有用到）", "not_used": "没有用到的行", "assumed": "程序的假设", "problems": "清单里要改的地方", "reply": "回复正文",
            "table": "条款对照表", "head": ("序号", "招标条款", "招标文件原文", "内容", "状态", "谁来定", "排柜数字"),
            "colon": "：", "none": "无"},
 }
@@ -727,6 +767,10 @@ def logistics_docx(record: Dict[str, Any], view: Dict[str, Any], *, tender: str,
     doc.heading(w["reply"])
     for s in view["statements"]:
         doc.paragraph(s["text"], lead=f"{s['id']} {s['title']}{colon}")
+    if view["unused"]:
+        doc.heading(w["unused"], 2)
+        for line in view["unused"]:
+            doc.bullet(line)
     doc.heading(w["read"])
     for label, value in view["reading"]["facts"]:
         doc.bullet(f"{label}{colon}{value}")

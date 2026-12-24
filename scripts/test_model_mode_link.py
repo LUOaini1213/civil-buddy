@@ -227,15 +227,15 @@ class Questions(Case):
     def test_an_unread_answer_about_the_plan_gets_the_record_read_first(self):
         run_turn(LINK, session_id="model-q", mode="steps")
         script = Script("It needs 1 container. Clause 4.3 limits the gross mass.",
-                        "The plan uses 6 x 40HQ. Clause 4.3 limits the gross mass.",
-                        "The plan uses 6 x 40HQ. Clause 4.3 limits the gross mass.")
+                        "The plan uses 2 x 40HQ. Clause 4.3 limits the gross mass.",
+                        "The plan uses 2 x 40HQ. Clause 4.3 limits the gross mass.")
         out, _ = self.model_turn("How many containers does facade_panels.xlsx need, and which clause limits the gross mass?",
                                  script, "model-q")
         self.assertEqual(out["tools_run"], ["read_link_record"])
         forced = [e for e in out["events"] if e["type"] == "tool_call" and e["payload"].get("forced")]
         self.assertEqual(len(forced), 1)
         shown = "\n".join(line for line in out["reply"].splitlines() if not line.startswith("⚠"))
-        self.assertIn("6 x 40HQ", shown)
+        self.assertIn("2 x 40HQ", shown)
         self.assertNotIn("Clause 4.3", shown)          # untraced in a record question: struck, not only listed
         self.assertFalse(out["wrote"])
 
@@ -285,10 +285,14 @@ class PackPlan(Case):
         turn = model_loop._Turn(session_id="pack", run_id="run-pack", user_text="plan it", confirmed=False, approve=None,
                                 intent="chat")
         result = model_loop._pack_plan(turn, {"file": "facade_panels.xlsx"})
-        figures = self.steps_record["statements"][2]["figures"]
-        self.assertEqual(result["heaviest_container"]["max_gross_kg"], figures["max_gross_kg"])
-        self.assertEqual(result["max_gross_kg"], figures["max_gross_kg"])
-        self.assertEqual(result["heaviest_container"]["max_cargo_kg"], figures["max_cargo_kg"])
+        # no tender here, so nothing asks for stillages: the program's crates, one panel in each (the linked run of the same
+        # list has 7,120 kg of cargo in its heaviest container, in stillages, because Clause 4.7 asks for them)
+        self.assertEqual(result["containers_used"], 6)
+        self.assertEqual(result["heaviest_container"]["max_gross_kg"], 6472.8)
+        self.assertEqual(result["max_gross_kg"], 6472.8)
+        self.assertEqual(result["heaviest_container"]["max_cargo_kg"], 2582.8)
+        self.assertEqual(self.steps_record["statements"][2]["figures"]["max_cargo_kg"], 7120.0)
+        self.assertIn("包装假设：柜数是按 24 个箱、每箱最多 1 件算的", result["report"])
         per = result["per_container_kg"]
         self.assertEqual(len(per), result["containers_used"])
         tare = result["heaviest_container"]["container_tare_kg"]
@@ -296,7 +300,11 @@ class PackPlan(Case):
             self.assertAlmostEqual(item["gross_kg"], item["cargo_kg"] + tare, places=1)
         self.assertEqual(max(item["gross_kg"] for item in per), result["max_gross_kg"])
         self.assertLess(list(result).index("max_gross_kg"), list(result).index("report"))   # never cut off
-        tight = model_loop._pack_plan(turn, {"file": "facade_panels.xlsx", "container_type": "20GP"})
+        from packing_assistant.tools import pack_ship_solve
+
+        real = pack_ship_solve.run_plan
+        with patch.object(pack_ship_solve, "run_plan", lambda **call: real(**{**call, "max_containers": 2})):
+            tight = model_loop._pack_plan(turn, {"file": "facade_panels.xlsx"})
         self.assertIsNot(tight.get("can_fit"), True)
         self.assertIsNone(tight["heaviest_container"])
         self.assertIsNone(tight["max_gross_kg"])

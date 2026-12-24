@@ -72,7 +72,7 @@ def main() -> int:
         doc.heading(text, level) if level else doc.paragraph(text)
     (OUT / TENDER).write_bytes(doc.to_bytes())
     write_list(LIST_A, "虚构大厦幕墙工程 单元板块清单 A 版（练习用，数据是编的）", rows((5, 6, 7), {}))
-    write_list(LIST_B, "虚构大厦幕墙工程 单元板块清单 B 版（练习用，数据是编的）", rows((5, 6, 7, 8), {7: 310}))
+    write_list(LIST_B, "虚构大厦幕墙工程 单元板块清单 B 版（练习用，数据是编的）", rows((5, 6, 7, 8, 9), {7: 310}))
     return 0
 
 

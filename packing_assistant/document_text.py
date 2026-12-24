@@ -192,7 +192,11 @@ def docx_document_text(document: ElementTree.Element, limit: int, numbering: Ele
     counters = _Counters(docx_numbering(numbering))
 
     def paragraph_text(element: ElementTree.Element) -> str:
-        text = "".join(node.text or "" for node in element.findall(".//w:t", ns))
+        # Word keeps a tab and a line break as elements of their own: without them "3.2.9<tab>The" reads "3.2.9The"
+        # (a w:tab under w:tabs is a tab stop of the paragraph, not a character)
+        stops = {id(stop) for tabs in element.iter(tag + "tabs") for stop in tabs}
+        text = "".join((node.text or "") if node.tag == tag + "t" else " " for node in element.iter()
+                       if node.tag in (tag + "t", tag + "tab", tag + "ptab", tag + "br", tag + "cr") and id(node) not in stops)
         label = counters.label(element) if text.strip() else ""
         return f"{label} {text}" if label else text
 

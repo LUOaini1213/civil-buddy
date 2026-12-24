@@ -246,11 +246,13 @@ class Reading(unittest.TestCase):
             out = link.run_link(str(job / "itt.md"), str(wb_path), now="2026-09-26T00:00:00+00:00")
         finally:
             os.environ.pop("CIVIL_JOB_ROOT", None)
-        self.assertIn("No plan: missing_weight. 1 panel-list row to fix first: Row 3 (UCW-L6) has no usable weight", out["reply"])
+        self.assertIn("No plan yet. Rows of the list have no usable weight. To correct first: Row 3 (UCW-L6) has no usable weight", out["reply"])
+        self.assertNotIn("missing_weight", out["reply"])
         self.assertIn("Columns not read: 'Self-load (kN)'", out["reply"])
         self.assertEqual(out["record"]["panel_list_reading"]["unmapped_columns"], ["Self-load (kN)"])
         text = {s["kind"]: s["text"] for s in out["statements"]}["containers_used"]
-        self.assertIn("UCW-L6 (missing_weight) in row 3", text)
+        self.assertIn("Row 3 (UCW-L6) has no usable weight", text)
+        self.assertNotIn("missing_weight", text)
 
     # review of PR #68/#69, round 3 (2026-09-27) ----------------------------------------------------------------------
     def test_packaging_equipment_rows_go_to_a_person_not_into_crates(self):

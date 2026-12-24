@@ -402,6 +402,35 @@ class FirstUsers(unittest.TestCase):
         out = self.plan([["Mark", "Qty", "Weight", "W", "H", "D"], [None, None, "t", "mm", "mm", "mm"], ["P1", 6, 0.45, 1500, 4200, 250]])
         self.assertPlans(out, 6, 2700.0)
 
+    def test_every_way_in_asks_the_same_questions(self):
+        # the ingest tool and the upload receipt of the workbench looked at weights and sizes only: a workbook with two
+        # lists was "ready to plan" there, and the plan then refused it
+        from packing_assistant.tools.pack_ship_mcp import ingest_tool
+        from packing_assistant.tools.pack_ship_solve import parsed_file, plan_blockers
+
+        path = self.book(("Level 5-8", [HEAD, *ROWS]), ("Level 9-12", [HEAD, *ROWS]))
+        asked = [r["reason"] for r in run_plan(file_path=str(path))["needs_human"]]
+        self.assertEqual(asked, ["several_lists"])
+        self.assertEqual([r["reason"] for r in plan_blockers(parsed_file(parse_table_file(path)))], asked)
+        got = ingest_tool(file_path=str(path))
+        self.assertEqual((got["ok"], [r["reason"] for r in got["needs_human"]]), (False, asked))
+        self.assertTrue(ingest_tool(file_path=str(self.book([HEAD, *ROWS])))["ok"])
+
+    def test_what_the_engine_says_beside_its_count_reaches_the_plan(self):
+        # run_plan builds its answer key by key: these three were dropped, so nobody read how the goods are packed
+        path = self.book([HEAD, *ROWS])
+        crates = run_plan(file_path=str(path))
+        self.assertEqual((crates["packaging_model"]["kind"], crates["search"]["reason"]), ("crate", "fits"))
+        self.assertLessEqual(crates["estimate_containers"], crates["containers_used"])
+        frames = run_plan(file_path=str(path), packing_options={"panel_stillage": {"max_gross_kg": 2500}})
+        self.assertEqual((frames["packaging_model"]["kind"], frames["packaging_model"]["units"], frames["containers_used"]), ("stillage", 8, 2))
+
+    def test_a_piece_no_container_takes_is_named_by_its_row(self):
+        heavy = [["Panel list"], HEAD, *ROWS[:1], ["P09", "Stone block", 1, 40000, 3000, 2000, 1500]]
+        refused = run_plan(file_path=str(self.book(heavy)), lang="en")
+        self.assertFalse(refused["ok"])
+        self.assertIn("row 4 (P09), 40,000 kg", refused["needs_human"][0]["ask"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

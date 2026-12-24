@@ -178,7 +178,7 @@ class Files(unittest.TestCase):
 
     def test_chinese_samples_are_what_the_smoke_test_expects(self):
         # no package is installed where this runs first: the lists are read the way the smoke test turns them into a CSV
-        for name, pieces, kg in ((BUILD.SAMPLES_ZH[1], 36, 8424), (BUILD.SAMPLES_ZH[2], 48, 11472)):
+        for name, pieces, kg in ((BUILD.SAMPLES_ZH[1], 36, 8424), (BUILD.SAMPLES_ZH[2], 60, 14280)):
             with tempfile.TemporaryDirectory() as tmp:
                 SMOKE.gb18030_list(ROOT / "trial" / "samples" / name, Path(tmp) / "list.csv")
                 rows = [line.split(",") for line in (Path(tmp) / "list.csv").read_bytes().decode("gb18030").split("\r\n")]

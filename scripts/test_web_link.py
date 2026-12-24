@@ -69,7 +69,7 @@ ITT = (EX / "facade_itt_doc.md").read_bytes()
 REV_A = (EX / "facade_panels.xlsx").read_bytes()
 REV_B = (EX / "facade_panels_rev_b.xlsx").read_bytes()
 #: containers the example needs for list A and list B; smoke_trial_pack.py pins the same two
-COUNT_A, COUNT_B = 6, 8
+COUNT_A, COUNT_B = 2, 3
 DELIVERABLES = {"tender-packing-link.md", "bidbook.en.md", "tender-packing-link.json", "pack-plan.json",
                 "logistics-reply.docx", "logistics-reply.zh.docx"}
 
@@ -1143,8 +1143,6 @@ class PeopleTests(Case):
                 self.assertTrue(zipfile.is_zipfile(io.BytesIO(got.content)))
 
     def test_panels_per_stillage_reaches_the_link(self) -> None:
-        import inspect
-
         from packing_assistant import tender_packing_link
 
         real, seen = tender_packing_link.run_link, []
@@ -1159,8 +1157,6 @@ class PeopleTests(Case):
         self.assertEqual([6, None], seen)
         for bad in ("0", "31", "2.5", "six", "-1", "?"):
             self.said(self.upload(panels_per_stillage=bad), "bad_panels_per_stillage")
-        if "panels_per_stillage" not in inspect.signature(real).parameters:
-            self.said(self.upload(panels_per_stillage="6"), "stillage_unused")          # never dropped in silence
 
     def test_a_reload_finds_the_run_and_a_waiting_job_says_so(self) -> None:
         def status(ref=""):

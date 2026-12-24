@@ -81,6 +81,29 @@ class FirstLine(unittest.TestCase):
         view = self.view(record, plan_with({**READING, "total_kg": 8.2, "pieces": 160}))
         self.assertIn("160 pieces, 8.2 kg", view["headline"]["text"])       # 0.264 t read as kg must be seen at once
 
+    def test_a_crate_larger_than_the_container_needs_another_type(self):
+        record = good_record()
+        record["plan"]["can_fit"] = False
+        search = {"stopped_at": 1, "reason": "limit", "limited_by": "unit", "units_left": 7, "needed_at_least": 1, "text": "x"}
+        for lang, word, wrong in (("en", "Choose a larger container type", "Upload one floor"), ("zh", "请选大一点的柜型", "分开上传")):
+            head = self.view(record, plan_with(READING, search=search), lang)["headline"]
+            self.assertEqual("stop", head["tone"])
+            self.assertIn(word, head["next"])
+            self.assertNotIn(wrong, head["next"])           # neither a shorter list nor more containers help
+
+    def test_clauses_nobody_used_are_shown(self):
+        record = good_record()
+        self.assertEqual([], self.view(record, plan_with(READING))["unused"])
+        record["clauses_not_used"] = [{"clause": "3.2.9", "cite": "Clause 3.2.9", "text": "3.2.9 Empty stillages shall be returned within 7 days."}]
+        for lang, where in (("en", "Clause 3.2.9: "), ("zh", "第 3.2.9 条：")):
+            view = self.view(record, plan_with(READING), lang)
+            self.assertEqual([where + "3.2.9 Empty stillages shall be returned within 7 days."], view["unused"])
+            with zipfile.ZipFile(io.BytesIO(link_view.logistics_docx(record, view, tender="T.docx", panel_list="P.xlsx", lang=lang))) as z:
+                self.assertIn("returned within 7 days", z.read("word/document.xml").decode("utf-8"))
+        record["clauses_not_used"] *= 15
+        self.assertEqual(13, len(self.view(record, plan_with(READING))["unused"]))
+        self.assertIn("and 3 more", self.view(record, plan_with(READING))["unused"][-1])
+
     def test_over_the_limit_is_not_green(self):
         record = good_record()
         record["statements"][2] = statement(3, "gross_mass", "gap", "3.2.5", limit_kg=12000.0, max_cargo_kg=8320.0, max_gross_kg=12210.0)
@@ -214,7 +237,7 @@ class Statements(unittest.TestCase):
 
     def test_chinese_sentences_come_from_the_figures(self):
         rows = self.rows("zh")
-        self.assertEqual("第 3.2.4 条：清单上的 160 件（净重 10,720 kg）全部装进 2 个 40HQ 柜。柜数按程序自己的箱架模型计算，和招标要求的包装不一定相同，请物流核实。", rows[1]["text"])
+        self.assertEqual("第 3.2.4 条：清单上的 160 件（净重 10,720 kg）全部装进 2 个 40HQ 柜。柜数按程序假设的箱或架计算，和招标要求的包装不一定相同，请物流和包装方核实。", rows[1]["text"])
         self.assertIn("离上限还有 11,790 kg", rows[2]["text"])
         self.assertEqual("有资格的绑扎人员", rows[3]["owner"])
         self.assertEqual("English sentence 2.", rows[1]["text_en"])
@@ -281,9 +304,18 @@ class Changes(unittest.TestCase):
 
 class Packaging(unittest.TestCase):
     def test_the_model_behind_the_count(self):
-        model = {"kind": "stillage", "panels_per_unit": 6, "units": 4, "tare_kg_each": 430.0, "text": "Up to 6 panels per stillage, 4 stillages of 430 kg."}
-        self.assertEqual(model["text"], link_view.packaging_line(good_record(), {"packaging_model": model}, "en"))
-        self.assertEqual("柜数是按每架最多 6 块、共 4 个架算的，每架自重 430 kg。", link_view.packaging_line(good_record(), {"packaging_model": model}, "zh"))
+        model = {"kind": "stillage", "panels_per_unit": 6, "units": 4, "tare_kg_each": 430.0, "text": "The planner's own long text."}
+        self.assertEqual("The count rests on 4 upright stillages with up to 6 panels in each; an empty stillage is taken as 430 kg. These are "
+                         "assumptions: check them with your packer.", link_view.packaging_line(good_record(), {"packaging_model": model}, "en"))
+        self.assertEqual("柜数是按竖放的架子算的：共 4 个架，每架最多 6 块，每个空架按 430 kg 算。这些是程序的假设，请和包装方核对。",
+                         link_view.packaging_line(good_record(), {"packaging_model": model}, "zh"))
+        mixed = {**model, "crates": 2}
+        self.assertIn("and 2 crates for the other pieces", link_view.packaging_line({}, {"packaging_model": mixed}, "en"))
+        self.assertIn("不是平板的货另装 2 个箱", link_view.packaging_line({}, {"packaging_model": mixed}, "zh"))
+        crates = {"kind": "crate", "panels_per_unit": 1, "units": 24, "tare_kg_each": 195.7}
+        self.assertIn("can be lower", link_view.packaging_line({}, {"packaging_model": crates}, "en"))
+        self.assertIn("实际柜数可能更少", link_view.packaging_line({}, {"packaging_model": crates}, "zh"))
+        self.assertEqual("Something new.", link_view.packaging_line({}, {"packaging_model": {"kind": "bag", "text": "Something new."}}, "zh"))
         self.assertEqual("", link_view.packaging_line(good_record(), {}, "en"), "24 crates for 160 pieces is not one panel per crate")
         record = good_record()
         record["plan"]["n_boxes"] = 160
