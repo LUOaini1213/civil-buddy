@@ -716,7 +716,8 @@ def _header_field(raw: str, packs: bool = False) -> Optional[Tuple[str, int]]:
 _PLAIN_SIZE_WORDS = {
     *_SIZE_SIGN, *_LENGTH_UNIT_WORDS, "widths", "heights", "lengths", "high", "long", "wide", "deep", "thck", "x", "by", "of", "the", "in", "and", "per", "each", "ea", "for",
     "pc", "pcs", "piece", "no", "nos", "size", "sizes", "dim", "dims", "dimension", "dimensions", "measurement", "measurements", "meas", "overall", "outer", "outside",
-    "external", "ext", "exterior", "oa", "design", "revised", "rev", "as", "built", "measured", "true", "standard", "std", "average", "avg", "given", "shop", "cargo", "finished", "final", "max", "maximum", "total", "actual", "act", "panel", "panels", "pnl", "unit", "units", "element", "member",
+    "external", "ext", "exterior", "oa", "design", "revised", "rev", "as", "built", "measured", "true", "standard", "std", "average", "avg", "given", "shop", "cargo",
+    "finished", "final", "max", "maximum", "total", "actual", "act", "panel", "panels", "pnl", "unit", "units", "element", "member",
     "product", "item", "goods", "system", "fabrication", "fabricated", "production", "manufacturing", "shipping", "transport", "delivery", "approx", "est", "type", "millimetre",
     "millimetres", "millimeter", "millimeters", "centimetre", "centimetres", "centimeter", "centimeters", "metre", "metres", "meter", "meters"}
 #: still a size of the panel, only not the exact one: they give way to a plain header, and count when there is no other
@@ -778,7 +779,8 @@ _KIND_OF_MARK = {"mark", "marks", "marking", "markings", "mk", "mks"}
 _KIND_OF_ID = {"tag", "tags", "ref", "refs", "reference", "id", "ids", "identification", "code", "codes", "no", "nos", "nr", "number", "num", "name"}
 _KIND_OF_TYPE = {"type", "types", "typ", "model"}
 _THE_PANEL = {"panel", "panels", "unit", "units", "module", "modules", "element", "elements", "facade", "cw", "curtain", "wall", "unitised", "unitized"}
-_OTHER_GOODS = {"assembly", "component", "part", "piece", "member", "item", "product", "material", "cladding", "window", "door", "louvre", "louver", "stone", "grc", "sku", "article"}
+_OTHER_GOODS = {"assembly", "component", "part", "piece", "member", "item", "product", "material", "cladding", "window", "door", "louvre", "louver", "stone", "grc", "sku",
+                "article"}
 _LAST_RESORT = {"glass", "glazing", "drawing", "dwg", "position", "pos", "crate", "case", "box", "package", "pkg", "stillage", "rack", "bundle", "pallet"}
 _CN_MARK_LIKE_RE = re.compile(r"编号|号$|标识|标记|型号?$|类型|种类|^(?:板块|单元板?块?|构件|组件)$")
 _CN_NO_MARK_RE = re.compile(r"项目|工程|合同|招标|投标|订单|批|楼|层|区|轴|车|厂家|供应商|文件|编制|序|行号|日期|电话|柜号")
@@ -1372,14 +1374,15 @@ def _reads_as_total(text: Any) -> bool:
 
 #: the first words of a line with names, dates, addresses and lorries under a list: "Prepared by | Tan", 司机 | 赵六
 _SIGNATURE_RE = re.compile(
-    r"^(?:prepared|checked|approved|reviewed|verified|issued|signed|signature|sign|received|accepted|acknowledged|inspected|delivered|loaded|driver|contact|tel|phone|mobile|hp|fax|e-?mail|attn|attention|"
-    r"name|designation|company|stamp|chop|for\s+and\s+on\s+behalf|address|deliver(?:y|ed)?\s+(?:to|address|date|time|order|by)|site\s+address|ship\s+to|consignee|shipper|vehicle|lorry|truck|trailer|"
-    r"container\s+no|seal\s+no|do\s+no|date|time|cc|q\.?c|q\.?a)(?![a-z])|"
+    r"^(?:prepared|checked|approved|reviewed|verified|issued|signed|signature|sign|received|accepted|acknowledged|inspected|delivered|loaded|driver|contact|tel|phone|"
+    r"mobile|hp|fax|e-?mail|attn|attention|name|designation|company|stamp|chop|for\s+and\s+on\s+behalf|address|deliver(?:y|ed)?\s+(?:to|address|date|time|order|by)|"
+    r"site\s+address|ship\s+to|consignee|shipper|vehicle|lorry|truck|trailer|container\s+no|seal\s+no|do\s+no|date|time|cc|q\.?c|q\.?a)(?![a-z])|"
     r"^(?:编制|制表|制单|填表|审核|审批|批准|复核|校对|核对|经办|日期|时间|签字|签名|签收|盖章|公章|发货|收货|送货|提货|承运|司机|驾驶员|车牌|车号|电话|联系|手机|地址|项目经理|负责人|质检|检验|监理|仓管|保管|客户|单位名称)", re.I)
 
 
 #: "No. of A-frames | 7", 回收架 | 7个 under a list
-_EQUIPMENT_LINE_RE = re.compile(r"(?:(?:no|nos|number|qty)\.?\s*(?:of\s+)?)?(?:a[\s-]?frames?|stillages?|racks?|crates?|pallets?)|packing|packaging|(?:回收|周转|运输|[钢铁木])架(?:数量?)?|木箱(?:数量?)?|托盘(?:数量?)?|包装", re.I)
+_EQUIPMENT_LINE_RE = re.compile(r"(?:(?:no|nos|number|qty)\.?\s*(?:of\s+)?)?(?:a[\s-]?frames?|stillages?|racks?|crates?|pallets?)|packing|packaging|"
+                                r"(?:(?:回收|周转|运输|[钢铁木])架|木箱|托盘)(?:数量?)?|包装", re.I)
 
 
 def _first_words(row: Dict[str, Any]) -> str:
@@ -1586,7 +1589,8 @@ def _settle_name(found: Dict[str, List[Tuple[int, str]]], cargo: Sequence[Dict[s
 
 
 #: a column that a quantity is multiplied by for something else than pieces: "Qty | Unit price | Total"
-_NO_MULTIPLIER_RE = re.compile(r"(?<![a-z])(?:price|cost|rate|value|usd|sgd|eur|rmb|s?\$|weights?|wt|wgt|mass|kgs?|areas?|m2|sqm|volumes?|m3|cbm|hours?|glass|panes?|brackets?)(?![a-z])|[价元重]|面积|体积|金额|工时|玻璃|支座")
+_NO_MULTIPLIER_RE = re.compile(r"(?<![a-z])(?:price|cost|rate|value|usd|sgd|eur|rmb|s?\$|weights?|wt|wgt|mass|kgs?|areas?|m2|sqm|volumes?|m3|cbm|hours?|glass|panes?|"
+                               r"brackets?)(?![a-z])|[价元重]|面积|体积|金额|工时|玻璃|支座")
 
 
 def _factors_of(total: Sequence[Optional[float]], columns: Dict[str, List[Optional[float]]]) -> Optional[Tuple[str, str]]:
@@ -1643,8 +1647,9 @@ def _settle_mark(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str]
 
     def likely(h: str) -> int:
         """The score of the header when its cells can be marks, else 0."""
-        rank, written = _mark_header(h), [x for x in cells(h) if x]
-        if not rank or h in used or h in (name, *ids) or not written or not cells(h)[0] or not all(map(short, written)) or counts_rows(h) and len(cargo) > 1:
+        rank = _mark_header(h)
+        written = [x for x in cells(h) if x] if rank and h not in used and h not in (name, *ids) else []
+        if not written or not cells(h)[0] or not all(map(short, written)) or counts_rows(h) and len(cargo) > 1:
             return 0
         different = len(set(written))
         if (ids or names) and not name and different < max(2, 0.5 * len(cargo)) and len(cargo) > 1:
@@ -1656,7 +1661,8 @@ def _settle_mark(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str]
     ranked = sorted((h for h in headers if h and likely(h)), key=lambda h: (-likely(h), -len(set(cells(h))), list(headers).index(h)))
     mark = ranked[0] if ranked else None
     if not mark and not name and not found.get("category") and not found.get("spec"):
-        left = [h for h in headers if h and h not in used and h not in ids and all(x and short(x) and re.search(r"[^\W\d_]", x) for x in cells(h)) and not all(_unit_kind(x) for x in cells(h))]
+        left = [h for h in headers if h and h not in used and h not in ids
+                and all(x and short(x) and re.search(r"[^\W\d_]", x) for x in cells(h)) and not all(_unit_kind(x) for x in cells(h))]
         says_other = _count_header(left[0]) or _field_of(left[0]) or _NO_MARK_HEADER_RE.search(_plain_header(left[0])) if len(left) == 1 else True
         mark = left[0] if not says_other else None
     if not mark:
@@ -1670,8 +1676,9 @@ def _settle_mark(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str]
 
 
 #: a column of texts that is no mark even when it is the only one: where and when the panels go, how they look
-_NO_MARK_HEADER_RE = re.compile(r"(?<![a-z])(?:floors?|levels?|lvl|storeys?|zones?|areas?|towers?|blocks?|grids?|elevations?|locations?|facing|dates?|status|remarks?|notes?|comments?|colou?rs?|finish|"
-                                r"delivery|shipment|batch|lot|trips?|trucks?|lorr(?:y|ies)|hand|contents?|project|supplier|rev(?:ision)?)(?![a-z])|楼|层|区|栋|轴|立面|位置|日期|状态|备注|说明|颜色|表面|批|车|项目|工程|供应商|厂家")
+_NO_MARK_HEADER_RE = re.compile(r"(?<![a-z])(?:floors?|levels?|lvl|storeys?|zones?|areas?|towers?|blocks?|grids?|elevations?|locations?|facing|dates?|status|remarks?|notes?|"
+                                r"comments?|colou?rs?|finish|delivery|shipment|batch|lot|trips?|trucks?|lorr(?:y|ies)|hand|contents?|project|supplier|rev(?:ision)?)(?![a-z])|"
+                                r"楼|层|区|栋|轴|立面|位置|日期|状态|备注|说明|颜色|表面|批|车|项目|工程|供应商|厂家")
 
 
 def _settle_quantity(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: _Columns,
@@ -2384,12 +2391,14 @@ def _size_problem(problem: Any, i: int, who: str, sizes: Dict[str, float], unrea
 # ---- rows that a person would not count ------------------------------------------------------------------------------
 #: what may follow such a word when it is about the whole row: nothing, a date, a reason; "Omit bracket", "Installed at level 5",
 #: "Delivered with brackets loose" say something else
-_AFTER_STATE = (r"(?=\s*(?:$|[\d(:,;.\-–/]|(?:in|from|per|by|as|since|until|till|pending|due|see|rev|already|earlier|previously|to\s+site\s*$|on\s+(?:\d|site)|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
-                r"(?![a-z])))")
+_AFTER_STATE = (r"(?=\s*(?:$|[\d(:,;.\-–/]|(?:in|from|per|by|as|since|until|till|pending|due|see|rev|already|earlier|previously|"
+                r"to\s+site\s*$|on\s+(?:\d|site)|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?![a-z])))")
 _NOT_SHIPPED_WHOLE_RE = re.compile(
     r"(?:status|remarks?|备注|状态)?\s*[:：]?\s*(?:rev(?:ision)?\.?\s*\w{1,2}\s*[:\-–]\s*)?(?:(?:this\s+)?(?:panel|item|unit|type|row)s?\s+(?:is\s+|are\s+|has\s+been\s+)?)?(?:"
-    r"(?:void(?:ed)?|delete[d]?|omit(?:ted)?|on\s+hold|hold|withdrawn|obsolete|scrapped|rejected|cancel(?:l?ed)?|not\s+(?:used|required|reqd|needed|applicable|in\s+(?:this\s+(?:shipment|delivery|batch)|scope))|"
-    r"(?:already\s+)?(?:delivered|shipped|dispatched|despatched|sent|installed))" + _AFTER_STATE + r"|not\s+to\s+be\s+(?:shipped|packed|delivered|loaded)(?![a-z])|do\s+not\s+(?:ship|pack|deliver|load)(?![a-z])"
+    r"(?:void(?:ed)?|delete[d]?|omit(?:ted)?|on\s+hold|hold|withdrawn|obsolete|scrapped|rejected|cancel(?:l?ed)?|"
+    r"not\s+(?:used|required|reqd|needed|applicable|in\s+(?:this\s+(?:shipment|delivery|batch)|scope))|"
+    r"(?:already\s+)?(?:delivered|shipped|dispatched|despatched|sent|installed))" + _AFTER_STATE +
+    r"|not\s+to\s+be\s+(?:shipped|packed|delivered|loaded)(?![a-z])|do\s+not\s+(?:ship|pack|deliver|load)(?![a-z])"
     r"|(?:by\s+others|n\.?\s?i\.?\s?c\.?|甲供)\s*\.?\s*$|已(?:发货?|送货?|到货|交货?|安装|装[柜车]|出货)|(?:暂停|暂缓|不发|不装|不用|停用|报废|删除)(?=\s*(?:$|[，,。;；(（:：\d])|发货|安装))")
 #: these say it wherever they stand in the remark
 _CANCELLED_RE = re.compile(r"(?<![a-z])(?:cancell?ed|superseded|voided)(?![a-z])|\(\s*(?:void|cancel|deleted?)\s*\)|作废|取消(?=\s*(?:$|[，,。;；)）(（\d]))")
@@ -2411,7 +2420,8 @@ def _not_shipped(v: Any, own: bool = False) -> bool:
 _ITEM_HEADER_RE = re.compile(r"(?:item|s/?n|serial|line|pos(?:ition)?|ref|no|nr|wbs)\.?\s*(?:no|nr|number)?s?\.?|#|序号|编号|项次|项目|行号|column [A-Z]{1,2}, no header")
 
 
-def _parts_under_panels(headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: Sequence[Dict[str, Any]], kept: Sequence[_Kept], colmap: Dict[str, str], row_of: Any) -> Optional[Dict[str, Any]]:
+def _parts_under_panels(headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: Sequence[Dict[str, Any]], kept: Sequence[_Kept], colmap: Dict[str, str],
+                        row_of: Any) -> Optional[Dict[str, Any]]:
     """1 Panel CW-01, 1.1 Vision glass, 1.2 Spandrel glass, each with its own weight: the glass is in the panel, and counted
     again it made 24 pieces and 6,044 kg of 8 panels and 3,300 kg."""
     for h in headers:
@@ -2424,13 +2434,15 @@ def _parts_under_panels(headers: Sequence[str], cargo: Sequence[Dict[str, Any]],
             continue
         n, over = under[0]
         (where, where_zh), (first, first_zh) = (_label(row_of(kept[k].at), numbers[k]) for k in (n, over))
-        named = "; ".join(f"{numbers[k]} {_cell_words(out[k]['name'])}: {out[k]['quantity']:,} x {_plain(float(out[k]['weight_kg']))} kg" for k, _o in under[:3]) + (" ..." if len(under) > 3 else "")
+        named = "; ".join(f"{numbers[k]} {_cell_words(out[k]['name'])}: {out[k]['quantity']:,} x {_plain(float(out[k]['weight_kg']))} kg"
+                          for k, _o in under[:3]) + (" ..." if len(under) > 3 else "")
         rows, rows_zh = _rows_text([row_of(kept[k].at) for k, _o in under])
         return {**_list_problem(
-            "mark", "parts_under_panel", f"{where} is listed under {first[:1].lower() + first[1:]}. Are these rows parts of the panel over them ({named})? If they are, their weight is in the "
-            f"{_plain(float(out[over]['weight_kg']))} kg of the panel, and they would be packed twice: delete {rows}. If they are goods of their own, give them whole numbers under {_cell_words(h)}.",
-            f"{where_zh}列在{first_zh}下面。这些行是不是上面那块板的零件（{named}）？如果是，它们的重量已经在那块板的 {_plain(float(out[over]['weight_kg']))} kg 里，会重复装一次：请删掉{rows_zh}。"
-            f"如果是单独的货，请在 {_cell_words(h)} 一列给它们写整数编号。", len(under)), "row": row_of(kept[n].at)}
+            "mark", "parts_under_panel", f"{where} is listed under {first[:1].lower() + first[1:]}. Are these rows parts of the panel over them ({named})? If they are, "
+            f"their weight is in the {_plain(float(out[over]['weight_kg']))} kg of the panel, and they would be packed twice: delete {rows}. If they are goods of their own, "
+            f"give them whole numbers under {_cell_words(h)}.",
+            f"{where_zh}列在{first_zh}下面。这些行是不是上面那块板的零件（{named}）？如果是，它们的重量已经在那块板的 {_plain(float(out[over]['weight_kg']))} kg 里，"
+            f"会重复装一次：请删掉{rows_zh}。如果是单独的货，请在 {_cell_words(h)} 一列给它们写整数编号。", len(under)), "row": row_of(kept[n].at)}
     return None
 
 
@@ -2441,9 +2453,11 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
     with quantity 0 are only listed. ``factor_of``: how each figure column was read (to mm or kg)."""
     marks = [str(v) for m in out for v in (m.get("id"), m.get("name")) if v and not re.fullmatch(r"row \d+", str(v))]
     shapes, kept_headings = {_mark_shape(v) for v in marks}, any(_HEADING_RE.match(v.strip()) for v in marks)
-    numbered = [h for h in rows[0] if rows and rows[0] and h not in std_to_raw.values()] if rows else []
-    numbered = [h for h in {**{h: 1 for h in numbered}, **({std_to_raw["id"]: 1} if "id" in std_to_raw else {})} if h and (_norm_header(h) in _SERIAL_KEYS or _norm_header(h).rstrip(".:") in ("s/n", "sn", "item", "s/no"))]
-    in_notes = False                # below "Notes:", "Legend" or a table of revisions, until the next row with figures
+    # the column that counts the rows: a word in it, where 1, 2, 3 should stand, says that the row is no line of the list
+    numbered = [h for h in next((r for r in rows if r), {}) if h and (h not in std_to_raw.values() or h == std_to_raw.get("id"))
+                and (_norm_header(h) in _SERIAL_KEYS or _norm_header(h).rstrip(".:") in ("s/n", "sn", "item", "s/no"))]
+    numbered = [h for h in numbered if 2 * sum(1 for r in rows if r and re.fullmatch(r"\d+(?:\.\d+)*", _cell_string(r.get(h)))) >= sum(1 for r in rows if r and _written(r.get(h)))]
+    in_notes, last = False, 0       # below "Notes:", "Legend" or a table of revisions, until the next row with figures
     size_columns = [h for std, h in std_to_raw.items() if std in _SIZE_KEYS or std == "__dims__" or std.startswith(PAIR_PREFIX)]
     if sizes_in and sizes_in not in std_to_raw.values():
         size_columns.append(sizes_in)
@@ -2463,6 +2477,7 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
 
     for i, why, label in _checked(dropped):
         r, row_no = rows[i - 1], number_of(i)
+        in_notes, last = in_notes and i == last + 1, i          # a panel or a total stood between
         cells = {h: v for h, v in r.items() if isinstance(h, str) and _written(v)}
         if not cells:
             continue
@@ -2504,8 +2519,10 @@ def _judge_dropped_rows(rows: Sequence[Dict[str, Any]], dropped: Sequence[Tuple[
             label and _mark_shape(label) in shapes and re.search(r"\d", label))
         if footer or not filled and (no_line or not any(re.search(r"\w", str(v)) for v in cells.values())):
             kind = footer or ("note" if no_line else "heading")
-            leave(_cell_words(texts[0], 60).strip("'") if texts else "", *({"signature": ("a line with names or dates, no panel", "签字、日期等，不是板块"), "note": ("read as a note: no quantity, weight or size in the row",
-                  "按备注处理：这一行没有数量、重量和尺寸")}.get(kind, ("a line without words or figures", "没有文字和数字的一行"))), kind)
+            why_en, why_zh = {"signature": ("a line with names or dates, no panel", "签字、日期等，不是板块"),
+                              "note": ("read as a note: no quantity, weight or size in the row", "按备注处理：这一行没有数量、重量和尺寸")}.get(
+                                  kind, ("a line without words or figures", "没有文字和数字的一行"))
+            leave(_cell_words(texts[0], 60).strip("'") if texts else "", why_en, why_zh, kind)
             continue
         if not named:
             continue            # one sentence about the missing mark column says it for all rows
@@ -2672,7 +2689,8 @@ def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Seque
             "没有找到表头。清单需要一行列名，例如：板块编号、数量、单重(kg)、长(mm)、宽(mm)、厚(mm)。")
         return missing
     if name_from is None and "name" not in std_to_raw:
-        texty = max((h for h in unread if _mark_header(h) and any(_written(r.get(h)) for r in rows)), key=_mark_header, default=None) or next((h for h in unread if sum(1 for r in rows if re.search(r"[^\W\d_]", str(r.get(h) or ""))) * 2 > len(rows)), None)
+        texty = max((h for h in unread if _mark_header(h) and any(_written(r.get(h)) for r in rows)), key=_mark_header, default=None) or next(
+            (h for h in unread if sum(1 for r in rows if re.search(r"[^\W\d_]", str(r.get(h) or ""))) * 2 > len(rows)), None)
         en = f"Rename the column {_cell_words(texty)} to 'Panel Mark' if it holds the mark." if texty else "Rename the column that holds it to 'Panel Mark'."
         zh = f"如果 {_cell_words(texty)} 一列是编号，请把表头改成“板块编号”。" if texty else "请把那一列的表头改成“板块编号”。"
         add("mark", "missing_mark_column", "No column with the panel mark or name was found. " + en + not_read[0], "没有找到板块编号或名称列。" + zh + not_read[1])
@@ -2702,7 +2720,7 @@ def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Seque
         if part:
             en += f" {_and_list(part)} {'is' if len(part) == 1 else 'are'} the size of a part, an opening or the packaging, not of the whole panel."
             zh += f"{_and_list(part, True)} 是零件、洞口或包装的尺寸，不是整块板的。"
-        other = [h for h in unread if h not in part and _size_words(h) == 0 and ((_field_of(h) or ("",))[0] in _SIZE_FIELDS or (_field_of(h) or ("",))[0].startswith(PAIR_PREFIX))]
+        other = [h for h in unread if h not in part and _size_words(h) == 0 and _is_measure((_field_of(h) or ("",))[0]) and not _field_of(h)[0].endswith("weight_kg")]
         if other:
             en += (f" {_and_list(other)} {'was' if len(other) == 1 else 'were'} not taken for it, because the header names something else than the panel. If it is the size of the "
                    "whole panel, rename it, for example 'Thickness (mm)'.")
@@ -2821,7 +2839,8 @@ def _column_notes(settled: _Columns, cargo: Sequence[Dict[str, Any]], hidden: Se
         elif code == "mark_column_used":
             en, zh = f"The column {name} is taken as the panel mark", f"把 {name} 一列当作板块编号"
         elif code == "quantity_is_product":
-            en, zh = f"The number of pieces is {_cell_words(left[0])} x {_cell_words(left[1])} in each row ({pieces(used)} in all)", f"件数按每行的 {_cell_words(left[0])} × {_cell_words(left[1])} 算（合计 {pieces(used)} 件）"
+            en = f"The number of pieces is {_cell_words(left[0])} x {_cell_words(left[1])} in each row ({pieces(used)} in all)"
+            zh = f"件数按每行的 {_cell_words(left[0])} × {_cell_words(left[1])} 算（合计 {pieces(used)} 件）"
         elif code == "packages_are_pieces":
             unit = (f", unit {_cell_words(why[1])}", f"，单位 {_cell_words(why[1])}") if why[0] else ("", "")
             en, zh = f"The list counts packages ({name}{unit[0]}): one package is taken as one piece", f"清单数的是箱（{name}{unit[1]}）：一箱按一件算"
@@ -2905,9 +2924,11 @@ def _mark_of(m: Dict[str, Any]) -> str:
 # ---- a typical floor, and lists whose rows are crates -----------------------------------------------------------------
 _FLOOR_WORD = r"(?:floors?|levels?|storeys?|stories|flrs?|towers?|blocks?|buildings?)"
 _TYPICAL_RE = re.compile(rf"(?<![a-z])typ(?:ical|\.)?\s+(?!panel|unit|module|detail)(?:[a-z]+\s+)?{_FLOOR_WORD}(?![a-z])(?!\s+(?:height|h/t|to\s+floor))|"
-                         rf"(?<![a-z]){_FLOOR_WORD}(?![a-z])\s*(?:\d+\s*)?(?:(?:to|and|&|,|/|-|–|~|through)\s*(?:{_FLOOR_WORD}\s*|l)?\d+\s*)*[(\[,:\-–]?\s*typ(?:ical|\.)?(?![a-z])(?!\s+(?:panel|unit|module|detail))|标准层")
+                         rf"(?<![a-z]){_FLOOR_WORD}(?![a-z])\s*(?:\d+\s*)?(?:(?:to|and|&|,|/|-|–|~|through)\s*(?:{_FLOOR_WORD}\s*|l)?\d+\s*)*"
+                         r"[(\[,:\-–]?\s*typ(?:ical|\.)?(?![a-z])(?!\s+(?:panel|unit|module|detail))|标准层")
 _FOR_ONE_FLOOR_RE = re.compile(
-    rf"(?<![a-z])(?:(?:quantit(?:y|ies)|qty)(?![a-z])|(?:nos|pieces|panels|numbers?|figures)\s+(?:shown|given|listed|stated|above|below|are|is)(?![a-z]))(?:(?!deliver|ship|install|stor|hoist|lift|max|more|most)[^.;])"
+    r"(?<![a-z])(?:(?:quantit(?:y|ies)|qty)(?![a-z])|(?:nos|pieces|panels|numbers?|figures)\s+(?:shown|given|listed|stated|above|below|are|is)(?![a-z]))"
+    r"(?:(?!deliver|ship|install|stor|hoist|lift|max|more|most)[^.;])"
     rf"{{0,50}}?(?<![a-z])(?:per|(?:for|of|on)\s+(?:one|each|every|a|1))\s+(?:typical\s+|single\s+)?{_FLOOR_WORD}(?![a-z])(?!\s+per)"
     r"|(?:数量|件数|块数)(?:(?!不超过|最多|不多于|发货|送货|交货|到货)[^。；;]){0,20}?[每单一]\s*(?:个\s*)?(?:标准)?(?:层|栋|幢|楼|塔)|[每单一](?:标准)?(?:层|栋|幢)的?(?:板块)?(?:数量|件数|块数)(?!不)")
 _FLOOR_COUNT_RE = re.compile(rf"(?<![\d.\-~])(\d{{1,3}})\s*(?:nos?\.?\s*)?(?:typ(?:ical|\.)?\s*)?(?:identical\s+)?{_FLOOR_WORD}(?![a-z])|共\s*(\d{{1,3}})\s*(?:个\s*)?(?:标准)?(?:层|栋|幢)")
@@ -2927,7 +2948,8 @@ def _floors_of(line: str) -> Tuple[str, int]:
     return "all" if for_one else "under", max(count, default=0) or (abs(ends[1] - ends[0]) + 1 if ends else 0)
 
 
-def _typical_floor(lines: Sequence[Tuple[Optional[int], str]], kept: Sequence[_Kept], marks: Sequence[str], row_of: Any, column: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def _typical_floor(lines: Sequence[Tuple[Optional[int], str]], kept: Sequence[_Kept], marks: Sequence[str], row_of: Any,
+                   column: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(said, asked) about lines that speak of one typical floor. 8 panels under "TYPICAL, 12 FLOORS" are 8 or 96, and the
     list does not say which. Only when all the quantities can be divided by the floors are they taken as the pieces of all."""
     said, asked = [], []
@@ -2945,7 +2967,8 @@ def _typical_floor(lines: Sequence[Tuple[Optional[int], str]], kept: Sequence[_K
         if not counted or floors == 1:
             continue
         where, where_zh = (f"Row {row}", f"第 {row} 行") if row else ("The title", "标题")
-        one, one_zh = ("tower", "栋") if re.search(r"tower|block|building|[栋幢塔]", _plain_header(line)) and not re.search(r"floor|level|storey|层", _plain_header(line)) else ("floor", "层")
+        low = _plain_header(line)
+        one, one_zh = ("tower", "栋") if re.search(r"tower|block|building|[栋幢塔]", low) and not re.search(r"floor|level|storey|层", low) else ("floor", "层")
         its, its_zh = ("The quantities", "数量") if which == "all" else ("The quantities under it", "它下面的数量")
         shown = ", ".join(f"{_cell_words(mark)}: {pieces:,}" for pieces, mark in counted[:3]) + (" ..." if len(counted) > 3 else "")
         words = _cell_words(line, 90)
@@ -2955,7 +2978,8 @@ def _typical_floor(lines: Sequence[Tuple[Optional[int], str]], kept: Sequence[_K
             continue
         times, times_zh = (f"all {floors} {one}s", f"全部 {floors} {one_zh}") if floors else (f"all the {one}s", f"全部各{one_zh}")
         pieces, mark = counted[0]
-        example = (f", for {_cell_words(mark)} {pieces:,} x {floors} = {pieces * floors:,}", f"，例如 {_cell_words(mark)} 写 {pieces:,} × {floors} = {pieces * floors:,}") if floors else ("", "")
+        example = (f", for {_cell_words(mark)} {pieces:,} x {floors} = {pieces * floors:,}",
+                f"，例如 {_cell_words(mark)} 写 {pieces:,} × {floors} = {pieces * floors:,}") if floors else ("", "")
         asked.append({**_list_problem(
             "quantity", "quantity_of_typical_floor", f"{where} says {words}. Are {its[:1].lower() + its[1:]} ({shown}) for one {one} or for {times}? If they are for one {one}, write the "
             f"pieces of {times}{example[0]}. Then name the column {_cell_words(column)} 'Total qty'. If they are for {times} already, only name it so.",
@@ -3207,7 +3231,8 @@ def _weights_tested(kept: Sequence[_Kept], out: Sequence[Dict[str, Any]], unit_h
         that, that_m2 = _plain(round(other(k, one), 1)), _plain(round(other(k, one) / k.area))
         name = _cell_words(column)
         lighter = part[1].get(k.at, 0.0) > one if part else False
-        with_part = (f", less than its {_cell_words(part[0])} of {_plain(part[1][k.at])} kg", f"，比 {_cell_words(part[0])} 的 {_plain(part[1][k.at])} kg 还轻") if part and lighter else ("", "")
+        with_part = (f", less than its {_cell_words(part[0])} of {_plain(part[1][k.at])} kg",
+                f"，比 {_cell_words(part[0])} 的 {_plain(part[1][k.at])} kg 还轻") if part and lighter else ("", "")
         if unit_h:
             readings = (f"as the weight of one panel, {name} gives {per_m2} kg/m2 ({figure} kg for {face} mm), and as the weight of the whole row {that_m2} kg/m2 ({that} kg for each of "
                         f"the {k.pieces:,} panels)", f"按一块板的重量，{name} 是每平方米 {per_m2} kg（{face} mm 的板 {figure} kg）；按整行的重量，每平方米 {that_m2} kg（{k.pieces:,} 块，每块 {that} kg）")
@@ -3227,7 +3252,8 @@ def _weights_tested(kept: Sequence[_Kept], out: Sequence[Dict[str, Any]], unit_h
     face = " x ".join(_plain(float(x)) for x in sorted((float(out[n][key]) for key in _SIZE_KEYS), reverse=True)[:2])
     more = (f" {len(odd)} rows are like that.", f"共有 {len(odd)} 行这样。") if len(odd) > 1 else ("", "")
     low, high = (_plain(x) for x in ORDINARY_KG_PER_M2)
-    return _assumption("weight_per_area_odd", [row_of(x.at) for _n, x, _w in odd], f"{where}: {_plain(round(one, 1))} kg for one panel of {face} mm is {per_m2} kg/m2. Facade panels "
+    return _assumption("weight_per_area_odd", [row_of(x.at) for _n, x, _w in odd],
+            f"{where}: {_plain(round(one, 1))} kg for one panel of {face} mm is {per_m2} kg/m2. Facade panels "
                        f"usually weigh {low} to {high} kg/m2: check the weight, the sizes and their units.{more[0]}",
                        f"{where_zh}：{face} mm 的一块板 {_plain(round(one, 1))} kg，合每平方米 {per_m2} kg。幕墙板块一般每平方米 {low}-{high} kg，请核对重量、尺寸和单位。{more[1]}", check=True), None
 
@@ -3554,7 +3580,8 @@ def rows_to_ir(
             name = mark_only
         name_s = str(name).strip().strip("\u3000")
         # 噪声行：整行注释/占位（禁止用「表头」「跳过」等子串误杀真货名）
-        if name_s.startswith("//") or name_s.startswith("#") and not (re.fullmatch(r"#\s*[\w\-./]{1,20}", name_s) and any(_measure(got.get(k), _CELL_KG)[0] == "ok" for k in ("weight_kg", "total_weight_kg"))):
+        weighed = any(_measure(got.get(k), _CELL_KG)[0] == "ok" for k in ("weight_kg", "total_weight_kg"))
+        if name_s.startswith("//") or name_s.startswith("#") and not (weighed and re.fullmatch(r"#\s*[\w\-./]{1,20}", name_s)):
             clean_stats["n_skip_noise_name"] += 1
             dropped.append((i, "note", name_s))
             continue
@@ -3831,10 +3858,11 @@ def rows_to_ir(
                        and _not_shipped(v, colmap.get(h) in ("id", "name", "part_no"))), None)
         counts = (f"it counts {qty:,} piece{'s' if qty != 1 else ''} of {_plain(round(unit_w, 1))} kg", f"它算了 {qty:,} 件，每件 {_plain(round(unit_w, 1))} kg")
         if said_h:
-            problem(i, who, "mark", r.get(said_h), "row_not_shipped", f": the column {_cell_words(said_h)} says {_cell_words(r.get(said_h))}, and {counts[0]}. Is it packed? If not, delete the "
-                    "row. If it is, delete that remark.", f"：{_cell_words(said_h)} 一列写着 {_cell_words(r.get(said_h))}，而{counts[1]}。这一行装不装？不装就删掉这一行；要装就删掉那句备注。")
+            problem(i, who, "mark", r.get(said_h), "row_not_shipped", f": the column {_cell_words(said_h)} says {_cell_words(r.get(said_h))}, and {counts[0]}. Is it packed? "
+                    "If not, delete the row. If it is, delete that remark.", f"：{_cell_words(said_h)} 一列写着 {_cell_words(r.get(said_h))}，而{counts[1]}。这一行装不装？不装就删掉这一行；要装就删掉那句备注。")
         elif i in struck:
-            problem(i, who, "mark", None, "row_struck_out", f" is struck through in the sheet, and {counts[0]}. Is it packed? If not, delete the row. If it is, take the strikethrough off.",
+            problem(i, who, "mark", None, "row_struck_out", f" is struck through in the sheet, and {counts[0]}. Is it packed? If not, delete the row. "
+                    "If it is, take the strikethrough off.",
                     f"在表里划了删除线，而{counts[1]}。这一行装不装？不装就删掉这一行；要装就去掉删除线。")
         for entry in problems[found_from:]:
             entry["item"] = len(out)
@@ -3883,13 +3911,14 @@ def rows_to_ir(
     counted_h = std_to_raw.get("quantity")
     if counted_h and not packs and not settled.product and (_count_header(counted_h) or ("",))[0] not in ("total", "per") and not any(
             s["code"] == "quantity_column_used" and s["why"][0].startswith(("it is", "with it")) for s in settled.said):
-        floors_said, floors_asked = _typical_floor(sorted({*title, *(layout.get("notes") or ())}, key=lambda x: x[0] or 0), kept, [_mark_of(m) for m in out], number_of, counted_h)
+        floors_said, floors_asked = _typical_floor(sorted({*title, *(layout.get("notes") or ())}, key=lambda x: x[0] or 0), kept, [_mark_of(m) for m in out], number_of,
+                                                   counted_h)
         said, asked = said + floors_said, asked + floors_asked
     parts_listed = _parts_under_panels([str(h or "").strip() for h in headers], cargo, out, kept, colmap, number_of)
     if parts_listed:
         asked.append(parts_listed)
     odd_weight = None
-    if not crates and not by_total:
+    if not crates and not by_total and ("quantity" in std_to_raw or not (weight_h and row_h)):          # without a quantity the two weights are asked about already
         parts_kg = next(((h, {k.at: x for k, x in zip(kept, _kilograms(cargo, h)) if x}) for h in settled.weighed_parts), None)
         odd_weight, by_total = _weights_tested(kept, out, weight_h, row_h, parts_kg, number_of, {p["item"] for p in problems})
         if proved:
@@ -3904,7 +3933,8 @@ def rows_to_ir(
             settled.open_total), "row": number_of(k.at)}
     if by_total:
         asked.append(by_total)
-    elif weight_h and not crates and "total_weight_kg" not in std_to_raw and not proved and more_than_one and not _weight_says(weight_h) and not any(s["code"] == "weight_column_used" for s in settled.said):
+    elif weight_h and not crates and "total_weight_kg" not in std_to_raw and not proved and more_than_one and not _weight_says(weight_h) and not any(
+            s["code"] == "weight_column_used" for s in settled.said):
         said.append(_assumption("weight_of_one_piece", [], f"The column {_cell_words(weight_h)} is taken as the weight of one piece, not of the whole row.",
                                 f"{_cell_words(weight_h)} 一列按单件重量读，不是整行的重量。"))
     nameless = [u["column"] for u in units if "to_mm" in u and u["to_mm"] == 1.0 and not _header_has_length_unit(u["column"])]
@@ -3931,7 +3961,8 @@ def rows_to_ir(
                 f"没有数量列，请加上：加一列“数量”，写每行的件数。{_cell_words(row_h)} 除以 {_cell_words(weight_h)}，" + "，".join(f"{zh}是 {x}{' 件' if whole else ''}" for (_en, zh), x in shown)
                 + (" ……" if len(times) > 3 else "") + "。", row_h))
     problems += layout.get("asked") or ()
-    reading = _reading_record(headers, colmap, rows, out, problems=problems, whole=missing + asked, units=units, name_from=name_from, also_read=(*units_read, *(settled.product or ()), settled.third, dims_raw_h),
+    reading = _reading_record(headers, colmap, rows, out, problems=problems, whole=missing + asked, units=units, name_from=name_from,
+            also_read=(*units_read, *(settled.product or ()), settled.third, dims_raw_h),
                               summary_rows=summary_rows, rows_not_used=not_used, kept_rows=kept_rows if row_numbers is not None else None)
     notes: List[Dict[str, Any]] = list(layout.get("said") or ())
     pieces_at = {k.at: k.pieces for k in kept}
