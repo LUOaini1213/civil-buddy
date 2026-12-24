@@ -64,9 +64,11 @@ def search_record(plan: Dict[str, Any], boxes: Sequence[Dict[str, Any]], *, cont
     """Where the search for containers ended. reason is "fits" or "limit" and nothing else: a limit says something
     about the program (or about a number a person fixed), never that the goods do not fit.
 
-    needed_at_least: when the plan fits, the number no plan can go under; when the search was stopped, one more than
-    the number it tried without placing everything (or the certain minimum, if that is higher).
+    needed_at_least: when the plan fits, the number these loaded units cannot go under (other packaging may need
+    fewer); when the search was stopped, one more than the number it tried without placing everything (or the certain
+    minimum, if that is higher).
     units_left: loaded units (crates or stillages) without a place.
+    text: what to tell a person when the search was stopped, in plain English; empty when everything has a place.
     limited_by: "containers" and "time" are the program's own limits, "given" a number the caller fixed, "unit" a unit
     that stayed out although a container was still empty.
     """
@@ -97,7 +99,10 @@ def search_record(plan: Dict[str, Any], boxes: Sequence[Dict[str, Any]], *, cont
         "time": f"The program stopped at {stopped_at:,} containers because its time was up: {placed}. {split}",
     }.get(out["limited_by"], f"The program stopped at {stopped_at:,} containers, its own limit: {placed}. {split}")
     if out["limited_by"] == "unit":
-        out["needed_at_least"] = max(least, used, 1)
+        # no number of containers solves this: name the containers that hold something, not the number tried
+        per = plan.get("per_container")
+        out["stopped_at"] = sum(1 for c in per if int(c.get("boxes") or 0)) if per else used
+        out["needed_at_least"] = max(least, out["stopped_at"])
     return out
 
 

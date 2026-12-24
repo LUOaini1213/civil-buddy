@@ -135,6 +135,9 @@ class Search(unittest.TestCase):
         found = plan["search"]
         self.assertEqual((found["reason"], found["limited_by"]), ("limit", "unit"))
         self.assertEqual(len(found["units_too_large"]), found["units_left"])
+        self.assertEqual(found["stopped_at"], sum(1 for c in plan["per_container"] if c["boxes"]))
+        beside = self.solve([*panels(6), row("L1", 5800, 150, 100, 60, 4)], container_type="20GP", packing_options={"panel_stillage": {}})
+        self.assertEqual((beside["search"]["limited_by"], beside["search"]["stopped_at"]), ("unit", 1))      # not 300, the limit
         self.assertIn("More containers do not help", found["text"])
         self.clean(found["text"])
         self.assertEqual(self.solve([row("L1", 5700, 400, 250, 300, 2)], container_type="40GP")["search"]["reason"], "fits")
@@ -179,6 +182,9 @@ class HeavyPiece(unittest.TestCase):
             out = run_plan(materials=[row("X", long, 1200, 250, kg, 2)], lang="en")
             self.assertTrue(out["ok"] and out["can_fit"], (long, kg, out.get("needs_human")))
             self.assertEqual((out["n_boxes"], out["conservation"]["pieces_out"]), (2, 2), (long, kg))
+        # short and slim, two of them and some small goods would go into one crate: the heavy ones still stand alone
+        slim = _solve_boxes([row("X", 1600, 200, 200, 720, 2), row("S", 600, 200, 150, 15, 6)])["boxes"]
+        self.assertEqual(sorted(len(b["contents"]) for b in slim if packing.HEAVY_PIECE_TAG in b["special_attributes"]), [1, 1])
         # below the limit nothing changes: no mark, an ordinary crate
         box = _solve_boxes([row("X", 4200, 1500, 250, 465)])["boxes"][0]
         self.assertNotIn(packing.HEAVY_PIECE_TAG, box["special_attributes"])

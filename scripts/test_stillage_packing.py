@@ -117,6 +117,13 @@ class Stillages(unittest.TestCase):
         for useless in (0, -5, "heavy", float("nan"), None):
             self.assertEqual(self.solve(panels(6), limit=useless)[2]["max_gross_assumed"], True)
 
+    def test_the_payload_of_the_container_is_kept(self):
+        # stone, 60 mm: 11 in a frame, 11 x 350 + 250 = 4,100 kg. Ten frames of 2.0 m have room in one 40HQ, but
+        # 7 x 4,100 = 28,700 kg is over its 28,610 kg: six in the first, four in the second
+        _boxes, plan, model = self.solve([row("ST", 1800, 1200, 60, 350, 110)], limit=5000)
+        self.assertEqual((model["panels_per_unit"], model["units"], plan["containers_used"]), (11, 10, 2))
+        self.assertEqual([c["load_kg"] for c in plan["per_container"]], [24600.0, 16400.0])
+
     def test_a_panel_over_the_limit_stands_alone_and_is_named(self):
         rows = [row("H1", 4200, 1500, 250, 2300, 2), *panels(6)]
         boxes, plan, model = self.solve(rows)
