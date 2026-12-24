@@ -4,9 +4,9 @@
 
 **The panel list changed. Which sentences of your tender reply must be checked again?** Civil Buddy marks them.
 
-An AI workbench for civil, construction and tender work. Give it a tender and a panel list: it reads the logistics clauses, plans the containers and drafts a reply in which each sentence points to a clause and a figure from the plan.
+An AI workbench for civil, construction and tender work. Give it a tender and a panel list: it reads the logistics clauses, plans the containers and drafts a reply that answers each clause in the tender's own words, with the figures of the plan beside it.
 
-构件清单改了，标书回复里哪几句话要重新核对？Civil Buddy 直接标出来。它是给土木、施工和投标用的 AI 工作台：读招标文件里的物流条款，排好柜，写出回复草稿，每句话都对得上条款和数字。
+构件清单改了，标书回复里哪几句话要重新核对？Civil Buddy 直接标出来。它是给土木、施工和投标用的 AI 工作台：读招标文件里的物流条款，排好柜，写出回复草稿：逐条引用招标原文，旁边写上排柜的数字。
 
 ![The demo page: a tender and a list of 24 panels give 2 containers and a reply; the list changes to 30 panels, the plan becomes 3 containers and five sentences turn yellow](docs/assets/tender-demo.gif)
 

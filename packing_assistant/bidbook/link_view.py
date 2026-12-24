@@ -1064,7 +1064,7 @@ def _comply(rows: Sequence[Dict[str, Any]], record: Dict[str, Any], figures: Seq
         # an English reply to a Chinese tender: the program does not translate, and says so where the words are missing
         quoted = f"[translate: {words}]" if len(_CJK.findall(words)) > 4 else f"“{words}”"
         return f"We will comply with {clause_name(s, 'en') if numbered else 'this requirement'}: {quoted}{' ' + shown if shown else ''}{who}"
-    return f"{clause_name(s, 'zh') if numbered else '招标文件'}要求“{words}”，我方照此执行。{shown}{who.strip()}"
+    return f"{clause_name(s, 'zh') if numbered else '招标文件'}要求“{words.rstrip('。')}”，我方照此执行。{shown}{who.strip()}"
 
 
 def reply_sentences(record: Dict[str, Any], lang: str) -> Dict[str, str]:
