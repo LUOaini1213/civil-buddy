@@ -18,7 +18,10 @@ An AI workbench for civil, construction and tender work. Give it a tender and a 
 
 ## Try it in two minutes · 两分钟试一下
 
-No API key needed; Python 3.10 or later. 不用 Key，Python 3.10 以上。
+**Windows, nothing to install:** download the zip from [the latest release](https://github.com/LUOaini1213/civil-buddy/releases/latest), unzip it, double-click `start.bat`.
+**Windows 免安装：** 在[最新版本](https://github.com/LUOaini1213/civil-buddy/releases/latest)下载 zip，解压，双击 `start.bat`。
+
+**From source** (Python 3.10 or later, no API key) · **从源码运行**（Python 3.10 以上，不用 Key）：
 
 ```bash
 git clone https://github.com/LUOaini1213/civil-buddy.git
@@ -163,7 +166,7 @@ submit_blocked=true  secret_leak=false  禁止：可以投标 / 可以开工
 | 端到端金线 | 本表不报数：R13 时点手工跑过一次，过程记在 [ux-design-spec](docs/ux/ux-design-spec.md) K.7，没有留档运行日志；需 playwright，未进 CI | `python scripts/r13_golden_path_e2e.py` |
 
 **试用（零编译）** — 下载 [Releases](https://github.com/LUOaini1213/civil-buddy/releases) 的 **v0.4.0-workbench** zip（2026-08-31 由提交 `fb73005` 打包，比当前 `main` 早；之后加入的 CAD → 3D、语音输入、真实招标解析等不在包里）→ 双击 `start-workbench.bat`（浏览器自动打开 :8765）→「设置 → 模型设置」填自己的 Key（DeepSeek / z.ai / OpenAI 兼容任选，运行时生效）。
-试用包**不含装箱引擎**；要看真柜数需源码起装柜台：`pip install -r requirements.txt` → `uvicorn gateway.app:app --port 8000`。边界见 [TRY.md](TRY.md)。
+这个旧包是文书工作台，**不含装箱引擎**；要看排柜，用上面[两分钟试一下](#try)里的免安装试用包，或者从源码运行。边界见 [TRY.md](TRY.md)。
 
 **提交署名说明** — 仓内约 40% 的提交署名为 `Packing Assistant`：agent 起草并落盘的改动独立署名，经人审后合入 `main`。这是 HITL 流程的一部分，不是第二位作者。
 

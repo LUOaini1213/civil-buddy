@@ -122,6 +122,9 @@ def main() -> int:
                 with urllib.request.urlopen(base + item["url"], timeout=30) as answer:
                     sizes[item["name"]] = len(answer.read())
             expect("own files: every result downloads", bool(sizes) and all(n > 100 for n in sizes.values()), True)
+        except BaseException:
+            print("---- the last lines in the tester's window ----\n" + (work / "console.txt").read_text("utf-8", "replace")[-4000:])
+            raise
         finally:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
             process.wait(timeout=30)

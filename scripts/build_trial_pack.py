@@ -26,7 +26,8 @@ PYTHON = "3.11.9"                                   # the last 3.11 with Windows
 RUNTIME_URL = f"https://www.python.org/ftp/python/{PYTHON}/python-{PYTHON}-embed-amd64.zip"
 RUNTIME_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"      # as published on python.org/downloads/release/python-3119
 RUNTIME_SHA256 = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
-APP_PATHS = ("gateway", "packing_assistant", "contract", "examples/facade-demo", "frontend", "knowledge", "knowledge_base",
+# demo/kb: the list of job posts is checked against its knowledge files before the first run
+APP_PATHS = ("gateway", "packing_assistant", "contract", "demo/kb", "examples/facade-demo", "frontend", "knowledge", "knowledge_base",
              "workbench/seed.json", "trial/start_trial.py", "requirements.txt", "LICENSE")
 SAMPLES = ("facade_itt_doc.md", "facade_panels.xlsx", "facade_panels_rev_b.xlsx")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
