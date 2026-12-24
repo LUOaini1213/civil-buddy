@@ -75,6 +75,7 @@ class Link(unittest.TestCase):
             "itt_no_type.md": variant(container="4.8 Containers: panels fabricated overseas shall be shipped to site in containers."),
             "itt_mass_6t.md": variant(mass=MASS_CLAUSE.replace("20,000 kg", "6,000 kg")),
             "itt_mass_5t.md": variant(mass=MASS_CLAUSE.replace("20,000 kg", "5,000 kg")),
+            "itt_two_panels.md": ITT.replace("on steel A-frame stillages with", "on steel A-frame stillages, no more than 2 panels per stillage, with"),
             "itt_payload.md": variant(mass="4.9 Container payload: the maximum payload of each loaded container shall not exceed 2,500 kg."),
             "itt_plain.md": variant(handling="4.7 Packing: panels shall be packed in crates."),
             "itt_no_sequence.md": variant(sequence="4.11 Deliveries shall be notified to the Main Contractor in advance."),
@@ -697,6 +698,28 @@ class FirstUsers(Link):
         for text in (out["reply"], self.by_kind(out)["containers_used"]["text"]):
             self.assertIn("More containers do not help: choose a larger container type", text)
             self.assertNotIn("shorter list", text)          # advice that does not help here
+
+    def test_the_most_panels_per_stillage_is_kept_and_said(self):
+        from packing_assistant.bidbook import link_view
+
+        out = self.link("itt_two_panels.md")
+        kinds = self.by_kind(out)
+        self.assertEqual({k: out["record"]["stillage_request"][k] for k in ("max_panels", "source")}, {"max_panels": 2, "source": "Clause 4.7"})
+        self.assertEqual((kinds["containers_used"]["figures"]["containers_used"], kinds["containers_used"]["figures"]["stillages"]), (3, 12))
+        self.assertIn("The tender allows at most 2 panels in each, and the plan keeps to that.", kinds["containers_used"]["text"])
+        self.assertIn("no more than 2 panels in each", kinds["handling"]["text"])
+        self.assertIn("The plan puts at most 2 in each", kinds["handling"]["text"])
+        self.assertEqual(kinds["handling"]["status"], "human_required")
+        said = link_view.statement_zh(kinds["handling"], out["record"])
+        self.assertIn("每架不超过 2 块", said)
+        self.assertIn("排柜时每架最多放了 2 块。", said)
+
+        def three(plan):                                     # a planner that does not keep it: never told as done
+            plan["packaging_model"]["panels_per_unit"] = 3
+
+        out, _ = self.stubbed(three, "itt_two_panels.md", "facade_panels.xlsx")
+        self.assertEqual(self.by_kind(out)["handling"]["status"], "gap")
+        self.assertIn("超过了要求，要改。", link_view.statement_zh(self.by_kind(out)["handling"], out["record"]))
 
     def test_stillages_and_crates_are_counted_apart(self):
         shutil.copy(ROOT / "examples/facade-demo/facade_panels_mixed.xlsx", self.job / "facade_panels_mixed.xlsx")

@@ -108,6 +108,20 @@ class Stillages(unittest.TestCase):
         self.assertEqual(many["limits_hit"], ["width"])
         self.assertIn("the width of the container door (2,286 mm)", many["text"])
 
+    def test_the_most_panels_a_tender_allows_is_kept(self):
+        def model(**more):
+            plan = _solve_boxes(panels(24), packing_options={"panel_stillage": {"max_gross_kg": None, **more}})["plan"]
+            return plan["containers_used"], plan["packaging_model"]
+
+        used, two = model(max_panels=2)
+        self.assertEqual((used, two["panels_per_unit"], two["units"]), (3, 2, 12))
+        self.assertIn("The tender allows at most 2 panels in each, and the plan keeps to that.", two["text"])
+        used, asked = model(max_panels=2, panels_per_stillage=3)                       # a person's wish does not go above it
+        self.assertEqual((used, asked["panels_per_unit"], asked["limits_hit"]), (3, 2, ["count"]))
+        self.assertIn("You asked for 3 panels in each, but the tender allows at most 2, and the plan keeps to that.", asked["text"])
+        self.assertEqual(model(max_panels=6)[1]["panels_per_unit"], 3)                  # more than fit is no order to fill it
+        self.assertEqual(model(max_panels="x")[1]["max_panels"], None)
+
     def test_the_mass_limit_of_the_tender_is_kept(self):
         # 1,500 kg: 2 x 450 + 430 = 1,330 kg; a third panel would make 1,780 kg
         boxes, _plan, model = self.solve(panels(24), limit=1500)

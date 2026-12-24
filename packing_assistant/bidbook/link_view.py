@@ -489,6 +489,9 @@ def packaging_line(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang:
 
 def _ask_zh(words: str) -> str:
     """The clause's own words ("purpose-made steel stillages") by the thing they name; others stay as written."""
+    count = re.fullmatch(r"no more than (\d+) panels? in each", words)
+    if count:
+        return f"每架不超过 {count.group(1)} 块"
     if words in _ASKS_ZH or re.match(r"no[tn]?\b", words):
         return _ASKS_ZH.get(words, words)
     advance = re.search(r"(\d+)[ -]*(?:hours?|hrs?).{0,12}(?:advance|notice)", words)
@@ -576,7 +579,10 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
             return "没有认出绑扎条款。每个柜仍然要有绑扎方案（CTU 规则），由有资格的人设计并签字。"
         return f"{at}要按这一条做绑扎。程序不算绑扎，由有资格的人设计并签字。"
     if kind == "handling":
-        return f"{at}要求：{_asks_zh(f.get('asks_for')) or '特定的包装和搬运方式'}。程序没有逐项验证，请物流确认能做到。"
+        text = f"{at}要求：{_asks_zh(f.get('asks_for')) or '特定的包装和搬运方式'}。"
+        if _num(f.get("max_panels")) and _num(f.get("panels_per_unit")):
+            text += f"排柜时每架最多放了 {fmt(f['panels_per_unit'])} 块" + ("，超过了要求，要改。" if status == "gap" else "。")
+        return text + "其余的程序没有逐项验证，请物流确认能做到。" if "排柜时" in text else text + "程序没有逐项验证，请物流确认能做到。"
     if kind == "crate_structure":
         if not f.get("n_boxes"):
             return f"箱架强度：{no_plan}。"

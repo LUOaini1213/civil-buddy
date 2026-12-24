@@ -1,7 +1,7 @@
 """Upright stillages: several facade panels standing side by side in one steel frame.
 
 Used only when the caller asks for it: packing_options["panel_stillage"] = {"max_gross_kg", "panels_per_stillage",
-"source"}. Without the option nothing here runs and the engine keeps its crates.
+"max_panels", "source"}. panels_per_stillage is the number a person wants, max_panels the most a tender allows. Without the option nothing here runs and the engine keeps its crates.
 
 The model, on purpose simple and on the cautious side (it may ask for one container too many, not one too few):
 
@@ -79,20 +79,24 @@ def stillage_options(packing_options: Optional[Dict[str, Any]]) -> Optional[Dict
         limit = 0.0
     if not math.isfinite(limit) or limit <= 0:
         limit = 0.0
-    wanted: Optional[int] = None
-    value = raw.get("panels_per_stillage")
-    if value is not None and not isinstance(value, bool):
-        try:
-            number = float(value)
-            wanted = int(number) if number == int(number) and 1 <= number <= MAX_PANELS_PER_STILLAGE else None
-        except (TypeError, ValueError, OverflowError):
-            wanted = None
     return {
         "max_gross_kg": limit or DEFAULT_MAX_GROSS_KG,
         "max_gross_assumed": not limit,
-        "panels_per_stillage": wanted,
+        "panels_per_stillage": _panel_number(raw.get("panels_per_stillage")),
+        "max_panels": _panel_number(raw.get("max_panels")),
         "source": str(raw.get("source") or ""),
     }
+
+
+def _panel_number(value: Any) -> Optional[int]:
+    """A whole number of panels one frame can hold, or None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+        return int(number) if number == int(number) and 1 <= number <= MAX_PANELS_PER_STILLAGE else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _sides(m: Dict[str, Any]) -> Tuple[float, float, float]:
@@ -197,8 +201,7 @@ def _goes_in(unit: _Unit, m: Dict[str, Any], kg: float, width_cap: float, opts: 
     long, high, thick = _sides(m)
     if abs(unit.long - long) > SAME_FRAME_MM or abs(unit.high - high) > SAME_FRAME_MM:
         return False
-    wanted = opts["panels_per_stillage"]
-    if wanted and len(unit.panels) >= wanted:
+    if any(most and len(unit.panels) >= most for most in (opts["panels_per_stillage"], opts["max_panels"])):
         return False
     if needed_width_mm(unit.thicknesses() + [thick]) > min(unit.width_cap, width_cap) + 1e-6:
         return False
@@ -223,7 +226,8 @@ def stillage_boxes(materials: Sequence[Dict[str, Any]], packing_options: Optiona
         kg = total / qty
         groups.setdefault((*_sides(m), round(kg, 3)), []).extend((index, m, kg) for _ in range(qty))
 
-    wanted = opts["panels_per_stillage"]
+    # a number above the one the tender allows is not wanted any more
+    wanted = min((n for n in (opts["panels_per_stillage"], opts["max_panels"]) if n), default=None) if opts["panels_per_stillage"] else None
     units: List[_Unit] = []
     for key in sorted(groups, key=lambda k: (-k[0], -k[1], -k[2], -k[3])):
         long, high, thick, each = key
@@ -525,7 +529,7 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
     tares = [b["stillage"]["tare_kg"] for b in frames]
     gross = [float(b["gross_weight_kg"]) for b in frames]
     sizes = [b["outer_size_mm"] for b in frames]
-    limit, wanted = opts["max_gross_kg"], opts["panels_per_stillage"]
+    limit, wanted, most = opts["max_gross_kg"], opts["panels_per_stillage"], opts["max_panels"]
     alone = sum(1 for s in sizes if s["width"] > FRAME_WIDTH_MM)
     panels = sum(counts)
     parts = [f"{_n(panels, 'panel')} in {_n(len(frames), 'upright stillage')}, {_range(min(counts), max(counts))} "
@@ -538,7 +542,12 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
                   f"Two stillages stand side by side in the container, except {alone} that need the whole width")
                  + ", and nothing stands on top of them.")
     limits_hit: List[str] = []
-    if wanted:
+    if most:
+        parts.append((f"You asked for {_n(wanted, 'panel')} in each, but the tender allows at most {most}, and the plan keeps to that."
+                      if wanted and wanted > most else f"The tender allows at most {_n(most, 'panel')} in each, and the plan keeps to that."))
+    if wanted and most and wanted > most:
+        limits_hit.append("count")
+    elif wanted:
         kinds = {(c["outer_size_mm"]["length"], c["outer_size_mm"]["width"], round(c["weight_kg"] / c["quantity"], 3))
                  for b in frames for c in b["contents"]}
         against = [limits_against(wanted, long, thick, kg, limit, ctype) for long, thick, kg in kinds]
@@ -573,7 +582,7 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
         "heaviest_unit_kg": round(max(gross), 1),
         "largest_unit_mm": [max(s["length"] for s in sizes), max(s["width"] for s in sizes), max(s["height"] for s in sizes)],
         "door_opening_mm": list(door_opening_mm(ctype)),
-        "panels_per_stillage_asked": wanted, "limits_hit": limits_hit,
+        "panels_per_stillage_asked": wanted, "max_panels": most, "limits_hit": limits_hit,
         "units_over_limit": len(heavy), "source": opts["source"],
         "text": " ".join(parts),
     }

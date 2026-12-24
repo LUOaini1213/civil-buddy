@@ -590,6 +590,24 @@ class FirstUsers(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse([c for c in clauses(text) if c.get("limits_kg")])
 
+    def test_the_most_panels_a_frame_may_hold(self):
+        # the count of containers rests on the panels in one stillage: a clause that names the most is no matter of taste
+        from packing_assistant.tender_packing_link import most_panels
+
+        for said, most in (("Panels shall be packed vertically in steel stillages with no more than 2 panels per stillage.", 2),
+                           ("Each A-frame shall carry a maximum of four panels.", 4), ("Stillages: max. 2 panels each, upright.", 2),
+                           ("Not more than 6 nos. of panels shall be loaded on each stillage.", 6),
+                           ("Every loaded steel stillage shall hold not more than three (3) unitised panels.", 3),
+                           ("每个 A 字架最多放置 2 块板块，竖直放置。", 2), ("每架不得超过 4 块。", 4), ("每个A字架上的板块应控制在六块以内。", 6)):
+            with self.subTest(said=said):
+                found = self.one("4.7 " + said)
+                self.assertEqual((found["max_panels"], "handling" in found["kinds"]), (most, True))
+        for said in ("A maximum of 20 panels shall be loaded in each container.", "No more than 2 stillages per truck.", "At least 2 panels per stillage.",
+                     "Each stillage shall not exceed 2.5 tonnes.", "No more than 6 panels per floor per day, delivered on stillages.",
+                     "每个集装箱装载板块不得超过 24 块。", "每个 A 字架装板后的总重不得超过 2.5 吨。", "每批到货不超过 4 个架，每车 6 块。"):
+            with self.subTest(said=said):
+                self.assertIsNone(most_panels("4.7 " + said))
+
     def test_c11_items_are_cited_under_their_clause(self):
         def cites(text):
             return [c["cite"] for c in clauses(text)]

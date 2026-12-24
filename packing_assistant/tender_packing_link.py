@@ -1136,6 +1136,39 @@ def _handling_terms(body: str) -> List[str]:
     return out
 
 
+# "no more than 4 panels per stillage", "each A-frame shall carry a maximum of four (4) panels", "每个 A 字架最多放 4 块":
+# the most panels one frame may hold. The same words about a container, a truck or a delivery are no such limit
+_FEW = "one two three four five six seven eight nine ten eleven twelve".split()
+_PANEL_COUNT = r"(\d{1,2}|" + "|".join(_FEW) + r")(?:\s*\(\s*\d{1,2}\s*\))?\s+(?:nos?\.?\s+(?:of\s+)?)?(?:[\w-]+\s+){0,2}?(?:panels?|units?|pieces?|pcs\.?)(?![A-Za-z])"
+_AT_MOST = r"(?:(?:no|not)\s+more\s+than|not\s+exceed(?:ing)?|at\s+most|up\s+to|(?:a\s+)?max(?:imum)?\.?(?:\s+(?:number\s+)?of)?|limited\s+to)"
+_ONE_FRAME = r"(?:stillages?|a[-‐–\s]?frames?|racks?|frames?|crates?)(?![A-Za-z])"
+_OTHER_HOLDER_RE = re.compile(r"(?i)container|truck|lorr|trailer|vehicle|deliver|shipment|trip|day|floor|level|storey")
+_FRAME_COUNT_RES = tuple(re.compile(p, re.I) for p in (
+    r"(?<![A-Za-z])" + _AT_MOST + r"\s+" + _PANEL_COUNT + r"(?P<between>[^.;:]{0,60}?)(?<![A-Za-z])(?:per|each|every|any|one|a|the|on|in)\s+(?:[\w-]+\s+){0,2}?" + _ONE_FRAME,
+    r"(?<![A-Za-z])(?:each|every|any|per|single|one|an?)\s+(?:[\w'-]+\s+){0,3}?" + _ONE_FRAME + r"(?P<between>[^.;]{0,60}?)(?<![A-Za-z])" + _AT_MOST + r"\s+" + _PANEL_COUNT,
+    _ONE_FRAME + r"\s*[:,–-]\s*(?P<between>[^.;]{0,30}?)(?<![A-Za-z])" + _AT_MOST + r"\s+" + _PANEL_COUNT + r"\s+(?:each|per\s+\w+)"))
+_CN_FRAME = r"(?:每(?:个|只|套)?|单个|一个)\s*(?:钢制|专用)?\s*(?:A\s?[字型形]\s?架|(?:钢|铁|货|托|运输|周转|玻璃|专用)?架子?)"
+_CN_COUNT = r"(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:块|片|件|樘|榀)"
+_CN_FRAME_COUNT_RES = (
+    re.compile(_CN_FRAME + r"(?P<between>[^。；;]{0,20}?)(?:不(?:得|应|能|宜|可|许|准)?(?:超过|多于|大于)|最多|至多|限(?:放|装))[^。；;\d一二两三四五六七八九十]{0,8}" + _CN_COUNT, re.I),
+    re.compile(_CN_FRAME + r"(?P<between>[^。；;\d一二两三四五六七八九十]{0,20}?)" + _CN_COUNT + r"[^。；;，,]{0,4}(?:以内|以下)", re.I))
+
+
+def most_panels(body: str) -> Optional[int]:
+    """The most panels one stillage, A-frame, rack or crate may hold by this clause (the lowest number), or None."""
+    found = []
+    for sentence in _SENTENCE_RE.split(body):
+        for pattern in (*_FRAME_COUNT_RES, *_CN_FRAME_COUNT_RES):
+            for m in pattern.finditer(sentence or ""):
+                if _OTHER_HOLDER_RE.search(m.group("between")) or re.search("柜|车|集装箱|批", m.group("between")):
+                    continue
+                written = next(g for g in m.groups() if g and g != m.group("between"))
+                number = _FEW.index(written.lower()) + 1 if written.lower() in _FEW else _cn_number(written)
+                if number and 1 <= number <= 30:
+                    found.append(int(number))
+    return min(found, default=None)
+
+
 def asks_for_stillages(terms: Sequence[str]) -> bool:
     """Whether handling terms ask for upright transport or for a frame that holds the panels."""
     return any(t == "upright transport" or re.search(r"stillages|A-frames|racks|steel frames", t) for t in terms)
@@ -1252,7 +1285,11 @@ def logistics_clauses(text: str, source: Optional[str] = None, *,
             kinds.append("securing")
             detail["securing_terms"] = securing
         unmodelled = _handling_terms(body)
-        if unmodelled and context:
+        most = most_panels(body)
+        if most:
+            detail["max_panels"] = most
+            unmodelled = [*unmodelled, f"no more than {most} panel{'' if most == 1 else 's'} in each"]
+        if unmodelled and (context or most):
             kinds.append("handling")
             detail["unmodelled"] = unmodelled
         if _CRATE_RE.search(body) and context:
@@ -1584,10 +1621,15 @@ def stillage_option(clauses: Sequence[Dict[str, Any]], panels_per_stillage: Opti
         return None
     limits = [(kg, c) for c in clauses for noun, kg in c.get("package_pairs") or [] if noun not in _ONE_PANEL]
     limit, clause = min(limits, key=lambda pair: pair[0]) if limits else (None, None)
+    counts = [c for c in clauses if c.get("max_panels")]
+    fewest = min(counts, key=lambda c: c["max_panels"], default=None)
     source = [_ref(clause)] if clause else [_refs(asking)] if asking else []
+    if fewest and _ref(fewest) not in source:
+        source.append(_ref(fewest))
     if panels_per_stillage is not None:
         source.append(f"{panels_per_stillage} panels per stillage, given by a person")
-    return {"max_gross_kg": limit, "panels_per_stillage": panels_per_stillage, "source": "; ".join(source)}
+    return {"max_gross_kg": limit, "panels_per_stillage": panels_per_stillage,
+            **({"max_panels": fewest["max_panels"]} if fewest else {}), "source": "; ".join(source)}
 
 
 def _kg(value: Any) -> str:
@@ -1979,8 +2021,14 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         else:
             why = ("Not modelled: " + (f"the planner has no {frame} size, tare or capacity, and " if frame else "the planner ")
                    + "does not model upright, no-stacking or protection rules")
-        checks.append(_check("handling", clause, "human_required", _placeholder("logistics", f"{words} ({_ref(clause)}). {why}"),
-                             {"asks_for": words}, "not modelled", True))
+        figures, status, note = {"asks_for": words}, "human_required", "not modelled"
+        most, held = clause.get("max_panels"), model.get("panels_per_unit") if fits else None
+        if most and held:
+            figures.update(max_panels=most, panels_per_unit=held)
+            why += f". The plan puts at most {held} in each"
+            if held > most:
+                status, note = "gap", "more panels in one stillage than the clause allows"
+        checks.append(_check("handling", clause, status, _placeholder("logistics", f"{words} ({_ref(clause)}). {why}"), figures, note, True))
     for clause in by_kind["delivery_sequence"]:
         figures = {"rows_per_container": _rows_per_container(plan) if solved else None}
         asked = [t for t in clause.get("sequence_terms") or [] if re.match(r"just|call", t)] + (clause.get("notice_terms") or [])
@@ -2295,6 +2343,7 @@ _FIGURE_LABEL = {
     "clause_names": "clause names {}", "plan_container_type": "plan made in {}", "type_source": "type from {}",
     "source": "type source: {}", "containers_used": "{} containers used", "container_type": "type {}",
     "rows": "{} rows", "stopped_at": "the search stopped at {} containers", "panels_per_unit": "{} panels per stillage",
+    "max_panels": "at most {} allowed",
     "stillages": "{} stillages", "heaviest_panel_kg": "heaviest panel {} kg", "heaviest_unit_kg": "heaviest packed unit about {} kg",
     "with_approval_only": "{} only with approval", "vehicle_limit_kg": "vehicle limit {} kg", "access_terms": "{}", "limit_per": "per {}",
     "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
