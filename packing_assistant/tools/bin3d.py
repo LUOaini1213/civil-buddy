@@ -551,6 +551,12 @@ def try_place(bin: Bin3D, item: Item3D) -> Optional[Placement3D]:
     global_layers = int(pol.max_stack_layers or 6)
     want_stack = bool(pol.prefer_stack and item.stackable and not item.prefer_bottom)
     cog_on = bool(pol.cog_aware)
+    # A box that only stands on the floor and found no place in this container finds none for another box of the same
+    # size either, as long as nothing was added: with hundreds of equal crates that question is most of the work.
+    refused = bin.__dict__.setdefault("_refused", {}) if (item.prefer_bottom or not item.stackable) else None
+    size = (item.dx, item.dy, item.dz, item.allow_rotate, item.no_tip)
+    if refused is not None and refused.get(size) == len(bin.placements):
+        return None
 
     # 候选点：extreme points + 地面双列条带 + 中段锚点 + 已放箱邻接 + 顶面堆叠
     pts = list(bin.points)
@@ -752,6 +758,8 @@ def try_place(bin: Bin3D, item: Item3D) -> Optional[Placement3D]:
                 best_meta = (dx, dy, dz, px, py, pz, layer)
 
     if best is None or best_meta is None:
+        if refused is not None:
+            refused[size] = len(bin.placements)
         return None
     dx, dy, dz, x, y, z, layer = best_meta
     pl = Placement3D(

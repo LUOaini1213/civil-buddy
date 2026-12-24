@@ -217,6 +217,9 @@ CHECKS = (
     Check("physical-cargo-shipping", ("scripts/test_physical_cargo_shipping.py",)),
     Check("pack-ship-conservation", ("scripts/test_pack_ship_conservation.py",), timeout=300),
     Check("pack-ship-crates-structure", ("scripts/test_pack_ship_crates_structure.py",)),
+    # beyond nine containers, pieces heavier than the crate library, the largest list the page accepts, stillages
+    Check("engine-limits", ("scripts/test_engine_limits.py",), timeout=300),
+    Check("stillage-packing", ("scripts/test_stillage_packing.py",)),
     Check("table-quantity-cells", ("scripts/test_table_quantity_cells.py",)),
     Check("panel-list-reading", ("scripts/test_panel_list_reading.py",), timeout=300),
     # the blind panel lists (SYNTHETIC, written 2026-09-26 before PR #69): first-run floors, see its README

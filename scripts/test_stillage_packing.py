@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Upright stillages: several panels in one frame, only when the caller asks for it (tools/stillage.py has the model).
+
+The first users got 6 x 40HQ for 24 ordinary unitised panels, one panel in a crate; a forwarder stands 12 to 20 of them
+in one container. The arithmetic behind the figures below, for panels of 4200 x 1500 x 250 mm and 450 kg:
+
+  across a frame   60 + 30 + 3 x (250 + 30) + 60 = 990 mm  <= 1,150 mm; a 4th panel: 1,270 mm, too wide
+  frame            4200 + 200 = 4,400 mm long, 1500 + 200 = 1,700 mm high (door of a 40HQ: 2,566 - 100 = 2,466 mm)
+  mass             empty 100 + 75 x 4.4 = 430 kg; loaded 3 x 450 + 430 = 1,780 kg  <= 2,500 kg
+  container        2 x 1,150 + 30 = 2,330 mm <= 2,352 mm: two side by side; 2 x 4,400 + 30 = 8,830 mm <= 12,032 mm: two
+                   behind each other, a third would need 13,260 mm. 4 frames = 12 panels, 7,120 kg of 28,610 kg
+  24 panels        24 / 12 = 2 x 40HQ
+"""
+from __future__ import annotations
+
+import os
+import random
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+os.environ.setdefault("PACKING_SKIP_SKJOLBER", "1")
+
+from packing_assistant.agents.loader import agent_loader  # noqa: E402
+from packing_assistant.tools import stillage  # noqa: E402
+from packing_assistant.tools.cargo_conservation import PANEL_TOO_HIGH, PIECE_TOO_HEAVY, check_conservation  # noqa: E402
+from packing_assistant.tools.pack_ship_solve import _solve_boxes, run_plan  # noqa: E402
+from test_engine_limits import NOT_FOR_PEOPLE, layout_faults, panels, row  # noqa: E402
+
+
+def option(limit=None, number=None):
+    return {"panel_stillage": {"max_gross_kg": limit, "panels_per_stillage": number, "source": "Clause 4.7"}}
+
+
+class Stillages(unittest.TestCase):
+    def solve(self, materials, kind="40HQ", limit=None, number=None, **kw):
+        solved = _solve_boxes(materials, container_type=kind, packing_options=option(limit, number), **kw)
+        boxes, plan = solved["boxes"], solved["plan"]
+        self.assertTrue(solved["conservation"]["ok"], solved["conservation"])
+        self.assertEqual(layout_faults(boxes, plan), [])
+        model = plan["packaging_model"]
+        self.assertEqual(model["units"], sum(1 for b in boxes if stillage.is_stillage(b)))
+        self.assertEqual(model["panels"], sum(b["stillage"]["panels"] for b in boxes if stillage.is_stillage(b)))
+        for word in NOT_FOR_PEOPLE:
+            self.assertNotIn(word, model["text"])
+        return boxes, plan, model
+
+    def test_the_built_in_example_by_hand(self):
+        boxes, plan, model = self.solve(panels(24))
+        self.assertEqual(stillage.needed_width_mm([250] * 3), 60 + 30 + 3 * (250 + 30) + 60)
+        self.assertGreater(stillage.needed_width_mm([250] * 4), stillage.FRAME_WIDTH_MM)
+        self.assertEqual(len(boxes), 24 / 3)
+        for box in boxes:
+            self.assertEqual(box["outer_size_mm"], {"length": 4400.0, "width": 1150.0, "height": 1700.0})
+            self.assertEqual((box["net_weight_kg"], box["gross_weight_kg"]), (3 * 450, 3 * 450 + 430))
+            self.assertEqual((box["stackable"], box["structure_conclusion"]), (False, "待详设"))
+        self.assertEqual((plan["can_fit"], plan["containers_used"]), (True, 2))
+        self.assertEqual([(c["boxes"], c["load_kg"]) for c in plan["per_container"]], [(4, 4 * 1780.0)] * 2)
+        self.assertEqual({p["position"]["z"] for p in plan["layout"]}, {0})
+        self.assertEqual((model["kind"], model["panels_per_unit"], model["units"], model["tare_kg_each"], model["max_gross_kg"]),
+                         ("stillage", 3, 8, 430.0, 2500.0))
+        self.assertIs(model["max_gross_assumed"], True)
+        self.assertEqual(model["heaviest_unit_kg"], 1780.0)
+        for part in ("24 panels in 8 upright stillages, 3 panels in each", "weighs up to 1,780 kg with its empty frame of 430 kg",
+                     "side by side", "nothing stands on top", "(2,286 x 2,566 mm) are assumptions, and so is the limit of 2,500 kg"):
+            self.assertIn(part, model["text"])
+        self.assertEqual((plan["search"]["reason"], plan["estimate_containers"]), ("fits", 2))
+
+    def test_the_example_in_the_other_container_types(self):
+        # 20GP: 5,898 mm take one frame of 4,400 behind the door, two side by side = 6 panels; 45HQ: 13,556 mm take three
+        for kind, containers in (("20GP", 4), ("40GP", 2), ("40HQ", 2), ("45HQ", 2)):
+            _boxes, plan, _model = self.solve(panels(24), kind)
+            self.assertEqual((plan["container_type"], plan["containers_used"], plan["can_fit"]), (kind, containers, True))
+
+    def test_a_floor_plan_of_184_panels_of_mixed_sizes(self):
+        # 60 x 465, 48 x 448, 40 x 310, 36 x 136 kg = 66,700 kg; frames: 60/3 + 48/3 + 40/3 -> 20 + 16 + 14 of 4.4 m and
+        # 36/4 = 9 of 2.3 m. Four long frames a container: 50 / 4 -> 13; the 3.2 m left beside them take the 9 short ones.
+        rows = []
+        for mark, long, high, thick, kg, count in (("A", 4200, 1500, 250, 465, 60), ("B", 4200, 1450, 250, 448, 48),
+                                                   ("C", 4200, 900, 300, 310, 40), ("D", 2100, 1200, 180, 136, 36)):
+            rows += [row(f"{mark}{i:02d}", long, high, thick, kg, 4) for i in range(count // 4)]
+        self.assertEqual((sum(r["quantity"] for r in rows), sum(r["quantity"] * r["weight_kg"] for r in rows)), (184, 66700))
+        random.Random(1).shuffle(rows)
+        boxes, plan, model = self.solve(rows)
+        self.assertEqual(len(boxes), 20 + 16 + 14 + 9)
+        self.assertEqual((model["panels_per_unit_min"], model["panels_per_unit"]), (1, 4))
+        self.assertEqual((plan["can_fit"], plan["containers_used"]), (True, 13))        # a contractor expects 10 to 14
+        self.assertLess(max(c["load_kg"] for c in plan["per_container"]), 28610)
+
+    def test_a_named_number_is_used_or_the_limit_is_named(self):
+        two = self.solve(panels(24), number=2)
+        self.assertEqual((two[2]["panels_per_unit"], two[2]["units"], two[1]["containers_used"]), (2, 12, 3))
+        self.assertNotIn("You asked for", two[2]["text"])
+        # 4 panels: 2,230 kg are allowed, but the frame is 1,270 mm wide and stands alone: 8 panels a container
+        four = self.solve(panels(24), number=4)
+        self.assertEqual((four[2]["panels_per_unit"], four[2]["units"], four[1]["containers_used"]), (4, 6, 3))
+        self.assertIn("no room for a second one beside it", four[2]["text"])
+        # 5 panels: 5 x 450 + 430 = 2,680 kg, over the assumed 2,500 kg; allowed when the tender says 3,000 kg
+        five = self.solve(panels(24), number=5)
+        self.assertEqual((five[2]["panels_per_unit"], five[2]["limits_hit"]), (3, ["mass"]))
+        self.assertIn("You asked for 5 panels in each. That is over the 2,500 kg limit for a loaded stillage (assumed), so the plan uses "
+                      "at most 3.", five[2]["text"])
+        self.assertEqual(self.solve(panels(24), number=5, limit=3000)[2]["panels_per_unit"], 5)
+        many = self.solve(panels(24), number=20, limit=20000)[2]
+        self.assertEqual(many["limits_hit"], ["width"])
+        self.assertIn("the width of the container door (2,286 mm)", many["text"])
+
+    def test_the_mass_limit_of_the_tender_is_kept(self):
+        # 1,500 kg: 2 x 450 + 430 = 1,330 kg; a third panel would make 1,780 kg
+        boxes, _plan, model = self.solve(panels(24), limit=1500)
+        self.assertEqual((model["panels_per_unit"], model["max_gross_kg"], model["max_gross_assumed"]), (2, 1500.0, False))
+        self.assertLessEqual(max(b["gross_weight_kg"] for b in boxes), 1500)
+        self.assertIn("the limit of 1,500 kg for a loaded stillage is the one given", model["text"])
+        for useless in (0, -5, "heavy", float("nan"), None):
+            self.assertEqual(self.solve(panels(6), limit=useless)[2]["max_gross_assumed"], True)
+
+    def test_the_payload_of_the_container_is_kept(self):
+        # stone, 60 mm: 11 in a frame, 11 x 350 + 250 = 4,100 kg. Ten frames of 2.0 m have room in one 40HQ, but
+        # 7 x 4,100 = 28,700 kg is over its 28,610 kg: six in the first, four in the second
+        _boxes, plan, model = self.solve([row("ST", 1800, 1200, 60, 350, 110)], limit=5000)
+        self.assertEqual((model["panels_per_unit"], model["units"], plan["containers_used"]), (11, 10, 2))
+        self.assertEqual([c["load_kg"] for c in plan["per_container"]], [24600.0, 16400.0])
+
+    def test_a_panel_over_the_limit_stands_alone_and_is_named(self):
+        rows = [row("H1", 4200, 1500, 250, 2300, 2), *panels(6)]
+        boxes, plan, model = self.solve(rows)
+        alone = [b for b in boxes if b["stillage"]["over_limit"]]
+        self.assertEqual([(b["stillage"]["panels"], b["gross_weight_kg"]) for b in alone], [(1, 2730.0)] * 2)
+        self.assertTrue(plan["can_fit"])
+        self.assertIn("2 panels (H1) with a frame weigh more than 2,500 kg", model["text"])
+        self.assertIn("a person must decide how it is packed and lifted", model["text"])
+        # 610 kg is ordinary: two or three of them share a frame (3 x 610 + 430 = 2,260 kg)
+        self.assertEqual(self.solve([row("CW", 4200, 1500, 250, 610, 14)])[2]["panels_per_unit"], 3)
+
+    def test_what_cannot_be_loaded_is_asked_once(self):
+        high = [row("T1", 4000, 2300, 200, 500, 3), row("T2", 3900, 2320, 200, 500, 3), *panels(4)]
+        out = run_plan(materials=high, packing_options=option(), lang="en")
+        self.assertEqual((out["ok"], out["error"], len(out["needs_human"])), (False, PANEL_TOO_HIGH, 1))
+        for part in ("T1, 2,300 mm", "T2, 2,320 mm", "2,566 mm high", "no plan was made"):
+            self.assertIn(part, out["needs_human"][0]["ask"])
+        # 2,100 mm: over the 2,261 mm door of a 40GP with its frame, through the one of a 40HQ
+        tall = [row("T1", 4000, 2100, 200, 500, 3)]
+        self.assertIn("40HQ or 45HQ would take it", run_plan(materials=tall, container_type="40GP", packing_options=option(),
+                                                            lang="en")["needs_human"][0]["ask"])
+        self.assertTrue(run_plan(materials=tall, packing_options=option())["can_fit"])
+        heavy = run_plan(materials=[row("S", 4000, 1500, 250, 40000), *panels(4)], packing_options=option(), lang="en")
+        self.assertEqual((heavy["error"], heavy["needs_human"][0]["ids"]), (PIECE_TOO_HEAVY, ["S"]))
+
+    def test_goods_that_are_no_panels_stay_in_crates(self):
+        rows = [*panels(12), row("MU", 3000, 150, 100, 20, 60), row("SC", 600, 400, 300, 25, 20)]
+        boxes, plan, model = self.solve(rows)
+        self.assertEqual(model["panels"], 12)
+        self.assertGreater(model["crates"], 0)
+        self.assertEqual(len(boxes), model["units"] + model["crates"])
+        self.assertIn("80 pieces of the list are not flat panels and are planned in", model["text"])
+        self.assertTrue(plan["can_fit"])
+        for m, flat in ((row("a", 4200, 1500, 250, 1), True), (row("a", 1200, 900, 10, 1), True), (row("a", 3000, 150, 100, 1), False),
+                        (row("a", 1200, 1200, 1000, 1), False), (row("a", 6000, 200, 50, 1), False)):
+            self.assertIs(stillage.is_flat_panel(m), flat, m)
+
+    def test_without_the_option_nothing_changes(self):
+        for none in ({}, {"panel_stillage": None}, {"panel_stillage": False}):
+            out = _solve_boxes(panels(24), packing_options=none)
+            self.assertEqual((out["plan"]["containers_used"], len(out["boxes"])), (6, 24))
+            model = out["plan"]["packaging_model"]
+            self.assertEqual((model["kind"], model["panels_per_unit"], model["units"], model["max_gross_kg"]), ("crate", 1, 24, None))
+            self.assertIn("Upright stillages usually take more panels, so the real number of containers can be much lower", model["text"])
+            self.assertIn("The fullest container holds 4 crates", model["text"])
+        bars = _solve_boxes([row("MU", 3000, 150, 100, 20, 60)])["plan"]["packaging_model"]
+        self.assertNotIn("stillage", bars["text"])
+
+    def test_random_lists_keep_every_rule(self):
+        chance = random.Random(21)
+        for _ in range(40):
+            kind = chance.choice(["20GP", "40GP", "40HQ", "45HQ"])
+            limit, number = chance.choice([None, 1500, 3000]), chance.choice([None, 1, 4, 9])
+            rows = [row(f"R{i}", chance.randint(900, 5400), chance.randint(400, 1900), chance.choice([20, 60, 120, 250, 400]),
+                        chance.randint(20, 900), chance.choice([1, 2, 6, 12])) for i in range(chance.randint(1, 9))]
+            boxes, plan, model = self.solve(rows, kind, limit, number)
+            for box in (b for b in boxes if stillage.is_stillage(b)):
+                size, count = box["outer_size_mm"], box["stillage"]["panels"]
+                self.assertTrue(count == 1 or box["gross_weight_kg"] <= model["max_gross_kg"] + 0.01, box)
+                self.assertLessEqual(count, number or 99)
+                self.assertLessEqual(size["width"], 2286 - 100)
+                self.assertLessEqual(size["height"], stillage.DOOR_OPENING_MM[kind][1] - 100)
+                need = stillage.needed_width_mm([c["outer_size_mm"]["width"] for c in box["contents"] for _ in range(c["quantity"])])
+                self.assertLessEqual(need, size["width"] + 0.01)
+            self.assertLessEqual(plan["estimate_containers"], max(plan["containers_used"], 1))
+
+    def test_the_loader_reads_the_boxes_not_a_promise(self):
+        # boxes confirmed by a person and loaded later: the same plan, and a box that must not go is still stopped
+        solved = _solve_boxes(panels(24), packing_options=option())
+        again = agent_loader({"materials": panels(24), "boxes": solved["boxes"], "container_type": "40HQ", "packing_options": option()})
+        self.assertEqual(again["container_plan"]["layout"], solved["plan"]["layout"])
+        self.assertTrue(check_conservation(panels(24), solved["boxes"])["ok"])
+        marked = [dict(solved["boxes"][0], cannot_load=stillage.piece_refusal("too_heavy", [("P01", 30000.0)], "40HQ",
+                                                                              limit_kg=28610.0)), *solved["boxes"][1:]]
+        stopped = agent_loader({"materials": panels(24), "boxes": marked, "container_type": "40HQ", "packing_options": option()})
+        self.assertEqual((stopped["container_plan"]["can_fit"], stopped["container_plan"]["layout"]), (False, []))
+
+
+if __name__ == "__main__":
+    unittest.main()
