@@ -61,6 +61,7 @@ _REJECT = re.compile(r"否决其?投标|否决投标|作否决|被否决|予以�
 #: "投标文件有下列情形之一的，按无效投标处理：" - what follows, one item to a paragraph, is the list it announces
 _LIST_LEAD = re.compile(r"(?:下列|以下|如下)(?:情形|情况|行为|条件)?.{0,12}[：:]\s*$|[：:]\s*$")
 _LIST_ITEM = re.compile(r"^\s*(?:[（(]\s*[\d" + _CN + r"]+\s*[)）]|[①-⑳]|\d+\s*[)）.、](?!\d)|[" + _CN + r"]+\s*、)\s*")    # "4.3 …" is the next clause, not item "4."
+_ASKS = re.compile(r"应(?!答|急|用|收|付)|须(?!知)|必须|不得|严禁|禁止|不允许|(?i:\b(?:shall|must)\b)")
 _NOT_A_REJECTION = re.compile(r"(?i:shall not be (?:a )?ground for (?:disqualification|rejection))|否决所有投标|否决全部投标"
                               r"|(?:采购项目|招标项目|本项目|采购活动)[^，,。；;]{0,8}废标|废标后"          # the procurement is cancelled: no bid is thrown out
                               r"|(?:投诉|异议|质疑)[^。；;]{0,24}(?:不予受理|不予接受|不予处理)|(?:不予受理|不予接受)[^，,。；;]{0,8}(?:投诉|异议|质疑)")   # a COMPLAINT is turned away
@@ -283,6 +284,8 @@ def read(text: str) -> Document:
         short_title = len(body) <= 24 and not re.search(r"[。；;：:，,]", body)   # "投标人须知前附表", "一、投标函"
         if short_title and re.match(r"[（(]\s*(?:\d+|[a-z])\s*[)）]\s*\S", body) and body.rstrip().endswith((".", ";")):
             short_title = False    # "(d) Technical Proposal." - the last item of a list, not a heading
+        if short_title and _LIST_ITEM.match(body) and _ASKS.search(body):
+            short_title = False    # "（5）货物应绑扎牢固" - a requirement under the clause above, which keeps its number
         if is_heading or short_title or (lead and len(body) <= 30 and not re.search(r"[。；;：:]", body)):
             heading = body
             number = (lead.group(1) or lead.group(2) or lead.group(3)) if lead else ""
