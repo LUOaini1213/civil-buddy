@@ -432,7 +432,8 @@
    "kinds": [
     "container_type"
    ],
-   "type": "20GP"
+   "type": "person",
+   "note": "relabelled 2026-12-25 (was 20GP): the container is for brackets and anchors, and the plan loads the panels. Whose container it is decides whether the type is theirs, so a person chooses"
   },
   {
    "id": "C04",
