@@ -130,7 +130,7 @@ def build(version: str, out: Path, local_runtime: Path | None) -> Path:
         for path in files:
             z.write(path, path.relative_to(out).as_posix())
     digest = sha256(archive.read_bytes())
-    archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+    archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))       # no carriage return: "sha256sum -c" takes it for part of the name
     print(f"{archive} {archive.stat().st_size / 1e6:.1f} MB, {len(files)} files, {len(rows)} packages, sha256 {digest}")
     return archive
 
