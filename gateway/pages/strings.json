@@ -34,8 +34,10 @@
    "yourFiles": "Your files: {files}",
    "demoA": "First list: 24 panels",
    "demoB": "Changed list: 30 panels, some heavier",
+   "basisTitle": "What the count rests on: check these lines first",
    "readTitle": "Read from the list",
    "readHint": "Compare these figures with your own sheet first.",
+   "sampleTitle": "Some rows as the program read them: compare them with your list",
    "problemsTitle": "To fix in the list",
    "notUsedTitle": "Rows not used",
    "assumedTitle": "What the program assumed",
@@ -76,7 +78,7 @@
    "closedRemote": "The page cannot reach Civil Buddy. Check your connection, reload the page and try again.",
    "unknownError": "Something went wrong and there is no result. Try again; if it happens again, look at the window that start.bat opened.",
    "chooseFiles": "Choose both files first: the tender on the left, the panel list on the right.",
-   "language": "\u4e2d\u6587",
+   "language": "中文",
    "languageHref": "/demo?lang=zh"
   },
   "files": {
@@ -87,7 +89,10 @@
    "tender-packing-link.json": "Record of run, for programs",
    "pack-plan.json": "Container plan, for programs"
   },
-  "which": {"tender": "tender", "panel_list": "panel list"},
+  "which": {
+   "tender": "tender",
+   "panel_list": "panel list"
+  },
   "errors": {
    "swapped": "It looks as if the two files are in each other's place. Put the tender in the first box and the panel list in the second, then press the button again.",
    "old_doc": "{file} is an old Word file (.doc). Open it in Word, choose Save As, \"Word Document (.docx)\", and upload the new file.",
@@ -160,8 +165,10 @@
    "yourFiles": "你的文件：{files}",
    "demoA": "第一份清单：24 块板",
    "demoB": "改过的清单：30 块板，有几块变重",
+   "basisTitle": "柜数的依据：请先核对这几行",
    "readTitle": "从清单读到的内容",
    "readHint": "先和你自己的表对一下这几个数。",
+   "sampleTitle": "程序读到的几行：请和你的清单对一下",
    "problemsTitle": "清单里要改的地方",
    "notUsedTitle": "没有用到的行",
    "assumedTitle": "程序的假设",
@@ -213,7 +220,10 @@
    "tender-packing-link.json": "这次的记录，给程序用",
    "pack-plan.json": "排柜结果，给程序用"
   },
-  "which": {"tender": "招标文件", "panel_list": "构件清单"},
+  "which": {
+   "tender": "招标文件",
+   "panel_list": "构件清单"
+  },
   "errors": {
    "swapped": "两份文件好像放反了。第一格放招标文件，第二格放构件清单，再点一次按钮。",
    "old_doc": "{file} 是旧的 Word 格式（.doc）。用 Word 打开，点“另存为”，选“Word 文档 (*.docx)”，再上传新文件。",

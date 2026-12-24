@@ -661,15 +661,13 @@ class HardeningTests(Case):
         from packing_assistant.tools import packing
 
         self.assertTrue(self.upload(session_id="warm").json()["ok"])     # imports loaded, as on a running server
-        # Clause 4.7 asks for crates instead of stillages: that is where the search is
-        crates = b"\n".join(b"4.7 Panels shall be packed in timber crates." if line.startswith(b"4.7 ") else line for line in ITT.splitlines())
-        self.assertNotIn(b"stillage", crates)
+        # goods that are no flat panels go into the program's plain crates: that is where the search is
         wb = openpyxl.load_workbook(io.BytesIO(REV_A))
         ws = wb["materials"]
         row = [c.value for c in ws[2]]
         row[2], row[4] = 1, row[3]
         for i in range(300):
-            ws.append([f"X{i:04d}", row[1], *row[2:5], row[5] - i, *row[6:]])
+            ws.append([f"X{i:04d}", "Mullion bundle", *row[2:5], row[5] - i, 400, 300, *row[8:]])
         real, asked = packing._can_merge_uncached, []
 
         def slow(*args, **kwargs):
@@ -698,7 +696,7 @@ class HardeningTests(Case):
             t0 = time.monotonic()
             with self.assertRaises(web_link.Refusal) as caught:
                 web_link._locked_run("big", lambda: web_link._upload_job(
-                    "big", (".md", "t.md", crates), (".xlsx", "p.xlsx", big.getvalue()), "", ""))
+                    "big", (".md", "t.md", ITT), (".xlsx", "p.xlsx", big.getvalue()), "", ""))
             answered = time.monotonic() - t0
             self.assertEqual("timeout", caught.exception.code)
             self.assertTrue(released.wait(15), "the timed-out worker kept packing")
@@ -1150,11 +1148,20 @@ class PeopleTests(Case):
         # the same two files once more: what changed is still what changed since list A
         again = self.upload(tender=("tower.md", ITT), panel=("tower B.xlsx", REV_B), session_id="days").json()
         self.assertEqual((first, ["S2", "S3", "S4", "S6", "S7"]), (again["compared_with"]["job_id"], again["stale_statements"]))
-        # neither file is shared: only a run of the last hours counts as the same work
+        # neither file is shared: another project, also ten minutes later. The first client's figures stood in the second client's Word file
         fresh = (b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n")
-        self.assertIsNotNone(run(("new.md", fresh[0]), ("new.csv", fresh[1]), ""))
-        with patch.object(web_link, "SAME_WORK_S", -1):
-            self.assertIsNone(run(("newer.md", fresh[0] + b"\n4.2 Floor by floor.\n"), ("newer.csv", fresh[1] + b"Q2,3,3000,1500,200,400\n"), ""))
+        self.assertIsNone(run(("quay.md", fresh[0]), ("quay list.csv", fresh[1]), ""))
+        # both files revised and saved under the names of the revision
+        revised = (fresh[0] + b"\n4.2 Floor by floor.\n", fresh[1] + b"Q2,3,3000,1500,200,400\n")
+        self.assertIsNotNone(run(("quay_Addendum 1.md", revised[0]), ("quay list (rev B).csv", revised[1]), ""))
+        self.assertIsNone(run(("harbour.md", revised[0] + b"\n4.3 Dry.\n"), ("quay list rev C.csv", revised[1] + b"Q3,3,3000,1500,200,400\n"), ""))
+
+    def test_the_name_of_a_file_without_its_version(self) -> None:
+        for one, other, same in (("T1_Cecil_Street_Particular_Spec_Sec7.docx", "T1_Cecil_Street_Particular_Spec_Sec7_Addendum1.docx", True),
+                                 ("CS-CW-PS-001_RevA.xlsx", "CS-CW-PS-001 Rev B.xlsx", True), ("ITT v2 final.pdf", "ITT.pdf", True),
+                                 ("招标文件-修订版.docx", "招标文件.docx", True), ("清单 第2版.xlsx", "清单.xlsx", True),
+                                 ("T1_Cecil_Street_Spec.docx", "T2_Changi_Spec.docx", False), ("塔楼清单.xlsx", "裙楼清单.xlsx", False)):
+            self.assertEqual(same, web_link._work_name(one) == web_link._work_name(other), (one, web_link._work_name(one), web_link._work_name(other)))
 
     def test_two_jobs_with_files_of_the_same_name(self) -> None:
         def run(tender, panel, session, **more):
@@ -1175,11 +1182,13 @@ class PeopleTests(Case):
         self.assertNotIn("the tender", said.split(";")[0])
         # and run once more, with nothing changed at all: still not the hall
         self.assertEqual(other["job_id"], run(("tower.md", a), ("a.xlsx", REV_A), "types", container_type="45HQ")["compared_with"]["job_id"])
-        # a list that only has the name of an old one is another job, weeks later
+        # a list that only has the name of an old one is another job; a tender that only has the name of an old one is, weeks later
         fresh = b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n"
         run(("hall.md", b), ("panels.xlsx", REV_B), "weeks")
+        self.assertIsNone(run(("tower.md", fresh), ("panels.xlsx", REV_A), "weeks")["compared_with"])
         with patch.object(web_link, "SAME_WORK_S", -1):
-            self.assertIsNone(run(("tower.md", fresh), ("panels.xlsx", REV_A), "weeks")["compared_with"])
+            self.assertIsNone(run(("hall.md", fresh + b"\n"), ("levels.csv", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n"),
+                                  "weeks")["compared_with"])
 
     def test_a_tender_about_something_else_is_questioned(self) -> None:
         paint = b"# Painting of staircases\n\n1.1 Working hours are 08:00 to 18:00.\n\n1.2 Payment is due within 30 days.\n"

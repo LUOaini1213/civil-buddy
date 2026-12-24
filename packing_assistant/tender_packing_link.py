@@ -2693,16 +2693,23 @@ def heaviest_container(per_container: Sequence[Dict[str, Any]], container_type: 
             "max_gross_kg": round(cargo + tare, 1) if tare is not None else None, "containers": len(per_container)}
 
 
+def for_this_type(clause: Dict[str, Any], container_type: Optional[str]) -> bool:
+    """Whether a clause's limit per container is said of the planned type. "20GP containers with accessories shall not exceed 12 t"
+    is no limit for a 40HQ; a limit that names no type is for all of them (``limit_for``)."""
+    said, code = [str(x) for x in clause.get("limit_for") or []], str(container_type or "")
+    return not said or not code or any(x == code or (x.endswith(" ft") and x[:2] == code[:2]) for x in said)
+
+
 def container_cap(clauses: Sequence[Dict[str, Any]], container_type: str) -> Optional[Dict[str, Any]]:
     """The most cargo one container may carry under the tender's own limit, and the clause: {"max_cargo_kg", "limit_kg",
-    "cite"}. The lowest limit counts. A limit on the loaded container leaves the cargo what the empty container does not
+    "cite"}. The lowest limit said of this type counts. A limit on the loaded container leaves the cargo what the empty container does not
     weigh; so does one that does not say which it means (the stricter reading). Clauses with several figures are left
     to the person who reads them. None: no limit that can be used."""
     tare = container_tare_kg(container_type)
     caps = []
     for clause in clauses:
         limits = clause.get("limits_kg") or []
-        if "gross_mass" not in clause["kinds"] or len(limits) != 1 or clause.get("dense") or tare is None:
+        if "gross_mass" not in clause["kinds"] or len(limits) != 1 or clause.get("dense") or tare is None or not for_this_type(clause, container_type):
             continue
         cargo = limits[0] if clause.get("basis") == "cargo" else limits[0] - tare
         if cargo > 0:
@@ -2711,12 +2718,14 @@ def container_cap(clauses: Sequence[Dict[str, Any]], container_type: str) -> Opt
     return min(caps, key=lambda c: c["max_cargo_kg"], default=None)
 
 
-def plan_within(run_plan: Any, cap: Optional[Dict[str, Any]], packing_options: Optional[Dict[str, Any]],
-                upright: Optional[Dict[str, Any]] = None, **call: Any) -> Dict[str, Any]:
+def plan_within(run_plan: Any, cap: Optional[Dict[str, Any]], packing_options: Optional[Dict[str, Any]], **call: Any) -> Dict[str, Any]:
     """The loading plan; when its heaviest container is over the tender's limit, the plan with that limit kept instead
     (plan["load_limit"] says so, with the number of containers without it). Where no such plan is found - one panel alone
     is over the limit - the first plan stays, and the mass statement says that it is over (plan["limit_not_kept"]: why).
-    ``upright``: the stillage option for a plan in crates, to say beside it what the panels take standing up."""
+
+    plan["unit_limit"]: a limit per stillage, crate or lift, or a number of panels in each, that makes the count higher, with the
+    number of containers without it. One figure of the tender can turn 2 containers into 8, and it may have been meant for something
+    else (a pallet of sealant, an installation crane): the person must see which clause does it."""
     def heaviest(made: Dict[str, Any]) -> float:
         return max((float(c.get("cargo_kg") or 0) for c in made.get("per_container") or []), default=0.0)
 
@@ -2733,12 +2742,17 @@ def plan_within(run_plan: Any, cap: Optional[Dict[str, Any]], packing_options: O
         else:
             # one unit alone is over it, or the containers it takes are more than the program searches
             plan["limit_not_kept"] = "unit" if kept.get("can_fit") is True else "search"
-    if upright and not options.get("panel_stillage") and (plan.get("packaging_model") or {}).get("flat_panels"):
-        # the tender asks for crates, often with one panel in each: what the panels would take standing up is worth a question
+    frame = options.get("panel_stillage") or {}
+    if (frame.get("max_gross_kg") or frame.get("max_panels")) and (plan.get("packaging_model") or {}).get("kind") == "stillage":
         _checkpoint()
-        other = run_plan(**call, packing_options={**options, "panel_stillage": upright, **({"max_cargo_kg": cap["max_cargo_kg"]} if cap else {})})
-        if other.get("can_fit") is True and other["containers_used"] < plan["containers_used"] and (not cap or heaviest(other) <= cap["max_cargo_kg"]):
-            plan["upright_containers"] = other["containers_used"]
+        free = run_plan(**call, packing_options={**options, "panel_stillage": {**frame, "max_gross_kg": None, "max_panels": None},
+                                                 **({"max_cargo_kg": cap["max_cargo_kg"]} if cap else {})})
+        if free.get("can_fit") is True and free["containers_used"] < plan["containers_used"]:
+            # which of the two does it: the mass, when the units are filled to it, else the number of panels
+            by_count = frame.get("max_panels") and plan["packaging_model"].get("panels_per_unit") == frame["max_panels"]
+            why = frame.get("count_from") if by_count else frame.get("limit_from")
+            plan["unit_limit"] = {**(why or {}), "containers_without": free["containers_used"],
+                                  **({"max_panels": frame["max_panels"]} if by_count else {"limit_kg": frame.get("max_gross_kg")})}
     return plan
 
 
@@ -2771,6 +2785,28 @@ def list_totals(materials: Sequence[Dict[str, Any]], reading: Optional[Dict[str,
             "pieces": read.get("pieces") if read.get("pieces") is not None else pieces,
             "total_kg": round(float(read["total_kg"] if read.get("total_kg") is not None else mass), 1),
             "heaviest_panel_kg": heaviest[0] if heaviest else None, "heaviest_panel": heaviest[1] if heaviest else None, "unread": unread}
+
+
+def list_sample(materials: Sequence[Dict[str, Any]], reading: Optional[Dict[str, Any]] = None, most: int = 4) -> List[Dict[str, Any]]:
+    """A few rows of the list as the program read them, to hold against the file: the first two, the one with the most mass and the
+    last. A height taken for a thickness, a mass per m2 or the pieces of one floor show there at a glance, and nowhere else."""
+    from packing_assistant.tools.pack_ship_solve import _first_written, _weight_cell, cell_text
+
+    numbers = list((reading or {}).get("rows") or [])
+    rows = []
+    for i, m in enumerate(materials or []):
+        qty = _weight_cell(_first_written(m, "quantity", "数量", "qty"))
+        kg, total = (_weight_cell(_first_written(m, *names)) for names in (("weight_kg", "单重_kg"), ("total_weight_kg", "总重_kg")))
+        kg = total / qty if not kg and total and qty else kg
+        size = [_weight_cell(m.get(k)) for k in ("length_mm", "width_mm", "height_mm")]
+        if not qty or not kg or not all(size):
+            continue
+        rows.append({"row": numbers[i] if i < len(numbers) else None, "mark": cell_text(m.get("id") or m.get("name") or ""), "quantity": qty,
+                     "size_mm": sorted((float(x) for x in size), reverse=True), "weight_kg": round(float(kg), 1), "at": i, "mass": kg * qty})
+    if not rows:
+        return []
+    chosen = {r["at"] for r in [*rows[:2], max(rows, key=lambda r: r["mass"]), rows[-1]]}
+    return [{k: v for k, v in r.items() if k not in ("at", "mass")} for r in rows if r["at"] in chosen][:most]
 
 
 def totals_sentence(totals: Optional[Dict[str, Any]]) -> str:
@@ -2826,34 +2862,40 @@ def crates_wanted(clauses: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
             continue
         if _IN_CRATES_RE.search(text) and not _FRAME_WORD_RE.search(text) or not (_FRAME_WORD_RE.search(text) or _TREATED_RE.search(text)):
             out.append(clause)
-    return out
+    # the clause that says so first: "packed in crates" before "every crate shall be marked"
+    return sorted(out, key=lambda c: not _IN_CRATES_RE.search(c["text"]))
 
 
-def stillage_option(clauses: Sequence[Dict[str, Any]], panels_per_stillage: Optional[int] = None, *,
-                    anyway: bool = False) -> Optional[Dict[str, Any]]:
-    """What the planner is told about stillages: ``packing_options["panel_stillage"]``. Large flat panels travel standing in
-    frames, so that is how they are planned: when a clause asks for upright transport, stillages or A-frames, when a
-    person says how many panels one stillage holds, and also when the tender says nothing about the packing - the
-    program's crates, often with one panel in each, gave seven containers for thirty panels. None when the tender asks for
-    crates (``anyway``: the option all the same, for the count that stands beside the crates). Goods that are no flat
-    panels go into crates either way. The mass limit is the tender's own limit per stillage, crate, package or lift (the
-    lowest one), never the limit per container or panel."""
+def stillage_option(clauses: Sequence[Dict[str, Any]], panels_per_stillage: Optional[int] = None) -> Dict[str, Any]:
+    """What the planner is told about stillages: ``packing_options["panel_stillage"]``. Large flat panels travel standing up,
+    in steel frames or in timber crates, so that is how they are planned: also when the tender says nothing about the packing, and
+    also when it asks for crates (``holder``: only the word is another one). The program's plain crates with one or two panels in
+    each gave 46 containers where 14 are enough, and then a marking clause that says "crate" decided the count. Goods that are no
+    flat panels go into plain crates either way. The mass limit is the tender's own limit per stillage, crate, package or lift (the
+    lowest one), never the limit per container or panel. ``limit_from`` / ``count_from``: the clauses these two figures come from."""
     asking = [c for c in clauses if asks_for_stillages(c.get("unmodelled") or [])]
-    if not asking and panels_per_stillage is None and not anyway and crates_wanted(clauses):
-        return None
+    named_frames = any(not _is_quote(t) and re.search(r"stillages|A-frames|racks|steel frames", t) for c in asking for t in c["unmodelled"])
+    crates = [] if named_frames else crates_wanted(clauses)
     limits = [(kg, c) for c in clauses for noun, kg in c.get("package_pairs") or [] if noun not in _ONE_PANEL]
     limit, clause = min(limits, key=lambda pair: pair[0]) if limits else (None, None)
     counts = [c for c in clauses if c.get("max_panels")]
     fewest = min(counts, key=lambda c: c["max_panels"], default=None)
-    source = [_ref(clause)] if clause else [_refs(asking)] if asking else []
+    source = [_ref(clause)] if clause else [_refs(asking or crates[:1])] if asking or crates else []
     if fewest and _ref(fewest) not in source:
         source.append(_ref(fewest))
     if panels_per_stillage is not None:
         source.append(f"{panels_per_stillage} panels per stillage, given by a person")
     if not source:
         source.append("the tender does not say how the panels are packed")
-    return {"max_gross_kg": limit, "panels_per_stillage": panels_per_stillage,
-            **({"max_panels": fewest["max_panels"]} if fewest else {}), "source": "; ".join(source)}
+    where = lambda c: {"clause": c["clause"], "cite": _ref(c)}      # noqa: E731
+    return {"max_gross_kg": limit, "panels_per_stillage": panels_per_stillage, "holder": "crate" if crates else "stillage",
+            **({"limit_from": where(clause)} if clause else {}),
+            **({"max_panels": fewest["max_panels"], "count_from": where(fewest)} if fewest else {}), "source": "; ".join(source)}
+
+
+def unit_word(model: Optional[Dict[str, Any]]) -> str:
+    """What the panels of this plan stand in: "stillage", or "crate"."""
+    return str((model or {}).get("holder") or "stillage") if (model or {}).get("kind") == "stillage" else "crate"
 
 
 def _kg(value: Any) -> str:
@@ -2867,7 +2909,7 @@ def _kg(value: Any) -> str:
 def _packed(plan: Dict[str, Any]) -> Dict[str, Any]:
     """The number of stillages and, apart from them, of crates: a list with brackets has both."""
     model = plan.get("packaging_model") or {}
-    if model.get("kind") == "stillage" and model.get("units"):
+    if model.get("kind") == "stillage" and model.get("units") and unit_word(model) == "stillage":
         return {"stillages": model["units"], **({"crates": model["crates"]} if model.get("crates") else {})}
     return {"crates": plan.get("n_boxes")}
 
@@ -2888,8 +2930,8 @@ def _tare_words(model: Dict[str, Any]) -> str:
     """"430 kg for each empty stillage", "340 to 390 kg for each empty stillage (2,530 kg in all)"."""
     most, least, total = model.get("tare_kg_each"), model.get("tare_kg_each_min"), model.get("tare_kg_total")
     if least is None or least == most:
-        return f"{_kg(most)} kg for each empty stillage"
-    return f"{_kg(least)} to {_kg(most)} kg for each empty stillage" + (f" ({_kg(total)} kg in all)" if total else "")
+        return f"{_kg(most)} kg for each empty {unit_word(model)}"
+    return f"{_kg(least)} to {_kg(most)} kg for each empty {unit_word(model)}" + (f" ({_kg(total)} kg in all)" if total else "")
 
 
 #: "Crates shall be of new timber, strong enough for ...": a crate clause the strength row answers. Marking, opening,
@@ -2947,18 +2989,30 @@ def _not_complete(plan: Dict[str, Any], ctype: Optional[str], unit: str) -> str:
 
 def list_caveats(reading: Optional[Dict[str, Any]], limit: int = 4) -> Tuple[List[str], List[str]]:
     """What the count does not hold, from how the list was read: (left out, assumed). Left out: other sheets that look
-    like a list, rows with a mark or a quantity that were not planned. Assumed: "no quantity column: 1 piece per row"."""
+    like a list, rows with a mark or a quantity that were not planned. A floor heading, a note, a signature line and a row with
+    quantity 0 hold no goods: nothing is missing without them. Assumed: "no quantity column: 1 piece per row"."""
     from packing_assistant.tools.pack_ship_solve import cell_text
 
     read = reading or {}
     out = [f"sheet {cell_text(s.get('name'))} ({s.get('rows')} rows) was not read" for s in read.get("sheets_not_read") or []
            if s.get("looks_like_list")]
-    rows = read.get("rows_not_used") or []
+    rows = missing_rows(read)
     if rows:
         shown = "; ".join(f"row {r.get('row')}" + (f" {cell_text(r['mark'])}" if r.get("mark") else "") + (f" ({r['why']})" if r.get("why") else "")
                           for r in rows[:limit])
         out.append(f"{len(rows)} row{'s are' if len(rows) > 1 else ' is'} not in the plan: {shown}" + ("; ..." if len(rows) > limit else ""))
     return out, [str(a.get("text")).rstrip(".") for a in read.get("assumptions") or [] if a.get("text")]
+
+
+def _wants_flat(clause: Dict[str, Any]) -> bool:
+    """Whether the clause asks for the panels to travel lying flat: the planner only knows them standing."""
+    said = clause.get("unmodelled") or []
+    return bool(clause.get("laid_flat")) or ("laid flat" in said and "upright transport" not in said)
+
+
+def missing_rows(reading: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The rows of the list that were not used and may be goods (the reader says of each what it is: ``kind``)."""
+    return [r for r in (reading or {}).get("rows_not_used") or [] if isinstance(r, dict) and r.get("kind") in (None, "", "other")]
 
 
 def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], plan: Optional[Dict[str, Any]],
@@ -2973,7 +3027,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                                                               "securing", "handling", "crating", "delivery_sequence",
                                                                               "site_access", "storage", "logistics_plan_submission", "unplaced")}
     model = (plan or {}).get("packaging_model") or {}
-    unit = "stillage" if model.get("kind") == "stillage" else "crate"       # what the planner packed the panels in
+    # what the planner packed the panels in: they stand upright in stillages or, when the tender wants them, in crates (``stands``);
+    # goods that are no flat panels are in plain crates
+    unit, stands = unit_word(model), model.get("kind") == "stillage"
     packed = f"{unit}s and crates" if unit == "stillage" and model.get("crates") else f"{unit}s"
     unit_kg, unit_sure = heaviest_unit(plan if fits else None, totals)
     panel_kg = (totals or {}).get("heaviest_panel_kg")
@@ -3070,22 +3126,26 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         figures = {"containers_used": n, "container_type": ctype, "pieces": cons.get("pieces_in"),
                    "cargo_net_kg": cons.get("kg_in"), "panel_list": panel_list, **_packed(plan),
                    "can_fit": plan.get("can_fit")}
-        if model.get("panels_per_unit") and unit == "stillage":
+        if model.get("panels_per_unit") and stands:
             figures["panels_per_unit"] = model["panels_per_unit"]
         if not fits:
             # the number the search stopped at is no container count: it is not printed as one
             figures.pop("containers_used")
             figures["stopped_at"] = search.get("stopped_at") or n
-        left_out, assumed = list_caveats(((plan.get("parse") or {}).get("reading")))
+        read = (plan.get("parse") or {}).get("reading") or {}
+        left_out, assumed = list_caveats(read)
+        weighed = "gross" if read.get("weight_basis") == "gross" else "net"         # "G.W. (kg)" is no net weight in the reply either
+        if weighed == "gross":
+            figures["weight_basis"] = weighed
         where = f"{_cap(_ref(count_clause))}: t" if count_clause else "T"
         if not fits:
             # crates are left out of the containers: no count is stated, only why
             text = _placeholder("logistics", f"number of containers for the {cons.get('pieces_in')} items "
-                                             f"({_kg(cons.get('kg_in'))} kg net) of panel list {panel_list}: {no_fit_why}. "
+                                             f"({_kg(cons.get('kg_in'))} kg {weighed}) of panel list {panel_list}: {no_fit_why}. "
                                              "No count is stated until then")
             checks.append(_check("containers_used", count_clause, "gap", text, figures, "the plan is not complete", True))
         else:
-            text = (f"{where}he loading plan places the {cons.get('pieces_in')} items ({_kg(cons.get('kg_in'))} kg net) of panel list "
+            text = (f"{where}he loading plan places the {cons.get('pieces_in')} items ({_kg(cons.get('kg_in'))} kg {weighed}) of panel list "
                     f"{panel_list} in {n} x {ctype} container{'' if n == 1 else 's'}; every piece and kilogram "
                     + ("the program read" if left_out else "on the list")
                     + f" is in it ({cons.get('pieces_in')} pieces on the list, {cons.get('pieces_out')} in the plan).")
@@ -3093,9 +3153,12 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 text += f" {_cap(str(model['text']).strip().rstrip('.'))}."
             elif cons.get("pieces_in") and cons.get("pieces_in") == plan.get("n_boxes") and plan["n_boxes"] > (n or 0):
                 text += " The plan puts each panel in a crate of its own; stillages that hold several panels usually need fewer containers."
-            if plan.get("upright_containers"):
-                text += (f" Standing upright in stillages the panels would take about {plan['upright_containers']} x {ctype}: to plan that way, give the "
-                         "number of panels per stillage.")
+            bound = plan.get("unit_limit")
+            if bound:
+                text += (f" {_cap(str(bound.get('cite') or 'the tender'))} makes the count higher: "
+                         + (f"at most {bound['max_panels']} panel{'' if bound['max_panels'] == 1 else 's'} in each {unit}" if bound.get("max_panels") else
+                            f"no {unit} is loaded above {_kg(bound.get('limit_kg'))} kg")
+                         + f"; without it {bound['containers_without']} would be enough. Check that the clause means the loaded {unit}s.")
             held = plan.get("load_limit")
             if held:
                 fewer = held.get("containers_without")
@@ -3113,31 +3176,40 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 text += " " + _placeholder("logistics", note)
                 placeholder = True
             else:
-                upright = any(asks_for_stillages(c.get("unmodelled") or []) for c in handling)
-                if unit == "stillage" and not upright:
+                crated = crates_wanted(clauses) if stands and unit == "crate" else []
+                upright = bool(crated) or any(asks_for_stillages(c.get("unmodelled") or []) for c in handling)
+                if stands and not upright:
                     # no clause asks for it: that the panels stand in frames is a choice, and it decides the count
-                    crated = crates_wanted(clauses)
-                    figures["packaging_open"] = [{"clause": c.get("clause"), "cite": c.get("cite")} for c in crated] or True
-                    text += " " + _placeholder("the packing designer", (
-                        f"{_refs(crated)} speak{'s' if len(crated) == 1 else ''} of crates, and the panels are planned standing in stillages because the number "
-                        "of panels per stillage was given. Confirm that stillages are accepted" if crated else
-                        "no clause says how the panels are packed, so the program stands them in stillages, the usual way for large flat panels. Confirm that")
-                        + ", and the stillage (size, own mass, panels per stillage), before the count is used")
+                    figures["packaging_open"] = True
+                    text += " " + _placeholder("the packing designer", "no clause says how the panels are packed, so the program stands them in stillages, the "
+                                               "usual way for large flat panels. Confirm that, and the stillage (size, own mass, panels per stillage), before "
+                                               "the count is used")
                     status, note = "partial", "the planner's own stillage; no clause asks for it"
+                elif crated and not unmodelled_packing:
+                    text += " " + _placeholder("the packing designer", f"{_ref(crated[0])} speaks of crates. The panels are planned "
+                                               "standing upright in crates of the program's own size: confirm the crate (size, own mass, panels per crate) before "
+                                               "the count is used")
+                    status, note = "partial", f"the planner's own crate, not a design for {_ref(crated[0])}"
+                    figures["reason"] = "packaging"
+                elif not stands and not unmodelled_packing:
+                    text += " " + _placeholder("the packing designer", f"these goods are planned in the program's own simple crates ({plan.get('n_boxes')} crates, "
+                                               f"listed in {PLAN_FILE}); confirm the packing before the count is used")
+                    status, note = "partial", "the planner's own crates"
+                    figures["reason"] = "packaging"
                 if unmodelled_packing:
                     refs = _refs(handling)
-                    if unit == "stillage" and not upright:
+                    if stands and not upright:
                         text += " " + _placeholder("the packing designer", f"confirm what {refs} asks for ({', '.join(stillage_words)}); it is not modelled")
-                    elif unit == "stillage":
-                        text += " " + _placeholder("the packing designer", f"confirm the stillage (size, own mass, panels per stillage) and what "
+                    elif stands:
+                        text += " " + _placeholder("the packing designer", f"confirm the {unit} (size, own mass, panels per {unit}) and what "
                                                    f"else {refs} asks for ({', '.join(stillage_words)}) before the count is used - the "
-                                                   "stillage is the planner's assumption")
+                                                   f"{unit} is the planner's assumption")
                     else:
                         text += (f" The count rests on the planner's own crate model ({plan.get('n_boxes')} crates, {len(types)} crate "
                                  f"type{'s' if len(types) != 1 else ''}, listed in {PLAN_FILE}); "
                                  + _placeholder("logistics", f"re-confirm the count once the packaging of {refs} "
                                                              f"({', '.join(stillage_words)}) is sized - it is not modelled"))
-                    status, note = "partial", (f"the planner's own stillage, not a design for {refs}" if unit == "stillage" else
+                    status, note = "partial", (f"the planner's own {unit}, not a design for {refs}" if stands else
                                                f"crate model, not the packaging {refs} asks for")
                 if not count_clause:
                     # the type came from the request or the default, not from a clause the count could satisfy
@@ -3150,9 +3222,23 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                     figures["reason"] = "tare_unclear"
                 if assumed and status == "covered":
                     status, note = "partial", "the list was read with an assumption"
+                rules = [c for c in clauses if c.get("load_rules")]
+                if rules:
+                    # a number for one container or one stillage that the plan does not keep: named beside the count, never passed over
+                    figures["load_rules"] = [{"clause": c["clause"], "cite": _ref(c)} for c in rules]
+                    text += " " + _placeholder("logistics", "the program did not use this in the plan, check the count against it: "
+                                               + "; ".join(f"{_ref(c)}: \"{_quote(' '.join(c['load_rules']), 240)}\"" for c in rules[:4])
+                                               + (f"; and {len(rules) - 4} more" if len(rules) > 4 else ""))
+                    status, note = ("partial", "a loading rule of the tender is not in the plan") if status == "covered" else (status, note)
+            flat = [c for c in clauses if stands and _wants_flat(c)]
             figures["reason"] = ("left_out" if left_out else "no_clause" if not count_clause else "type_changed" if placeholder else
                                  "packaging" if unmodelled_packing and not figures.get("packaging_open") else figures.get("reason") or ("assumed" if assumed else None)
                                  or ("packaging_open" if figures.get("packaging_open") else None))
+            if flat:
+                figures["reason"] = "laid_flat"
+                status, note, placeholder = "gap", "the tender wants the panels lying flat", True
+                text += " " + _placeholder("the packing designer", f"{_refs(flat)} asks for the panels to lie flat. The program only plans them standing upright, "
+                                           "so this count does not answer the clause: a person plans it")
             if left_out:
                 status, note, placeholder = "human_required", "part of the panel list is not in the count", True
                 text += " " + _placeholder("logistics", "the count leaves out part of the panel list: " + "; ".join(left_out))
@@ -3179,6 +3265,14 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         heaviest = {"container_no": mass["heaviest_container_no"]}
         cargo, tare, gross = mass["max_cargo_kg"], mass["container_tare_kg"], mass["max_gross_kg"]
         figures = {"limit_kg": limits[0] if len(limits) == 1 else limits, "limit_basis": basis, **mass}
+        if not for_this_type(clause, ctype):
+            said = ", ".join(str(x) for x in clause["limit_for"])
+            checks.append(_check("gross_mass", clause, "covered",
+                                 f"{_cap(_ref(clause))} limits {said} containers to {' / '.join(_kg(x) for x in limits)} kg. The plan uses {ctype} containers "
+                                 "and none of those, so this limit does not come into it.",
+                                 {"limit_kg": figures["limit_kg"], "limit_for": said, "container_type": ctype, "reason": "other_type"},
+                                 "a limit for another container type", False))
+            continue
         if len(limits) != 1 or tare is None or clause.get("dense"):
             why = (("several mass figures in one clause: " + ", ".join(_kg(x) for x in limits)) if len(limits) != 1 else
                    f"no tare for {ctype}" if tare is None else
@@ -3211,14 +3305,14 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         margin = round(limit - compared, 1)
         figures["margin_kg"] = margin
         text = head + f" That is {_kg(margin)} kg under the limit" + (" (compared as gross, the stricter reading, because the clause does not say)" if basis == "unstated" else "") + "."
-        if unmodelled_packing or unit == "stillage":
+        if unmodelled_packing or stands:
             refs = _refs(handling)
-            if unit == "stillage":
+            if stands:
                 # the frames are in the figure, with a mass the planner assumed
                 text += " " + _placeholder("logistics", f"the plan counts {_tare_words(model)}, which is "
                                                         "an assumption, and no dunnage; confirm both against the "
                                                         f"{_kg(margin)} kg margin before the VGM is signed")
-                note = "within the limit by the plan's figures; the mass of the empty stillages is assumed"
+                note = f"within the limit by the plan's figures; the mass of the empty {unit}s is assumed"
             else:
                 text += " " + _placeholder("logistics", f"the mass of the packaging of {refs} and of dunnage is not included; confirm it fits "
                                                         f"within the {_kg(margin)} kg margin before the VGM is signed")
@@ -3228,7 +3322,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             text += " Dunnage and lashing material are not included; the shipper's signed VGM governs."
             checks.append(_check("gross_mass", clause, "covered", text, figures, "per-container figure within the limit", False))
 
-    if not by_kind["gross_mass"]:
+    if not any(for_this_type(c, ctype if fits else None) for c in by_kind["gross_mass"]):
         # no container mass limit read: said so, never silence (a limit worded otherwise is also in an unplaced row)
         figures: Dict[str, Any] = {"limit_kg": None}
         known_gross = ""
@@ -3265,11 +3359,13 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         pairs = clause.get("package_pairs") or [(subject, x) for x in limits]
         # with stillages and crates in one plan: a limit per crate is about the crates, one per stillage about the stillages,
         # one per package or lift about the heavier of the two
-        crate_kg = model.get("heaviest_crate_kg") if unit == "stillage" else None
+        crate_kg = model.get("heaviest_crate_kg") if stands else None
 
         def heaviest_of(noun: str) -> Tuple[Optional[float], str]:
-            if not crate_kg or not unit_kg or noun in ("stillage", "A-frame", "frame", "rack"):
+            if not crate_kg or not unit_kg or noun in ("stillage", "A-frame", "frame", "rack", "cage", "trolley"):
                 return unit_kg, unit
+            if unit == "crate":
+                return max(crate_kg, unit_kg), unit
             return (crate_kg, "crate") if noun == "crate" or crate_kg > unit_kg else (unit_kg, unit)
 
         about, about_word = max((heaviest_of(noun) for noun, _kg_ in pairs if noun not in _ONE_PANEL), key=lambda h: h[0] or 0, default=(unit_kg, unit))
@@ -3284,6 +3380,11 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         if about:
             known.append(f"the heaviest {about_word} of the plan weighs {unit_sure + ' ' if unit_sure else ''}{_kg(about)} kg "
                          f"(the planner's own {about_word}, not a design)")
+        lifted = [kg for noun, kg in pairs if noun == "lift"]
+        if lifted and about and not over:
+            # "including the lifting gear": 36 kg are not enough for slings and a spreader beam
+            figures["left_for_gear_kg"] = round(min(lifted) - about, 1)
+            known.append(f"slings, spreader and hook are not in that figure, and {_kg(figures['left_for_gear_kg'])} kg are left for them")
         checks.append(_check("per_package_limit", clause, "gap" if over else "human_required",
                              _placeholder("the packing designer",
                                           f"{_ref(clause)} limits each {subject} to {' / '.join(_kg(x) + ' kg' for x in limits)}. "
@@ -3315,8 +3416,8 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         words = ", ".join(clause.get("unmodelled") or [])
         frame = next((re.sub(r"s(?=$| \()", "", w) for w in clause.get("unmodelled") or []
                       if not w.startswith('"') and re.search(r"stillages|A-frames|racks|steel frames", w)), "")
-        if unit == "stillage":
-            why = ("The plan stands the panels upright in stillages of its own size, which is an assumption and not a design; nothing stands on "
+        if stands:
+            why = (f"The plan stands the panels upright in {unit}s of its own size, which is an assumption and not a design; nothing stands on "
                    "top of them. Protection of the panels is not checked")
         else:
             why = ("Not modelled: " + (f"the planner has no {frame} size, tare or capacity, and " if frame else "the planner ")
@@ -3327,7 +3428,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
             figures.update(max_panels=most, panels_per_unit=held)
             why += f". The plan puts at most {held} in each"
             if held > most:
-                status, note = "gap", "more panels in one stillage than the clause allows"
+                status, note = "gap", f"more panels in one {unit} than the clause allows"
+        if stands and _wants_flat(clause):
+            status, note = "gap", "the plan stands the panels upright"
         checks.append(_check("handling", clause, status, _placeholder("logistics", f"{words} ({_ref(clause)}). {why}"), figures, note, True))
     for clause in by_kind["delivery_sequence"]:
         figures = {"rows_per_container": _rows_per_container(plan) if solved else None, "loads": _loads(plan, rows=True) if solved else None}
@@ -3710,6 +3813,7 @@ _FIGURE_LABEL = {
     "max_panels": "at most {} allowed",
     "stillages": "{} stillages", "heaviest_panel_kg": "heaviest panel {} kg", "heaviest_unit_kg": "heaviest packed unit about {} kg",
     "heaviest_unit": "it is a {}",
+    "limit_for": "limit for {}", "left_for_gear_kg": "{} kg left for the lifting gear", "weight_basis": "{} weight in the list",
     "with_approval_only": "{} only with approval", "vehicle_limit_kg": "vehicle limit {} kg", "access_terms": "{}", "limit_per": "per {}",
     "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
     "crates": "{} crates", "limit_kg": "limit {} kg", "limit_basis": "limit on {} mass",
@@ -3732,7 +3836,7 @@ def _figure_value(key: str, value: Any) -> str:
 
 
 #: figures for programs: a fingerprint and a code. They decide what must be checked again; nobody reads them
-_NOT_PRINTED = ("loads", "reason", "packaging_open")
+_NOT_PRINTED = ("loads", "reason", "packaging_open", "load_rules")
 
 
 def counted(words: str, value: Any) -> str:
@@ -3967,10 +4071,10 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
     _checkpoint()
     stillage = stillage_option(clauses, panels_per_stillage)
     if decision["type"]:
-        options = {**({"panel_stillage": stillage} if stillage else {}),
+        options = {"panel_stillage": stillage,
                    **({"no_stacking": True} if any("no stacking" in (c.get("unmodelled") or []) for c in clauses) else {}),
                    "keep_upright": True}
-        plan = plan_within(run_plan, container_cap(clauses, decision["type"]), options, None if stillage else stillage_option(clauses, anyway=True),
+        plan = plan_within(run_plan, container_cap(clauses, decision["type"]), options,
                            file_path=str(table), container_type=decision["type"], lang="en")
     solved = bool(plan and plan.get("ok") and plan.get("source") == "solver")
     reading = ((plan or {}).get("parse") or {}).get("reading") or listed.get("reading") or {}
@@ -3996,10 +4100,11 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
         # clauses under a packing / transport / delivery heading that no statement answers, with their text
         "clauses_not_used": not_used,
         "panel_list_totals": totals,
+        "panel_list_sample": list_sample(listed.get("materials") or [], reading),
         "stillage_request": stillage,
         "plan": ({**{k: plan.get(k) for k in ("container_type", "containers_used", "n0", "can_fit", "n_boxes", "utilization",
                                              "weight_utilization", "mid50", "per_container", "conservation", "structure")},
-                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search", "load_limit", "limit_not_kept", "upright_containers") if k in plan}}
+                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search", "load_limit", "limit_not_kept", "unit_limit") if k in plan}}
                  if solved else None),
         "plan_refusal": None if solved else {k: (plan or {}).get(k) for k in ("source", "error", "detail", "needs_human")} if plan else
                         {"source": "not_run", "error": "container_type_undecided", "detail": decision["reason"]},
@@ -4060,7 +4165,7 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
 
 #: what the reader says about the list besides its columns (tools/table_mapper.py, the parse's ``reading``)
 _READING_KEYS = ("sheet", "sheets_not_read", "rows_used", "pieces", "total_kg", "rows_not_used", "assumptions", "problems",
-                 "unread_columns_digest")
+                 "unread_columns_digest", "weight_basis")
 
 
 def _unread_columns(columns: Sequence[str], solved: bool, plan: Optional[Dict[str, Any]]) -> str:
@@ -4077,7 +4182,7 @@ def _plan_sentence(plan: Optional[Dict[str, Any]], decision: Dict[str, Any], sol
     if solved and plan and plan.get("can_fit") is True:
         return f"Plan {plan.get('containers_used')} x {plan.get('container_type')} ({decision['reason'].rstrip('.')})."
     if solved and plan:
-        unit = "stillage" if (plan.get("packaging_model") or {}).get("kind") == "stillage" else "crate"
+        unit = unit_word(plan.get("packaging_model"))
         return f"No complete plan, so no count or mass is stated: {_not_complete(plan, plan.get('container_type'), unit)}."
     if not decision["type"]:
         # on the page the box is there to choose in; a typed request says it in words

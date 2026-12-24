@@ -510,8 +510,17 @@ def _load_record(path: Path) -> Dict[str, Any]:
     return record if isinstance(record, dict) else {}
 
 
-#: An earlier run that shares neither file with the new one is compared with it only when it is this recent (seconds).
+#: An earlier run that shares only the name of its tender with the new one is the same work only when it is this recent (seconds).
 SAME_WORK_S = 12 * 3600
+#: what a file name says about the version and not about the work: "Spec_Sec7_Addendum1.docx" is "Spec_Sec7.docx" revised
+_VERSION_WORDS = re.compile(r"(?i)(?<![a-z])rev(?:ision|ised)?\s*[a-z]?(?![a-z])|(?<![a-z])(?:ver(?:sion)?|v|add(?:endum|enda)?|amend(?:ment|ed)?|final|draft|copy|new|old|updated?|issue|"
+                            r"for\s+tender)(?![a-z])\s*[a-z]?(?![a-z])|副本|修订版?|修改版?|更新版?|最终版?|终稿|初稿|新版?|旧版?|第?[一二三四五六七八九十\d]+(?:版|稿|次)|补遗|答疑")
+
+
+def _work_name(name: Any) -> str:
+    """The name of a file without its version: "T1 Particular Spec Sec 7 (Addendum 1).docx" and "T1 Particular Spec Sec 7.docx" are one."""
+    stem = re.sub(r"[_\-.()（）\[\]\s]+", " ", Path(str(name or "")).stem)
+    return re.sub(r"[\W\d_]+", "", _VERSION_WORDS.sub(" ", stem)).lower()
 
 
 def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str, Tuple[Path, str]]] = None,
@@ -522,7 +531,9 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
 
     ``files``: the tender and the panel list of the new run, each with the name its owner gave it; ``container_type`` and
     ``panels_per_stillage``: what a person chose for it. On one's own computer a session goes on for weeks and holds
-    several jobs: a run of the same tender comes first, a run that shares neither file only when it is a few hours old."""
+    several jobs. A run that shares neither the tender nor the list is another job, also when it is ten minutes old: compared
+    with it, the second client's Word file held the first client's file name and figures, and "take out of your reply" what the
+    first tender had asked for."""
     from packing_assistant.tender_packing_link import LINK_FILE
 
     def chosen_otherwise(record: Dict[str, Any]) -> bool:
@@ -546,7 +557,10 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
 
     def shares(record: Dict[str, Any], role: str, by_name: bool = False) -> bool:
         old = (record.get("inputs") or {}).get(role) or {}
-        return (files[role][1] == (old.get("original_name") or old.get("name"))) if by_name else old.get("sha256") == digests[role]
+        if not by_name:
+            return old.get("sha256") == digests[role]
+        before, now = str(old.get("original_name") or old.get("name") or ""), files[role][1]
+        return before == now or bool(_work_name(now)) and _work_name(before) == _work_name(now)
 
     def recent(path: Path) -> bool:
         return time.time() - path.stat().st_mtime < SAME_WORK_S
@@ -558,9 +572,9 @@ def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str,
     if same and earlier[0][0] == same[0] and not chosen_otherwise(earlier[0][1]):
         work = next((p for p, r in others if shares(r, "tender") or shares(r, "tender", True)), None)
         return work or same[0]
-    # the tender's own bytes say most, then its name; a list found by its name alone is the same work only for a while
-    for fits in (lambda p, r: shares(r, "tender"), lambda p, r: shares(r, "tender", True), lambda p, r: shares(r, "panel_list"),
-                 lambda p, r: shares(r, "panel_list", True) and recent(p), lambda p, r: recent(p)):
+    # the bytes of either file say most; then both names; a tender found by its name alone ("tender.docx") only for a while
+    for fits in (lambda p, r: shares(r, "tender"), lambda p, r: shares(r, "panel_list"),
+                 lambda p, r: shares(r, "tender", True) and shares(r, "panel_list", True), lambda p, r: shares(r, "tender", True) and recent(p)):
         found = next((p for p, r in earlier if fits(p, r)), None)
         if found:
             return found

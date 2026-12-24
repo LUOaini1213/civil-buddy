@@ -39,7 +39,8 @@ _ASKS_ZH = {"A-frame stillages": "A 字架", "steel stillages": "钢架", "uprig
             "steel racks": "钢架", "laid flat": "平放", "not laid flat": "不得平放", "no upright transport": "不得竖直运输",
             "stacking rules": "叠放要求", "protective film": "贴保护膜", "padding / edge protection": "垫条或护角", "protection": "防护",
             "no A-frame stillages": "不得使用 A 字架", "stillages": "专用架", "A-frames": "A 字架", "steel frames": "钢架", "racks": "架子"}
-_NOUN_ZH = {"stillage": "架", "A-frame": " A 字架", "frame": "架", "rack": "架", "crate": "箱", "lift": "吊次", "panel": "板块", "piece": "单件", "package": "包装件", "pallet": "托盘"}
+_NOUN_ZH = {"stillage": "架", "A-frame": " A 字架", "frame": "架", "rack": "架", "crate": "箱", "lift": "吊次", "panel": "板块", "piece": "单件", "package": "包装件", "pallet": "托盘",
+            "cage": "笼架", "trolley": "推车"}
 _FIELD = {
     "en": {"name": "panel name or mark", "id": "panel mark", "quantity": "quantity", "weight_kg": "weight", "total_weight_kg": "total weight",
            "length_mm": "length", "width_mm": "width", "height_mm": "thickness"},
@@ -135,6 +136,24 @@ def _plural(n: Any, one: str, many: str = "") -> str:
 
 def _dicts(value: Any) -> List[Dict[str, Any]]:
     return [x for x in value if isinstance(x, dict)] if isinstance(value, (list, tuple)) else []
+
+
+def clause_text(s: Dict[str, Any], record: Dict[str, Any]) -> str:
+    """The words of the clause a statement answers. Found by the clause's own fingerprint: two sections can both have a
+    clause 1.2, and looked up by number a row about site hours showed the words of the container clause."""
+    clauses = _dicts(record.get("clauses"))
+    for key, mine in (("sha256", s.get("clause_sha256")), ("clause", s.get("clause"))):
+        found = next((str(c.get("text") or "") for c in clauses if mine and c.get(key) == mine), "")
+        if found:
+            return found
+    return ""
+
+
+def _own_words(text: str) -> str:
+    """A clause without its number and its table bars."""
+    text = re.sub(r"\s*\|\s*", " | ", re.sub(r"\s+", " ", str(text or ""))).strip(" |")
+    return re.sub(r"^\s*(?:第[一二三四五六七八九十百]+[章条]\s*)?(?:(?:Clause|Section)\s+)?(?:[A-Z]?[0-9][0-9.]*(?:\s*[（(][0-9a-z]+[)）])*|[（(][0-9a-z一二三四五六七八九十]{1,3}[)）])"
+                  r"(?![0-9A-Za-z%])(?:\s*\|)?[\s:：.、]*", "", text).strip()
 
 
 def _short(text: Any, limit: int) -> str:
@@ -281,7 +300,22 @@ def _units(reading: Dict[str, Any], lang: str) -> List[str]:
     return out
 
 
+def sample_lines(record: Dict[str, Any], lang: str) -> List[str]:
+    """"CW-01: 8 pieces, 3,900 x 1,500 x 200 mm, 412.5 kg each": a few rows as the program read them, to hold against the file."""
+    out = []
+    for r in _dicts(record.get("panel_list_sample")):
+        size = " x ".join(_exact(x) for x in r.get("size_mm") or [])
+        mark, row = _short(r.get("mark"), 40), r.get("row")
+        if lang == "en":
+            out.append(f"{mark}{f' (row {row})' if row else ''}: {_plural(r.get('quantity'), 'piece')}, {size} mm, {_exact(r.get('weight_kg'))} kg each")
+        else:
+            out.append(f"{mark}{f'（第 {row} 行）' if row else ''}：{_exact(r.get('quantity'))} 件，{size} mm，每件 {_exact(r.get('weight_kg'))} kg")
+    return out
+
+
 def reading_block(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang: str) -> Dict[str, Any]:
+    from packing_assistant.tender_packing_link import missing_rows
+
     en = lang == "en"
     r = _reading(record, plan)
     facts: List[List[str]] = []
@@ -336,6 +370,8 @@ def reading_block(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang: 
             problems = ["The list has a header but no panel rows." if en else "清单只有表头，没有板块行。"]
     return {"facts": facts, "rows_not_used": _capped(not_used, lang), "assumptions": _capped(assumed, lang),
             "problems": _capped(problems, lang),
+            "sample": sample_lines(record, lang), "rows_missing": len(missing_rows(r)),
+            "to_check": sum(1 for a in _dicts(r.get("assumptions")) if a.get("check")),
             "sheets_like_list": [_short(s.get("name"), 40) for s in _dicts(r.get("sheets_not_read")) if s.get("looks_like_list")],
             "columns_not_read": unread, "pieces": _num(r.get("pieces")), "total_kg": _num(r.get("total_kg"))}
 
@@ -350,7 +386,7 @@ def _mass_line(record: Dict[str, Any], lang: str) -> Tuple[str, bool]:
     seen, unsure, over = None, [], False
     for s in record.get("statements") or []:
         f = s.get("figures") or {}
-        if s.get("kind") != "gross_mass":
+        if s.get("kind") != "gross_mass" or f.get("reason") == "other_type":
             continue
         gross, cargo, limit = _num(f.get("max_gross_kg")), _num(f.get("max_cargo_kg")), _num(f.get("limit_kg"))
         seen = gross if gross is not None else seen
@@ -374,7 +410,7 @@ def _mass_line(record: Dict[str, Any], lang: str) -> Tuple[str, bool]:
     if seen is not None and unsure:
         return (f", heaviest container {fmt(seen)} kg{ask}" if en else f"，最重的一柜总重 {fmt(seen)} kg{ask}"), over
     if seen is not None:
-        return (f", heaviest container {fmt(seen)} kg (no limit was found in the tender)" if en else
+        return (f", heaviest container {fmt(seen)} kg (no limit per container was found in the tender)" if en else
                 f"，最重的一柜总重 {fmt(seen)} kg（招标文件里没有认出每柜限重）"), False
     return "", False
 
@@ -418,6 +454,11 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
             return {"text": text, "tone": "stop",
                     "next": f"Do not use this count: {fmt(packed)} pieces are in the plan, {fmt(pieces)} are on the list." if en else
                             f"这个柜数不能用：清单有 {fmt(pieces)} 件，排进去的只有 {fmt(packed)} 件。"}
+        count_row = next((s for s in record.get("statements") or [] if s.get("kind") == "containers_used"), {})
+        if (count_row.get("figures") or {}).get("reason") == "laid_flat":
+            return {"text": text, "tone": "stop",
+                    "next": "Do not use this count: the tender wants the panels lying flat, and the program only plans them standing upright. A person plans this one."
+                    if en else "这个柜数不能用：招标文件要求板块平放，程序只会按竖放来排。这一单要由人来排。"}
         if unmet:
             rows = [f"{s.get('id')} ({clause_name(s, 'en')})" if en else f"{s.get('id')}（{clause_name(s, 'zh')}）" for s in unmet]
             return {"text": text, "tone": "stop",
@@ -426,10 +467,26 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
             return {"text": text, "tone": "warn",
                     "next": "No packing or transport clause was found in this tender. Is it the right file, or the right chapter? The count rests on "
                             "the program's own packing alone." if en else "这份招标文件里没有找到包装或运输条款。是不是传错了文件，或者缺了那一章？下面的柜数只按程序自己的包装方式算。"}
-        if reading["problems"] or reading["rows_not_used"] or reading["sheets_like_list"]:
+        if reading["problems"] or reading["rows_missing"] or reading["sheets_like_list"]:
             return {"text": text, "tone": "warn",
                     "next": "Part of your file is not in this result. See “Read from the list” below before you use the count." if en else
                             "你的文件有一部分没有算进去。用这个柜数之前，先看下面“从清单读到的内容”。"}
+        if reading["to_check"]:
+            return {"text": text, "tone": "warn",
+                    "next": "Check the list first: the program had to assume something that can change the count, see “Assumed” below." if en else
+                            "先核对清单：有的地方程序是假设的，会影响柜数，见下面“程序的假设”。"}
+        bound = made.get("unit_limit") or {}
+        if _num(bound.get("containers_without")) and _num(count) and 2 * _num(bound["containers_without"]) <= _num(count):
+            return {"text": text, "tone": "warn",
+                    "next": f"One clause decides this count: without {clause_name(bound, 'en')} {_plural(bound['containers_without'], 'container')} would be enough. "
+                            "Read that clause first, see “What the count rests on”." if en else
+                            f"这个柜数是一条条款决定的：没有{clause_name(bound, 'zh')}的话，{fmt(bound['containers_without'])} 个柜就够。先看一遍这一条，见“柜数的依据”。"}
+        rules = _dicts((count_row.get("figures") or {}).get("load_rules"))
+        if rules:
+            return {"text": text, "tone": "warn",
+                    "next": f"{', '.join(clause_name(c, 'en') for c in rules[:4])} {'set' if len(rules) > 1 else 'sets'} a number the program did not use. Check the "
+                            "count against it, see “What the count rests on”." if en else
+                            f"{'、'.join(clause_name(c, 'zh') for c in rules[:4])}里有程序没有用到的数字。请对照它核对柜数，见“柜数的依据”。"}
         return {"text": text, "tone": "ok",
                 "next": (f"This is a draft. {_plural(n, 'point needs', 'points need')} a person, see the table." if en else
                          f"这是草稿。有 {n} 条要由人来定，见下表。") if n else ("This is a draft." if en else "这是草稿。")}
@@ -498,52 +555,110 @@ def _tare(model: Dict[str, Any], lang: str) -> str:
     return f"{_exact(least)} 到 {_exact(most)} kg"
 
 
+def _limit_line(made: Dict[str, Any], lang: str) -> str:
+    """The tender's limit per container, where it decides the count: it is money."""
+    held = made.get("load_limit") or {}
+    if not held.get("limit_kg"):
+        return ""
+    fewer, used = _num(held.get("containers_without")), _num(made.get("containers_used"))
+    more = fewer is not None and used is not None and fewer < used
+    return (f"Every container is kept within the {_exact(held['limit_kg'])} kg of {clause_name(held, 'en')}"
+            + (f"; without that limit {_plural(fewer, 'container')} would be enough." if more else ".") if lang == "en" else
+            f"每柜都按{clause_name(held, 'zh')}的上限 {_exact(held['limit_kg'])} kg 来装" + (f"；不守这个上限的话 {fmt(fewer)} 个柜就够。" if more else "。"))
+
+
+def _unit_limit_line(made: Dict[str, Any], lang: str) -> str:
+    """The limit per stillage, crate or lift that makes the count higher, with its clause: it may have been meant for something else."""
+    bound = made.get("unit_limit") or {}
+    fewer = _num(bound.get("containers_without"))
+    if fewer is None:
+        return ""
+    unit, most = _holder((made.get("packaging_model") or {})), _num(bound.get("max_panels"))
+    if lang == "en":
+        said = f"at most {_plural(most, 'panel')} in each {unit[0]}" if most else f"no {unit[0]} above {_exact(bound.get('limit_kg'))} kg"
+        return (f"{_cap(clause_name(bound, 'en'))}: {said}. Without it {_plural(fewer, 'container')} would be enough. Check that the clause means the loaded {unit[0]}s.")
+    said = f"每{unit[1]}最多 {fmt(most)} 块" if most else f"每{unit[1]}不超过 {_exact(bound.get('limit_kg'))} kg"
+    return f"{clause_name(bound, 'zh')}：{said}。没有这一条的话，{fmt(fewer)} 个柜就够。请核对这一条说的是不是装好板块的{unit[1]}。"
+
+
+def _holder(model: Dict[str, Any]) -> Tuple[str, str]:
+    """What the panels stand in: ("stillage", "架") or ("crate", "箱")."""
+    return ("crate", "箱") if model.get("kind") != "stillage" or model.get("holder") == "crate" else ("stillage", "架")
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def basis_lines(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang: str) -> List[str]:
+    """What the count rests on, one line for each reading of the tender that steers it, with the clause's own words: a person sees
+    in ten seconds whether the program understood the few sentences that matter."""
+    en, made = lang == "en", record.get("plan") or {}
+    if made.get("can_fit") is not True:
+        return [x for x in (packaging_line(record, plan, lang),) if x]
+    decision = record.get("container") or {}
+    count = next((s for s in _dicts(record.get("statements")) if s.get("kind") == "containers_used"), {})
+
+    def said(place: Dict[str, Any], limit: int = 160) -> str:
+        words = _short(_own_words(clause_text(place, record)), limit)
+        return (f" “{words}”" if en else f"“{words}”") if words else ""
+
+    ctype = made.get("container_type")
+    if decision.get("source") == "tender_clause" and count.get("clause"):
+        lines = [f"{ctype} comes from {clause_name(count, 'en')}:{said(count)}" if en else f"柜型 {ctype} 来自{clause_name(count, 'zh')}：{said(count)}"]
+    elif decision.get("source") == "request":
+        lines = [f"{ctype} is the type you chose." if en else f"柜型 {ctype} 是你选的。"]
+    else:
+        lines = [f"No container type was recognised in the tender, so {ctype} is assumed." if en else f"没有在招标文件里认出柜型，先按 {ctype} 算。"]
+    lines.append(packaging_line(record, plan, lang))
+    for line, place in ((_unit_limit_line(made, lang), made.get("unit_limit")), (_limit_line(made, lang), made.get("load_limit"))):
+        lines.append(line + said(place) if line and place else line)
+    for place in _dicts((count.get("figures") or {}).get("load_rules"))[:4]:
+        lines.append(f"Not used in the count, check it yourself: {clause_name(place, 'en')}.{said(place)}" if en else
+                     f"柜数没有用到这一条，请自己核对：{clause_name(place, 'zh')}。{said(place)}")
+    return [x for x in lines if x]
+
+
 def packaging_line(record: Dict[str, Any], plan: Optional[Dict[str, Any]], lang: str) -> str:
-    """What the count rests on: the packing model the planner used, in one sentence."""
+    """The packing model the planner used, in one or two sentences."""
     en = lang == "en"
     made = record.get("plan") or {}
-    held = made.get("load_limit") or {}
-    if held.get("limit_kg"):
-        # the tender's limit decides the count: said next to what the count rests on, it is money
-        rest = packaging_line({"plan": {k: v for k, v in made.items() if k != "load_limit"}}, plan, lang)
-        fewer, used = _num(held.get("containers_without")), _num(made.get("containers_used"))
-        more = fewer is not None and used is not None and fewer < used
-        said = (f"Every container is kept within the {_exact(held['limit_kg'])} kg of {clause_name(held, 'en')}"
-                + (f"; without that limit {_plural(fewer, 'container')} would be enough." if more else ".") if en else
-                f"每柜都按{clause_name(held, 'zh')}的上限 {_exact(held['limit_kg'])} kg 来装" + (f"；不守这个上限的话 {fmt(fewer)} 个柜就够。" if more else "。"))
-        return " ".join(x for x in (said, rest) if x) if en else said + rest
     model = (plan or {}).get("packaging_model") or made.get("packaging_model") or {}
     if model:
         # one or two sentences; the row about the number of containers has the planner's own text with every assumption
         asked, hit = _num(model.get("panels_per_stillage_asked")), [str(x) for x in model.get("limits_hit") or []]
-        upright = _num(made.get("upright_containers"))
+        unit, unit_zh = _holder(model)
         per, units, crates, tare = _num(model.get("panels_per_unit")), _num(model.get("units")), _num(model.get("crates")), _num(model.get("tare_kg_each"))
         if model.get("kind") not in ("stillage", "crate") or not per or not units:
             return _short(model.get("text"), 400)
         if model["kind"] == "stillage":
-            why = {"mass": ("the mass limit of a stillage", "架子的限重"), "width": ("the width of the container door", "柜门的宽度"),
+            why = {"mass": (f"the mass limit of a {unit}", f"每个{unit_zh}的限重"), "width": ("the width of the container door", "柜门的宽度"),
                    "count": ("what the tender allows", "招标文件允许的块数")}
             typed = ""
             if asked and hit:
-                typed = (f"You asked for {_plural(asked, 'panel')} in each stillage. That is over {' and '.join(why.get(h, (h, h))[0] for h in hit)}, "
-                         f"so the plan uses at most {fmt(per)}. " if en else
-                         f"你填了每架 {fmt(asked)} 块，超过了{'和'.join(why.get(h, (h, h))[1] for h in hit)}，所以按每架最多 {fmt(per)} 块算。")
+                over_en, over_zh = " and ".join(why.get(h, (h, h))[0] for h in hit), "和".join(why.get(h, (h, h))[1] for h in hit)
+                # "over the limit, so at most 8" makes no sense for a wish of 8: the lighter panels keep it, the heavier ones do not
+                typed = ((f"You asked for {_plural(asked, 'panel')} in each {unit}. For some of the panels that is over {over_en}, so those {unit}s hold fewer. " if en else
+                          f"你填了每{unit_zh} {fmt(asked)} 块。有的板块这样放会超过{over_zh}，那几{unit_zh}放得少一些。") if per == asked else
+                         f"You asked for {_plural(asked, 'panel')} in each {unit}. That is over {over_en}, so the plan uses at most {fmt(per)}. " if en else
+                         f"你填了每{unit_zh} {fmt(asked)} 块，超过了{over_zh}，所以按每{unit_zh}最多 {fmt(per)} 块算。")
+            size = [_num(x) for x in model.get("largest_unit_mm") or []]
+            size_en = f"up to {size[0] / 1000:.2f} m long, {size[1] / 1000:.2f} m wide and {size[2] / 1000:.2f} m high" if len(size) == 3 and all(size) else ""
+            size_zh = f"最大 {size[0] / 1000:.2f} × {size[1] / 1000:.2f} × {size[2] / 1000:.2f} 米（长 × 宽 × 高）" if size_en else ""
             if en:
-                return (typed + f"The count rests on {_plural(units, 'upright stillage')} with up to {_plural(per, 'panel')} in each"
-                        + (f" and {_plural(crates, 'crate')} for the other pieces" if crates else "")
-                        + (f"; an empty stillage is taken as {_tare(model, 'en')}" if tare else "") + ". These are assumptions: check them with your packer.")
-            return (typed + f"柜数是按竖放的架子算的：共 {fmt(units)} 个架，每架最多 {fmt(per)} 块" + (f"，每个空架按 {_tare(model, 'zh')} 算" if tare else "")
+                return (typed + f"The panels stand upright in {_plural(units, unit)} with up to {_plural(per, 'panel')} in each"
+                        + (f", {size_en}" if size_en else "") + (f"; {_plural(crates, 'other crate' if unit == 'crate' else 'crate')} for the other pieces" if crates else "")
+                        + (f"; an empty {unit} is taken as {_tare(model, 'en')}" if tare else "") + ". These are assumptions: check them with your packer.")
+            return (typed + f"板块竖着放在{'木箱' if unit == 'crate' else '架子'}里算：共 {fmt(units)} 个{unit_zh}，每{unit_zh}最多 {fmt(per)} 块" + (f"，{size_zh}" if size_zh else "")
+                    + (f"，每个空{unit_zh}按 {_tare(model, 'zh')} 算" if tare else "")
                     + (f"；不是平板的货另装 {fmt(crates)} 个箱" if crates else "") + "。这些是程序的假设，请和包装方核对。")
         enough = _num(model.get("enough_by_volume"))
         if en:
             return (f"The count rests on {_plural(units, 'crate')} with up to {_plural(per, 'piece')} in each."
-                    + (f" Standing upright in stillages the panels would take about {_plural(upright, 'container')}: fill in “Panels per stillage” to plan "
-                       "that way." if upright else
-                       " Upright stillages usually take more panels, so the real count can be lower." if model.get("flat_panels", True) else
+                    + (" Upright stillages usually take more panels, so the real count can be lower." if model.get("flat_panels", True) else
                        f" By mass and volume {_plural(enough, 'container')} may be enough: these crates are simple, so ask your packer." if enough else ""))
         return (f"柜数是按 {fmt(units)} 个箱、每箱最多 {fmt(per)} 件算的。"
-                + (f"板块竖放在架子上运，大约 {fmt(upright)} 个柜就够：在“每个架放几块板”里填一个数，就按竖放来排。" if upright else
-                   "用竖放的架子运，通常能装得更多，实际柜数可能更少。" if model.get("flat_panels", True) else
+                + ("用竖放的架子运，通常能装得更多，实际柜数可能更少。" if model.get("flat_panels", True) else
                    f"按重量和体积看，{fmt(enough)} 个柜可能就够：程序的装箱方式比较简单，请问一下包装方。" if enough else ""))
     boxes, pieces = _num(made.get("n_boxes")), _num((made.get("conservation") or {}).get("pieces_in"))
     if made.get("can_fit") is not True or not boxes or not pieces or boxes < pieces:
@@ -591,8 +706,7 @@ def _access_zh(terms: Any) -> str:
 
 def _quoted(s: Dict[str, Any], record: Dict[str, Any], limit: int = 90) -> str:
     """The clause's own words, for a sentence that would otherwise only say that there is a requirement."""
-    text = next((str(c.get("text") or "") for c in _dicts(record.get("clauses")) if s.get("clause") and c.get("clause") == s.get("clause")), "")
-    text = re.sub(r"^\s*(?:第[一二三四五六七八九十百]+章\s*)?[0-9][0-9.]*(?:\s*[（(][0-9a-z]+[)）])?[\s:：.、]*", "", re.sub(r"\s+", " ", text)).strip()
+    text = _own_words(clause_text(s, record))
     return f"原文：“{_short(text, limit)}”。" if text else ""
 
 
@@ -620,7 +734,8 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
     if kind == "containers_used":
         if not fits:
             return f"{at}{no_plan}。"
-        text = (f"{at}清单上的 {_exact(f.get('pieces'))} 件（净重 {_exact(f.get('cargo_net_kg'))} kg）全部装进 "
+        weighed = "毛重" if f.get("weight_basis") == "gross" else "净重"
+        text = (f"{at}清单上的 {_exact(f.get('pieces'))} 件（{weighed} {_exact(f.get('cargo_net_kg'))} kg）全部装进 "
                 f"{f.get('containers_used')} 个 {f.get('container_type')} 柜。")
         held = (made or {}).get("load_limit") or {}
         if held.get("limit_kg"):
@@ -629,13 +744,14 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
                      + (f"；不守这个上限的话 {fewer} 个柜就够。" if fewer and _num(fewer) < (_num(f.get("containers_used")) or 0) else "。"))
         unclear = "条款没有说清楚这个上限含不含柜体自重，程序按“含”来排；如果只算货，柜数可能更少。请物流问清楚。" if held.get("basis") == "unstated" else ""
         # why it is not simply "covered": the same reason as in the English sentence
-        chosen = f.get("packaging_open")
-        open_packing = ("" if not chosen else
-                        f"{'、'.join(clause_name(c, 'zh') for c in chosen)}说的是木箱；因为填了“每个架放几块板”，这里按竖放在架子上来算。请先确认招标方接受架子，再核对架子的大小和自重。"
-                        if isinstance(chosen, list) else
+        text += _unit_limit_line(made or {}, "zh")
+        rules = _dicts(f.get("load_rules"))
+        text += f"{'、'.join(clause_name(c, 'zh') for c in rules[:4])}里还有程序没有用到的数字，请对照它核对柜数。" if rules else ""
+        open_packing = ("" if not f.get("packaging_open") else
                         "招标文件没有写板块怎么包装，程序按大块平板通常的做法，让板块竖着放在架子上来算；架子的大小、自重和每架块数都是假设，请和包装方核对。")
         return text + unclear + open_packing + {"packaging": "柜数按程序假设的箱或架计算，和招标要求的包装不一定相同，请物流和包装方核实。",
                        "assumed": "读清单时用了假设（见“程序的假设”），请先核对。",
+                       "laid_flat": "但是招标文件要求板块平放，程序只会按竖放来排，这个柜数不能用，要由人来排。",
                        "over_limit": "但是这样装超过了招标文件的每柜上限，守住上限以后柜数会变，先不要报。",
                        "left_out": "但是清单有一部分没有算进去（见“没有用到的行”），补上以后再报柜数。",
                        "type_changed": "排柜用的柜型和选的不一样，请物流先确认。",
@@ -643,6 +759,10 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
                            str(f.get("reason") or ("packaging" if status == "partial" and not open_packing else "no_clause" if status == "human_required" else "")), "")
     if kind == "gross_mass":
         limit, gross, cargo = _num(f.get("limit_kg")), _num(f.get("max_gross_kg")), _num(f.get("max_cargo_kg"))
+        if f.get("reason") == "other_type":
+            many = f.get("limit_kg")
+            listed = " / ".join(_exact(x) for x in many) if isinstance(many, list) else _exact(many)
+            return f"{at}{f.get('limit_for')} 柜每柜不超过 {listed} kg。这次用的是 {f.get('container_type')}，没有用到这种柜，这个上限和这次排柜无关。"
         if not s.get("clause"):
             return ("没有在招标文件里认出每柜限重。报重量之前，请人查一遍招标文件（总重、载重、吊装或道路限制）。"
                     + (f"现在最重的一柜约 {_exact(gross)} kg。" if gross is not None else ""))
@@ -679,6 +799,8 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
         panel, unit = _num(f.get("heaviest_panel_kg")), _num(f.get("heaviest_unit_kg"))
         text += f"清单上最重的一块板是 {_exact(panel)} kg。" if panel is not None else ""
         text += f"排柜里最重的一个箱或架约 {_exact(unit)} kg。" if unit is not None else ""
+        gear = _num(f.get("left_for_gear_kg"))
+        text += f"吊索、吊梁和吊钩没有算在里面，留给它们的只有 {_exact(gear)} kg。" if gear is not None and status != "gap" else ""
         return text + ("已经超过限制，要改包装或分开装。" if status == "gap" else "请包装设计逐个核对。")
     if kind == "securing":
         if not s.get("clause"):
@@ -718,68 +840,105 @@ _WHO = {"logistics": ("logistics", "物流"), "packing designer": ("the packing 
         "competent person (lashing)": ("a competent person", "有资格的绑扎人员")}
 
 
-def reply_sentence(s: Dict[str, Any], record: Dict[str, Any], lang: str) -> str:
-    """One sentence that can go into the reply, or "" when there is nothing to say yet: no plan, a limit that is not met, a
-    clause the program could not place. What the plan does not show carries the name of who confirms it, in brackets."""
-    en, kind, status = lang == "en", s.get("kind"), s.get("status")
+#: the longest clause a reply sentence repeats in full; a longer one is cut, and the dots show it
+_REPLY_QUOTE = 420
+
+
+def _plan_figure(s: Dict[str, Any], made: Dict[str, Any], lang: str) -> str:
+    """What the plan shows beside the clause a statement answers: "The heaviest planned container is 21,400 kg gross."."""
+    en, kind, f = lang == "en", s.get("kind"), {k: v for k, v in (s.get("figures") or {}).items() if v is not None}
+    unit, unit_zh = _holder(made.get("packaging_model") or {})
+    if kind == "gross_mass":
+        cargo_only = f.get("limit_basis") == "cargo"
+        mass = _num(f.get("max_cargo_kg" if cargo_only else "max_gross_kg"))
+        return "" if mass is None or f.get("reason") == "other_type" else (
+            f"The heaviest planned container is {_exact(mass)} kg {'of cargo' if cargo_only else 'gross'}." if en else
+            f"计划中最重的一柜{'装货' if cargo_only else '总重'} {_exact(mass)} kg。")
+    if kind == "per_package_limit":
+        nouns = {w.strip() for w in str(f.get("limit_per") or "").split("/")}
+        if nouns and nouns <= {"panel", "piece", "unit", "item"}:
+            panel = _num(f.get("heaviest_panel_kg"))
+            return "" if panel is None else f"The heaviest panel on the list is {_exact(panel)} kg." if en else f"清单上最重的一块板是 {_exact(panel)} kg。"
+        heaviest, word = _num(f.get("heaviest_unit_kg")), str(f.get("heaviest_unit") or unit)
+        return "" if heaviest is None else (f"The heaviest planned {word}, with its panels, is {_exact(heaviest)} kg." if en else
+                                            f"计划中最重的一个{_NOUN_ZH.get(word, unit_zh)}连板块 {_exact(heaviest)} kg。")
+    if kind == "handling" and _num(f.get("max_panels")) and _num(f.get("panels_per_unit")):
+        return f"The plan puts at most {fmt(f['panels_per_unit'])} in each {unit}." if en else f"计划中每{unit_zh}最多 {fmt(f['panels_per_unit'])} 块。"
+    return ""
+
+
+def _comply(s: Dict[str, Any], record: Dict[str, Any], figures: Sequence[str], who: str, lang: str) -> str:
+    """The sentence that answers a clause in the clause's own words. The program paraphrased once: "Empty stillages shall be
+    collected from Site within 5 days" became "The panels will be packed as required: stillages". It now repeats what is asked, puts
+    the plan's figure beside it and names who has to confirm it; what it did not understand stands there for everybody to read."""
+    en = lang == "en"
+    words = _short(_own_words(clause_text(s, record)), _REPLY_QUOTE)
+    if not words:
+        return ""
+    cite = str(s.get("cite") or "")
+    numbered = not re.search(r'["“]', cite)
+    shown = " ".join(figures) if en else "".join(figures)
+    if en:
+        # an English reply to a Chinese tender: the program does not translate, and says so where the words are missing
+        quoted = f"[translate: {words}]" if len(_CJK.findall(words)) > 4 else f"“{words}”"
+        return f"We will comply with {clause_name(s, 'en') if numbered else 'this requirement'}: {quoted}{' ' + shown if shown else ''}{who}"
+    return f"{clause_name(s, 'zh') if numbered else '招标文件'}要求“{words}”，我方照此执行。{shown}{who.strip()}"
+
+
+def reply_sentences(record: Dict[str, Any], lang: str) -> Dict[str, str]:
+    """The sentences that can go into the reply, by statement. The program words two of them itself, from the plan: the container
+    type and the count. Every other clause is answered in its own words (_comply), once for each clause however many rows of the
+    table it has. Nothing for a clause the plan does not meet, a clause the program could not place, and a row without a clause.
+    What the plan does not show carries the name of who confirms it, in brackets."""
+    en = lang == "en"
     made = record.get("plan") or {}
     fits = made.get("can_fit") is True
     kept = made.get("conservation") or {}
-    f = {**{k: made.get(k) for k in ("container_type", "containers_used")}, "pieces": kept.get("pieces_in"), "cargo_net_kg": kept.get("kg_in"),
-         **{k: v for k, v in (s.get("figures") or {}).items() if v is not None}}
-    if status == "gap" or not s.get("clause") and kind != "containers_used":
-        return ""
-    where = clause_name(s, lang)
-    at = f" ({where})" if en else f"（{where}）"
-    who = _WHO.get(str(s.get("owner")), ("a person", "负责人"))
-    open_ = "" if status == "covered" else f" [confirm: {who[0]}]" if en else f"［请{who[1]}确认］"
-    unit = "stillage" if (made.get("packaging_model") or {}).get("kind") == "stillage" else "crate"
-    if kind == "container_type":
-        ctype, named = f.get("plan_container_type") or f.get("container_type"), f.get("clause_names")
-        if not (fits and ctype):
-            return ""
-        if status == "covered":
-            return f"The panels will be shipped in {ctype} containers{at}." if en else f"我方采用 {ctype} 集装箱运输{at}。"
-        # the clause names something else, or a size only: said as a proposal, never as if the clause were met
-        return "" if not named else (f"We propose {ctype} containers; {where} names {named}.{open_}" if en else f"我方建议采用 {ctype} 集装箱；{where}写的是 {named}。{open_}")
-    if kind == "containers_used":
-        if not fits or f.get("reason") in ("left_out", "over_limit", "type_changed"):
-            return ""
-        at = at if s.get("clause") else ""
-        return (f"We plan {f.get('containers_used')} x {f.get('container_type')} for {_exact(f.get('pieces'))} pieces ({_exact(f.get('cargo_net_kg'))} kg net){at}.{open_}"
-                if en else f"计划用 {f.get('containers_used')} 个 {f.get('container_type')} 集装箱，运 {_exact(f.get('pieces'))} 件（净重 {_exact(f.get('cargo_net_kg'))} kg）{at}。{open_}")
-    if kind == "gross_mass":
-        limit, cargo_only = _num(f.get("limit_kg")), f.get("limit_basis") == "cargo"
-        mass = _num(f.get("max_cargo_kg" if cargo_only else "max_gross_kg"))
-        if not fits or limit is None or mass is None or status == "human_required":
-            return ""
-        return (f"No loaded container will exceed {_exact(limit)} kg {'of cargo' if cargo_only else 'gross'}{at}. The heaviest planned one is {_exact(mass)} kg.{open_}" if en else
-                f"每个集装箱{'装货重量' if cargo_only else '装载后总重'}不超过 {_exact(limit)} kg{at}，计划中最重的一柜为 {_exact(mass)} kg。{open_}")
-    if kind == "per_package_limit":
-        limit, heaviest = _num(f.get("limit_kg")), _num(f.get("heaviest_unit_kg"))
-        noun = str(f.get("limit_per") or unit).split("/")[0].strip()
-        unit = str(f.get("heaviest_unit") or unit)
-        if limit is None:
-            return ""
-        shown = heaviest is not None and noun not in ("panel", "piece", "unit", "item", "lift")
-        return (f"No {noun} will exceed {_exact(limit)} kg{at}." + (f" The heaviest planned {unit} is {_exact(heaviest)} kg." if shown else "") + open_ if en else
-                f"每个{_NOUN_ZH.get(noun, noun)}不超过 {_exact(limit)} kg{at}" + (f"，计划中最重的一个{_NOUN_ZH.get(unit, '')}为 {_exact(heaviest)} kg" if shown else "") + f"。{open_}")
-    if kind == "securing":
-        return (f"The cargo will be lashed and secured in each container as required{at}.{open_}" if en else f"货物在柜内按要求绑扎固定{at}。{open_}")
-    if kind == "handling":
-        asked = str(f.get("asks_for") or "")
-        return "" if not asked else (f"The panels will be packed as required{at}: {asked}.{open_}" if en else f"板块按要求包装{at}：{_asks_zh(asked)}。{open_}")
-    if kind == "delivery_sequence":
-        return (f"The panels will be delivered in the required sequence{at}.{open_}" if en else f"板块按要求的顺序到货{at}。{open_}")
-    if kind == "site_access":
-        terms = str(f.get("access_terms") or "")
-        return (f"Deliveries will keep to the site's conditions{at}" + (f": {terms}" if terms else "") + f".{open_}" if en else
-                f"送货遵守现场要求{at}" + (f"：{_access_zh(terms)}" if terms else "") + f"。{open_}")
-    if kind == "storage":
-        return (f"Storage will be arranged as required{at}.{open_}" if en else f"堆放按要求安排{at}。{open_}")
-    if kind == "logistics_plan_submission":
-        return (f"The plan asked for will be submitted{at}.{open_}" if en else f"按要求提交物流和装柜方案{at}。{open_}")
-    return ""
+    out: Dict[str, str] = {}
+    by_clause: Dict[str, List[Dict[str, Any]]] = {}
+
+    def confirm(s: Dict[str, Any], more: str = "") -> str:
+        who = _WHO.get(str(s.get("owner")), ("a person", "负责人"))
+        return "" if s.get("status") == "covered" else f" [confirm: {who[0]}{more}]" if en else f"［请{who[1]}确认{more}］"
+
+    for s in _dicts(record.get("statements")):
+        kind, status, ident = s.get("kind"), s.get("status"), str(s.get("id"))
+        out[ident] = ""
+        f = {**{k: made.get(k) for k in ("container_type", "containers_used")}, "pieces": kept.get("pieces_in"), "cargo_net_kg": kept.get("kg_in"),
+             **{k: v for k, v in (s.get("figures") or {}).items() if v is not None}}
+        where = clause_name(s, lang)
+        at = (f" ({where})" if en else f"（{where}）") if s.get("clause") else ""
+        if kind == "container_type":
+            ctype, named = f.get("plan_container_type") or f.get("container_type"), f.get("clause_names")
+            if not (fits and ctype and s.get("clause")) or status == "gap":
+                continue
+            if status == "covered":
+                out[ident] = f"The panels will be shipped in {ctype} containers{at}." if en else f"我方采用 {ctype} 集装箱运输{at}。"
+            elif named:
+                # the clause names something else, or a size only: said as a proposal, never as if the clause were met
+                out[ident] = (f"We propose {ctype} containers; {where} names {named}.{confirm(s)}" if en else
+                              f"我方建议采用 {ctype} 集装箱；{where}写的是 {named}。{confirm(s)}")
+        elif kind == "containers_used":
+            if not fits or status == "gap" or f.get("reason") in ("left_out", "over_limit", "type_changed", "laid_flat"):
+                continue
+            rules = [clause_name(c, lang) for c in _dicts(f.get("load_rules"))[:4]]
+            also = "" if not rules else f"; check it against {', '.join(rules)}" if en else f"，并对照{'、'.join(rules)}"
+            gross = f.get("weight_basis") == "gross"
+            out[ident] = (f"We plan {f.get('containers_used')} x {f.get('container_type')} for {_exact(f.get('pieces'))} pieces ({_exact(f.get('cargo_net_kg'))} kg "
+                          f"{'gross' if gross else 'net'}){at}.{confirm(s, also)}" if en else
+                          f"计划用 {f.get('containers_used')} 个 {f.get('container_type')} 集装箱，运 {_exact(f.get('pieces'))} 件（{'毛重' if gross else '净重'} "
+                          f"{_exact(f.get('cargo_net_kg'))} kg）{at}。{confirm(s, also)}")
+        elif s.get("clause") and kind != "unplaced":
+            by_clause.setdefault(str(s.get("clause_sha256") or s.get("clause")), []).append(s)
+    for rows in by_clause.values():
+        if any(s.get("status") == "gap" for s in rows) or all((s.get("figures") or {}).get("reason") == "other_type" for s in rows):
+            continue
+        # one sentence for the clause; who confirms it: everybody its rows name
+        owners = list(dict.fromkeys(_WHO.get(str(s.get("owner")), ("a person", "负责人"))[0 if en else 1] for s in rows if s.get("status") != "covered"))
+        who = "" if not owners else f" [confirm: {', '.join(owners)}]" if en else f"［请{'、'.join(owners)}确认］"
+        figures = [x for x in (_plan_figure(s, made, lang) for s in rows) if x] if fits else []
+        out[str(rows[0].get("id"))] = _comply(rows[0], record, figures, who, lang)
+    return out
 
 
 #: the figures a person checks, in reading order; the record holds more of them (Technical details)
@@ -809,7 +968,7 @@ def statements_block(record: Dict[str, Any], stale: Iterable[str], lang: str) ->
     from packing_assistant.tender_packing_link import KIND_TITLE
 
     again, out = set(stale), []
-    quotes = {str(c.get("clause")): c.get("text") for c in _dicts(record.get("clauses"))}
+    replies = {code: reply_sentences(record, code) for code in ("en", lang)}
     for s in record.get("statements") or []:
         kind, status = str(s.get("kind")), str(s.get("status"))
         text = str(s.get("text") or "")
@@ -821,10 +980,10 @@ def statements_block(record: Dict[str, Any], stale: Iterable[str], lang: str) ->
                     "status": status, "status_label": STATUS[lang].get(status, status),
                     "owner": str(s.get("owner") or "") if lang == "en" else _OWNER_ZH.get(str(s.get("owner")), str(s.get("owner") or "")),
                     "figure": _figures(s.get("figures") or {}, lang),
-                    "text": text if lang == "en" else zh, "reply": reply_sentence(s, record, lang),
+                    "text": text if lang == "en" else zh, "reply": replies[lang].get(str(s.get("id")), ""),
                     # on the Chinese page: the sentence for an English reply, else what the program says in English
-                    "text_en": (reply_sentence(s, record, "en") or text) if lang == "zh" else "",
-                    "quote": _short(quotes.get(str(s.get("clause"))), 900) if s.get("clause") else "",
+                    "text_en": (replies["en"].get(str(s.get("id"))) or text) if lang == "zh" else "",
+                    "quote": _short(clause_text(s, record), 900) if s.get("clause") else "",
                     "stale": s.get("id") in again})
     return out
 
@@ -905,7 +1064,10 @@ def changes_block(record: Dict[str, Any], compared: Optional[Dict[str, Any]], la
         lines.append((f"New in the tender, and no sentence answers it: {', '.join(shown)}{' ...' if len(fresh) > 8 else ''}. Read it yourself." if en else
                       f"招标文件新加了、回复里还没有答的：{'、'.join(shown)}{'……' if len(fresh) > 8 else ''}。请自己读一遍。"))
     if (again or gone) and compared:
-        lines.append("The Word file of the earlier run is out of date." if en else "上一次的 Word 文件已经过期，不要再用。")
+        # one tender, the list of another floor: that floor's Word file is as good as before
+        other = "panel_list" in changed and "tender" not in changed and name
+        lines.append((f"If this list replaces {name}, the Word file of that run is out of date." if other else "The Word file of the earlier run is out of date.")
+                     if en else (f"如果这份清单是用来代替“{name}”的，那一次的 Word 文件就过期了，不要再用。" if other else "上一次的 Word 文件已经过期，不要再用。"))
     return {"title": title, "tone": "stale" if again or gone or fresh else "same", "lines": lines}
 
 
@@ -931,9 +1093,9 @@ def build_view(record: Dict[str, Any], plan: Optional[Dict[str, Any]] = None, *,
     if not record.get("clauses"):
         notes.append("No packing or transport clause was found in the tender. If it has one, check that you uploaded the right part."
                      if lang == "en" else "招标文件里没有找到包装或运输条款。如果原文里有，请检查传的是不是对应的那一部分。")
-    return {"headline": headline(record, plan, reading, lang), "packaging": packaging_line(record, plan, lang), "notes": notes,
+    return {"headline": headline(record, plan, reading, lang), "basis": basis_lines(record, plan, lang), "notes": notes,
             "unused": unused_clauses(record, lang),
-            "reading": {k: reading[k] for k in ("facts", "rows_not_used", "assumptions", "problems")},
+            "reading": {k: reading[k] for k in ("facts", "sample", "rows_not_used", "rows_missing", "assumptions", "to_check", "problems")},
             "statements": statements_block(record, stale, lang), "changes": changes_block(record, compared, lang)}
 
 
@@ -942,7 +1104,7 @@ _WORD = {
            "draft": "Draft made by Civil Buddy. A person checks it before it goes out.",
            "paste": "Sentences for your reply", "paste_note": "Copy what you need. [confirm: ...] names who has to check the sentence before it is sent; take the brackets out afterwards.",
            "no_paste": "There is no sentence to copy yet. See the points below.",
-           "company": "Company", "fill_company": "[TO FILL: your company]", "tender": "Tender", "list": "Panel list", "result": "Result",
+           "company": "Company", "fill_company": "[TO FILL: your company]", "tender": "Tender", "list": "Panel list", "result": "Result", "basis": "What the count rests on", "sample": "Some rows as the program read them: compare them with your list",
            "read": "Read from the list", "unused": "Clauses to read yourself (the program did not use them)", "not_used": "Rows not used", "assumed": "Assumed", "problems": "To fix in the list", "reply": "For your own use: what the program checked, and what is open",
            "table": "Clause table", "head": ("No.", "Tender clause", "What the tender says", "Subject", "Status", "Who", "Plan figure"),
            "colon": ": ", "none": "none"},
@@ -950,7 +1112,7 @@ _WORD = {
            "draft": "由 Civil Buddy 写出的草稿，要由人核对后才能发出。",
            "paste": "可以放进标书的句子", "paste_note": "需要哪句复制哪句。［请……确认］写明这句话发出之前要由谁核对，核对完把括号删掉。",
            "no_paste": "现在还没有可以复制的句子，请先处理下面几条。",
-           "company": "公司", "fill_company": "[待填：你们公司的名称]", "tender": "招标文件", "list": "构件清单", "result": "结果",
+           "company": "公司", "fill_company": "[待填：你们公司的名称]", "tender": "招标文件", "list": "构件清单", "result": "结果", "basis": "柜数的依据", "sample": "程序读到的几行：请和你的清单对一下",
            "read": "从清单读到的内容", "unused": "请自己读一遍的条款（程序没有用到）", "not_used": "没有用到的行", "assumed": "程序的假设", "problems": "清单里要改的地方", "reply": "内部核对用：程序查了什么，还有什么没定",
            "table": "条款对照表", "head": ("序号", "招标条款", "招标文件原文", "内容", "状态", "谁来定", "排柜数字"),
            "colon": "：", "none": "无"},
@@ -971,8 +1133,10 @@ def logistics_docx(record: Dict[str, Any], view: Dict[str, Any], *, tender: str,
     doc.heading(w["result"])
     doc.paragraph(view["headline"]["text"] + ("." if lang == "en" and not view["headline"]["text"].endswith(".") else ""), lead="")
     doc.paragraph(view["headline"]["next"])
-    if view["packaging"]:
-        doc.paragraph(view["packaging"])
+    if view["basis"]:
+        doc.heading(w["basis"], 2)
+        for line in view["basis"]:
+            doc.bullet(line)
     changes = view["changes"]
     if changes["title"]:
         doc.paragraph(" ".join(changes["lines"]) if lang == "en" else "".join(changes["lines"]), lead=changes["title"] + colon)
@@ -991,6 +1155,10 @@ def logistics_docx(record: Dict[str, Any], view: Dict[str, Any], *, tender: str,
     doc.heading(w["read"])
     for label, value in view["reading"]["facts"]:
         doc.bullet(f"{label}{colon}{value}")
+    if view["reading"]["sample"]:
+        doc.heading(w["sample"], 2)
+        for line in view["reading"]["sample"]:
+            doc.bullet(line)
     for key, label in (("problems", w["problems"]), ("rows_not_used", w["not_used"]), ("assumptions", w["assumed"])):
         if view["reading"][key]:
             doc.heading(label, 2)

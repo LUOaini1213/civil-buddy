@@ -1,7 +1,10 @@
 """Upright stillages: several facade panels standing side by side in one steel frame.
 
 Used only when the caller asks for it: packing_options["panel_stillage"] = {"max_gross_kg", "panels_per_stillage",
-"max_panels", "source"}. panels_per_stillage is the number a person wants, max_panels the most a tender allows. Without the option nothing here runs and the engine keeps its crates.
+"max_panels", "source", "holder"}. panels_per_stillage is the number a person wants, max_panels the most a tender allows. Without the option nothing here runs and the engine keeps its crates.
+
+holder "crate": the tender wants timber crates. Large flat panels stand upright in those as well, so the same model plans them and only
+the word changes: whether a clause was read as "crate" or as "stillage" must not decide whether 206 panels take 46 containers or 14.
 
 The model, on purpose simple and on the cautious side (it may ask for one container too many, not one too few):
 
@@ -101,6 +104,7 @@ def stillage_options(packing_options: Optional[Dict[str, Any]]) -> Optional[Dict
         "panels_per_stillage": _panel_number(raw.get("panels_per_stillage")),
         "max_panels": _panel_number(raw.get("max_panels")),
         "source": str(raw.get("source") or ""),
+        "holder": "crate" if raw.get("holder") == "crate" else "stillage",
     }
 
 
@@ -590,16 +594,17 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
     gross = [float(b["gross_weight_kg"]) for b in frames]
     sizes = [b["outer_size_mm"] for b in frames]
     limit, wanted, most = opts["max_gross_kg"], opts["panels_per_stillage"], opts["max_panels"]
+    unit = opts["holder"]
     alone = sum(1 for s in sizes if s["width"] > FRAME_WIDTH_MM)
     panels = sum(counts)
-    parts = [f"{_n(panels, 'panel')} in {_n(len(frames), 'upright stillage')}, {_range(min(counts), max(counts))} "
+    parts = [f"{_n(panels, 'panel')} in {_n(len(frames), 'upright ' + unit)}, {_range(min(counts), max(counts))} "
              f"panel{'' if max(counts) == 1 else 's'} in each."]
-    parts.append(f"A loaded stillage is up to {max(s['length'] for s in sizes) / 1000:.2f} m long, "
+    parts.append(f"A loaded {unit} is up to {max(s['length'] for s in sizes) / 1000:.2f} m long, "
                  f"{max(s['width'] for s in sizes) / 1000:.2f} m wide and {max(s['height'] for s in sizes) / 1000:.2f} m high, and "
-                 f"weighs up to {max(gross):,.0f} kg with its empty frame of {_range(min(tares), max(tares))} kg.")
-    parts.append(("Two stillages stand side by side in the container" if not alone else
-                  "A stillage this wide leaves no room for a second one beside it" if alone == len(frames) else
-                  f"Two stillages stand side by side in the container, except {alone} that need the whole width")
+                 f"weighs up to {max(gross):,.0f} kg with {'its empty frame' if unit == 'stillage' else 'the empty crate'} of {_range(min(tares), max(tares))} kg.")
+    parts.append((f"Two {unit}s stand side by side in the container" if not alone else
+                  f"A {unit} this wide leaves no room for a second one beside it" if alone == len(frames) else
+                  f"Two {unit}s stand side by side in the container, except {alone} that need the whole width")
                  + ", and nothing stands on top of them.")
     limits_hit: List[str] = []
     if most:
@@ -612,19 +617,19 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
                  for b in frames for c in b["contents"]}
         against = [limits_against(wanted, long, thick, kg, limit, ctype) for long, thick, kg in kinds]
         limits_hit = [w for w in ("mass", "width") if any(w in found for found in against)]
-        words = {"mass": f"the {limit:,.0f} kg limit for a loaded stillage" + (" (assumed)" if opts["max_gross_assumed"] else ""),
+        words = {"mass": f"the {limit:,.0f} kg limit for a loaded {unit}" + (" (assumed)" if opts["max_gross_assumed"] else ""),
                  "width": f"the width of the container door ({door_opening_mm(ctype)[0]:,} mm)"}
         if limits_hit and all(against):
             parts.append(f"You asked for {_n(wanted, 'panel')} in each. That is over "
                          + " and ".join(words[w] for w in limits_hit) + f", so the plan uses at most {max(counts)}.")
         elif limits_hit:
             parts.append(f"You asked for {_n(wanted, 'panel')} in each. For some of the panels that is over "
-                         + " and ".join(words[w] for w in limits_hit) + ", so those stillages hold fewer.")
+                         + " and ".join(words[w] for w in limits_hit) + f", so those {unit}s hold fewer.")
     heavy = [b for b in frames if b["stillage"]["over_limit"]]
     if heavy:
         marks = _names([c["source_material_id"] or c["name"] for b in heavy for c in b["contents"]])
-        parts.append(f"{_n(len(heavy), 'panel')} ({marks}) with a frame weigh{'s' if len(heavy) == 1 else ''} more than "
-                     f"{limit:,.0f} kg: each has a stillage of its own, and a person must decide how it is packed and lifted.")
+        parts.append(f"{_n(len(heavy), 'panel')} ({marks}) with a {'frame' if unit == 'stillage' else 'crate'} weigh{'s' if len(heavy) == 1 else ''} more than "
+                     f"{limit:,.0f} kg: each has a {unit} of its own, and a person must decide how it is packed and lifted.")
     shaped = list(dict.fromkeys(c["source_material_id"] or c["name"] for b in frames for c in b["contents"] if c.get("panel_by") == "shape"))
     if shaped:
         parts.append(f"Taken for flat panels by their shape alone: {_names(shaped)}.")
@@ -633,14 +638,14 @@ def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], 
         named = list(dict.fromkeys(str(c.get("source_material_id") or c.get("material_id") or c.get("name") or "")
                                    for b in crates for c in b.get("contents") or b.get("content") or []))
         parts.append(f"{_n(pieces, 'piece')} of the list {'was' if pieces == 1 else 'were'} not taken for flat panels ({_names(named)}) and "
-                     f"{'is' if pieces == 1 else 'are'} planned in {_n(len(crates), 'crate')}.")
+                     f"{'is' if pieces == 1 else 'are'} planned in {_n(len(crates), 'crate' if unit == 'stillage' else 'other crate')}.")
     door_w, door_h = door_opening_mm(ctype)
-    assumed = f"The size and mass of the frames and the door opening of the container ({door_w:,} x {door_h:,} mm)"
-    assumed += (f" are assumptions, and so is the limit of {limit:,.0f} kg for a loaded stillage" if opts["max_gross_assumed"]
-                else f" are assumptions; the limit of {limit:,.0f} kg for a loaded stillage is the one given")
+    assumed = f"The size and mass of the {'frames' if unit == 'stillage' else 'crates'} and the door opening of the container ({door_w:,} x {door_h:,} mm)"
+    assumed += (f" are assumptions, and so is the limit of {limit:,.0f} kg for a loaded {unit}" if opts["max_gross_assumed"]
+                else f" are assumptions; the limit of {limit:,.0f} kg for a loaded {unit} is the one given")
     parts.append(assumed + ": a person checks them with the packer before the count is used.")
     return {
-        "kind": "stillage",
+        "kind": "stillage", "holder": unit,
         "panels_per_unit": max(counts), "panels_per_unit_min": min(counts),
         "panels": panels, "units": len(frames), "crates": len(crates),
         "tare_kg_each": max(tares), "tare_kg_each_min": min(tares), "tare_kg_total": round(sum(tares), 1),
