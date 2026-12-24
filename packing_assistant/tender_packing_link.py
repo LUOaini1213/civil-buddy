@@ -1800,9 +1800,16 @@ def _other_goods(text: str) -> Optional[bool]:
     return False if _PANEL_GOODS_RE.search(clean) else True if _OTHER_GOODS_RE.search(clean) else None
 
 
+#: "maximum weight of a glass unit 180 kg", "双层玻璃单片不超过 180 kg": the glazier's limit for the pane, not for the panel around it
+_PANE_RE = re.compile(r"(?<![A-Za-z])(?:glass|glazed|glazing|insulat(?:ed|ing)(?:\s+glass)?)\s+(?:units?|panes?|lites?|lights?)(?![A-Za-z])|(?<![A-Za-z])(?:IGUs?|DGUs?)(?![A-Za-z])|"
+                      r"玻璃(?:单片|单块|单件|单元片|片|板片)|(?:每|单)[片块]玻璃", re.I)
+
+
 def _not_the_panels(sentence: str, nouns: Sequence[str], about: str) -> bool:
     """Whether a limit per lift is the one of a machine that hangs or cleans the façade, and not of what brings the panels in. ``about``: the
     headings it stands under ("8 Installation"). A sentence about stillages or about unloading is about the panels that come in."""
+    if _PANE_RE.search(sentence) and all(_noun(n) in _ONE_PANEL for n in nouns) and not _CARRIER_RE.search(sentence):
+        return True
     if not any(_noun(n) in ("lift", "unit", "item", "piece") for n in nouns):
         return False                    # "each frame ... 1.5 tons as the passenger hoist is rated at 2 tons": the frame's own limit
     if _UPKEEP_RE.search(sentence):
@@ -2321,6 +2328,9 @@ def _types_of(body: str, lead: str = "") -> Dict[str, List[str]]:
     from packing_assistant.tools.tender_parse import _CONTAINER_RE, _container_codes
 
     body = re.sub(r"(?i)(?<![\d.])(20|40|45)-(?=(?:ft|foot|feet)(?![A-Za-z]))", r"\1 ", body)         # "40-foot high cube" is a 40HQ
+    # ... and so is "40 ft containers (high cube)", "40' containers, high cube type"
+    body = re.sub(r"(?i)(?<![\d.])(20|40|45)\s*(ft\.?|foot|feet|['’′])\s*(containers?|box(?:es)?)\s*[(（,]\s*(high[\s-]*cubes?|HC|HQ)(?![A-Za-z])(?:\s+types?)?\s*[)）]?",
+                  r"\1 \2 high cube \3", body)
 
     def named_in(part: str) -> set:
         named = _container_codes(part) | {f"{m.group(1)}GP" for m in _GP_RE.finditer(part)} | _sizes_in(part)
@@ -3521,6 +3531,7 @@ _IN_CRATES_RE = re.compile(r"(?<![A-Za-z])(?:pack(?:ed)?|transport(?:ed)?|ship(?
                            + r"\s+(?:shall|must|is\s+to|are\s+to|to)(?![A-Za-z])|(?:采用|使用|装入|装在|放入|用)[^。；，]{0,8}(?:木箱|包装箱|胶合板箱|板条箱)", re.I)
 _TREATED_RE = re.compile(r"(?<![A-Za-z])(?:ISPM|heat[\s-]treat\w*|fumigat\w*|phytosanitary)|热处理|熏蒸|检疫", re.I)
 _NO_CRATES_RE = re.compile(r"(?<![A-Za-z])(?:not|no|never)(?![A-Za-z])(?:(?!used|old|damaged|second|exceed|more|heav|over|stack|open)[^.;]){0,40}?" + _CRATE_WORDS
+                           + r"(?!\s+(?:shall|must|may|should|will|is\s+to|are\s+to)\s+(?:weigh|exceed|contain|hold|carry|be\s+(?:heavier|loaded|stack|open|more|over|plac)))"
                            + r"|" + _CRATE_WORDS + r"[^.;]{0,20}\s(?:shall|must|may|are|is)\s+not\s+(?:be\s+)?(?:used|accepted|allowed|permitted)"
                            r"|(?:不得|不应|不能|禁止|严禁|不接受)(?:(?!旧|破|超过)[^。；，]){0,8}(?:木箱|包装箱)", re.I)
 
@@ -3821,6 +3832,8 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         if leave:
             figures["with_approval_only"] = leave
         turned_down = {str(x) for x in clause.get("refused") or []} - {str(x) for x in clause.get("unclear") or []}
+        if turned_down:
+            figures["not_accepted"] = ", ".join(sorted(turned_down))
         if solved and ctype and (ctype in turned_down or f"{ctype[:2]} ft" in turned_down):
             figures["refuses"] = ctype              # a person chose what the clause rules out
         only_by_leave = f" {leave} containers need approval and are not offered." if leave else ""
@@ -3967,7 +3980,8 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 rules = [c for c in clauses if c.get("load_rules")]
                 if rules:
                     # a number for one container or one stillage that the plan does not keep: named beside the count, never passed over
-                    figures["load_rules"] = [{**_place(c), "text": _quote(" ".join(c["load_rules"]), 240)} for c in rules]
+                    figures["load_rules"] = [{**_place(c), "text": _quote(" ".join(s if re.search(r"[.;:!?。；：！？]\s*$", s) else s + ("。" if re.search(r"[一-鿿]\s*$", s) else ".")
+                                                                                       for s in c["load_rules"]), 240)} for c in rules]
                     text += " " + _placeholder("logistics", "the program did not use this in the plan, check the count against it: "
                                                + "; ".join(f"{_ref(c)}: \"{_quote(' '.join(c['load_rules']), 240)}\"" for c in rules[:4])
                                                + (f"; and {len(rules) - 4} more" if len(rules) > 4 else ""))
@@ -4578,7 +4592,7 @@ _FIGURE_LABEL = {
     "max_panels": "at most {} allowed",
     "stillages": "{} stillages", "heaviest_panel_kg": "heaviest panel {} kg", "heaviest_unit_kg": "heaviest packed unit about {} kg",
     "heaviest_unit": "it is a {}",
-    "refuses": "the clause refuses {}", "limit_for": "limit for {}", "left_for_gear_kg": "{} kg left for the lifting gear", "weight_basis": "{} weight in the list",
+    "not_accepted": "not accepted: {}", "limit_for": "limit for {}", "left_for_gear_kg": "{} kg left for the lifting gear", "weight_basis": "{} weight in the list",
     "with_approval_only": "{} only with approval", "vehicle_limit_kg": "vehicle limit {} kg", "access_terms": "{}", "limit_per": "per {}",
     "pieces": "{} pieces", "cargo_net_kg": "{} kg net", "panel_list": "panel list {}",
     "crates": "{} crates", "limit_kg": "limit {} kg", "limit_basis": "limit on {} mass",
@@ -4601,7 +4615,7 @@ def _figure_value(key: str, value: Any) -> str:
 
 
 #: figures for programs: a fingerprint and a code. They decide what must be checked again; nobody reads them
-_NOT_PRINTED = ("loads", "reason", "packaging_open", "load_rules", "weight_basis")
+_NOT_PRINTED = ("loads", "reason", "packaging_open", "load_rules", "weight_basis", "refuses")
 
 
 def counted(words: str, value: Any) -> str:

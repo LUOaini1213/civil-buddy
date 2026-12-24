@@ -351,10 +351,11 @@ class Reading(unittest.TestCase):
         self.assertEqual(mass, {"Clause 4.9": [20000.0], "Table 4-1, row 1": [5000.0], "Clause 4.11": [26000.0]})
         self.assertFalse([c for c in found if c["text"] == "Table 4-1 Container limits"])     # the caption is no requirement
 
-    def test_a_130_kB_tender_is_read_in_under_5_s(self):
+    def test_a_130_kB_tender_is_read_in_seconds(self):
         # _subject re-read the whole sentence before every figure: a 130 kB clause with no sentence break took 152-258 s
         # on 923ed38, so an upload outlived the 60 s tool timeout and kept its worker busy (429 for minutes). CPU time of
-        # this process, so a busy machine does not fail it
+        # this process, so a busy machine does not fail it - not by much: with every core taken 3,000 table rows cost 5.5 s, twice the time of a
+        # free one. The bound is there for a reader whose time grows with the square of the text, and that is minutes away from 10 s
         import time
 
         clauses("4.9 warm up: 20 t per container.")
@@ -373,7 +374,7 @@ class Reading(unittest.TestCase):
                 found = clauses(text, "big.md")
                 took = time.process_time() - start
                 self.assertTrue(found)
-                self.assertLess(took, 5.0, f"{name}: {took:.1f} s")
+                self.assertLess(took, 10.0, f"{name}: {took:.1f} s")
 
     def test_clauses_are_cited_the_way_the_tender_writes_them(self):
         def cite(text, kind, source="itt.md"):

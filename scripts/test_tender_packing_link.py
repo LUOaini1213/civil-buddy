@@ -1095,6 +1095,44 @@ class SecondRound(unittest.TestCase):
         self.assertIn("没有守住：上限是 700 kg", "".join(self.page(out, "zh")["basis"]))
         self.assertNotIn("no stillage above 700 kg", count["text"])
 
+    def test_the_reader_and_the_plan_together(self):
+        # a limit for another container type, a rule the plan does not use, a pane of glass, an installing crane: what the reader says of each
+        types = self.go([self.UP, "5.2 40HQ containers shall not exceed 26 tonnes gross.", "5.3 20GP containers with accessories shall not exceed 12 tonnes gross."], self.ONE,
+                        container_type="40HQ")
+        page = self.page(types)
+        self.assertEqual((page["headline"]["tone"], types["plan"]["containers_used"]), ("ok", 2))
+        self.assertIn("of 26,000 kg allowed", page["headline"]["text"])
+        rule = self.go([self.UP, "5.2 Not more than four stillages shall be loaded in one container."], self.ONE)
+        page = self.page(rule)
+        self.assertEqual("warn", page["headline"]["tone"])
+        self.assertIn("Not used in the count, check it yourself: Clause 5.2. “Not more than four stillages shall be loaded in one container.”", page["basis"])
+        said = [s["reply"] for s in page["statements"] if s["clause"] == "Clause 5.2" and s["reply"]]
+        self.assertEqual(["We will comply with Clause 5.2: “Not more than four stillages shall be loaded in one container.” [not checked against the plan; confirm: logistics]"], said)
+        for harmless in ("5.2 Loose items such as sealant and fixings shall be delivered on pallets of not more than 1,000 kg.",
+                         "8.1 Panels shall be installed by mini crane with a capacity of 1 tonne.", "2.3 Glass: maximum weight of a glass unit 180 kg.",
+                         "9.1 The building maintenance unit shall have a safe working load of 250 kg."):
+            out = self.go([self.UP, harmless], self.ONE)
+            self.assertEqual((out["plan"]["containers_used"], self.page(out)["headline"]["tone"]), (2, "ok"), harmless)
+        crate = self.go([self.TYPE, "5.2 Panels shall be packed in timber crates. No crate shall weigh more than 1,000 kg."], self.ONE)
+        self.assertEqual((crate["plan"]["packaging_model"]["holder"], crate["plan"]["unit_limits"][0]["clause"]), ("crate", "5.2"))
+
+    def test_the_question_about_the_type_says_what_the_tender_says(self):
+        for clause, said, not_said in (
+                ("5.1 Goods shall be shipped in 40' open top containers.", "The program cannot plan open-top or flat-rack containers", "Choose one"),
+                ("5.1 40-foot containers cannot turn into the Site. Panels shall be brought to Site in 20-foot containers.",
+                 "Found in the tender: 20 ft. Not accepted: 40 ft. The tender gives only the size. Choose one", "more than one type"),
+                ("5.1 Panels shall be shipped in 40HQ or 45HQ containers.", "Found in the tender: 40HQ, 45HQ. The tender allows more than one type", "Not accepted")):
+            nxt = self.page(self.go([clause], self.ONE))["headline"]["next"]
+            self.assertIn(said, nxt)
+            self.assertNotIn(not_said, nxt)
+        self.assertIn("招标文件里写的是：20 ft。不接受：40 ft。", self.page(self.go(["5.1 40-foot containers cannot turn into the Site. Panels shall be brought to Site in "
+                                                                          "20-foot containers."], self.ONE), "zh")["headline"]["next"])
+        # no type in the tender: the 40HQ is a guess, and the first line says so
+        silent = self.page(self.go(["5.1 Panels shall be transported upright in steel stillages."], self.ONE))
+        self.assertEqual("warn", silent["headline"]["tone"])
+        self.assertIn("found no container type in the tender and used 40HQ", silent["headline"]["next"])
+        self.assertEqual(self.go(["5.1 Shipment shall be FCL in 40 ft containers (high cube)."], self.ONE)["record"]["container"]["type"], "40HQ")
+
     def test_no_figure_of_an_upright_plan_answers_a_tender_for_flat_panels(self):
         out = self.go(["5.1 The panels shall be shipped in 40HQ containers.", "5.2 Panels shall be transported lying flat on timber bearers.",
                        "5.3 Each loaded container shall not exceed 24 tonnes gross.", "5.4 The Sub-Contractor shall submit a packing and logistics plan."], self.ONE)
