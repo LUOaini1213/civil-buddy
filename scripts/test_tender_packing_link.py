@@ -928,10 +928,20 @@ class SecondRound(unittest.TestCase):
         self.assertIn(f"{model['tare_kg_each_min']:g} 到 {model['tare_kg_each']:g} kg", "".join(self.page(out, "zh")["basis"]))
 
     def test_chinese_gives_the_same_reason(self):
+        from packing_assistant.bidbook import link_view
+
+        # a note under the list holds no goods: named below, no warning, and the sentence with the count stays
         out = self.go([self.TYPE, self.MASS], self.LIST + "see drawing A-101,,,,,\n")
-        count = next(s for s in self.page(out, "zh")["statements"] if s["title"] == "柜数")
-        self.assertIn("清单有一部分没有算进去", count["text"])
-        self.assertNotIn("没有写明这个柜型", count["text"])
+        page = self.page(out, "zh")
+        count = next(s for s in page["statements"] if s["title"] == "柜数")
+        self.assertNotIn("没有算进去", count["text"] + page["headline"]["next"])
+        self.assertTrue(count["reply"].startswith("计划用"))
+        self.assertIn("A-101", " ".join(page["reading"]["rows_not_used"]))
+        missing = {**self.one(out, "containers_used"), "status": "human_required"}
+        missing["figures"] = {**missing["figures"], "reason": "left_out"}
+        said = link_view.statement_zh(missing, out["record"])
+        self.assertIn("清单有一部分没有算进去", said)
+        self.assertNotIn("没有写明这个柜型", said)
         out = self.go([self.TYPE, self.MASS], "mark,length_mm,width_mm,thickness_mm,weight_kg\nP1,3000,1500,150,400\n")
         count = next(s for s in self.page(out, "zh")["statements"] if s["title"] == "柜数")
         self.assertIn("读清单时用了假设", count["text"])

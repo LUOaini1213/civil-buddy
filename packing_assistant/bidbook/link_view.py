@@ -535,7 +535,7 @@ def headline(record: Dict[str, Any], plan: Optional[Dict[str, Any]], reading: Di
                             "你的文件有一部分没有算进去。用这个柜数之前，先看下面“从清单读到的内容”。"}
         if reading["to_check"]:
             return {"text": text, "tone": "warn",
-                    "next": "Check the list first: the program had to assume something that can change the count, see “Assumed” below." if en else
+                    "next": "Check the list first: the program had to assume something that can change the count, see “What the program assumed” below." if en else
                             "先核对清单：有的地方程序是假设的，会影响柜数，见下面“程序的假设”。"}
         types = [s for s in _dicts(record.get("statements")) if s.get("kind") == "container_type" and s.get("clause")]
         # ("20GP containers with accessories shall not exceed 12 t" beside a clause that names the chosen 40HQ is no other choice)
