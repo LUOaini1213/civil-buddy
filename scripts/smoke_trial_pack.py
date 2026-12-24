@@ -1,0 +1,140 @@
+"""Starts a built trial pack the way a tester does and checks that it works.
+
+Unzips into a new folder whose name has a space and Chinese characters, runs start.bat with nothing but Windows on the PATH
+(no Python, no Git, no key), runs the built-in example, uploads the three sample files, downloads every result, and checks
+that the pack wrote only into its own output folder. Windows only.
+
+    python scripts/smoke_trial_pack.py dist/civil-buddy-trial-0.5.0-windows.zip
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from pathlib import Path
+
+STALE = ["S2", "S3", "S6", "S7"]
+
+
+def listing(folder: Path, skip: str | None = None) -> set[str]:
+    return {p.relative_to(folder).as_posix() for p in folder.rglob("*")
+            if p.is_file() and (skip is None or p.relative_to(folder).parts[0] != skip)}
+
+
+def clean_environment(profile: Path) -> dict[str, str]:
+    """What a computer without any developer tools has."""
+    windows = os.environ["SystemRoot"]
+    env = {"SystemRoot": windows, "windir": windows, "ComSpec": rf"{windows}\System32\cmd.exe", "SystemDrive": os.environ["SystemDrive"],
+           "PATH": rf"{windows}\System32;{windows}", "PATHEXT": ".COM;.EXE;.BAT;.CMD", "NUMBER_OF_PROCESSORS": "2", "OS": "Windows_NT",
+           "PROCESSOR_ARCHITECTURE": "AMD64"}
+    for name in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
+        folder = profile if name == "USERPROFILE" else profile / name
+        folder.mkdir(parents=True, exist_ok=True)
+        env[name] = str(folder)
+    # A tester's computer may carry settings of other programs; the pack must ignore them.
+    env.update(CIVIL_TOKEN="left-over", OPENAI_API_KEY="left-over", PYTHONPATH=r"C:\nowhere", PYTHONHOME=r"C:\nowhere")
+    return env
+
+
+def post(url: str, files: dict[str, Path] | None = None, fields: dict[str, str] | None = None) -> dict:
+    boundary = uuid.uuid4().hex
+    body = b""
+    for name, value in (fields or {}).items():
+        body += f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+    for name, path in (files or {}).items():
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{path.name}"\r\n'
+                 "Content-Type: application/octet-stream\r\n\r\n").encode() + path.read_bytes() + b"\r\n"
+    body += f"--{boundary}--\r\n".encode() if body else b""
+    request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(request, timeout=90) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"POST {url} -> {error.code}: {error.read()[:400]!r}") from error
+
+
+def expect(what: str, got, want) -> None:
+    if got != want:
+        raise SystemExit(f"FAIL {what}: got {got!r}, expected {want!r}")
+    print(f"  ok  {what}: {got}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--page", type=Path, help="save the text of /demo here")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        raise SystemExit("The trial pack is for Windows.")
+    with tempfile.TemporaryDirectory(prefix="civil 试用 ", ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp).resolve()
+        with zipfile.ZipFile(args.archive) as z:
+            z.extractall(work)
+        (home,) = [p for p in work.iterdir() if p.is_dir()]
+        profile = work / "profile"
+        env = clean_environment(profile)
+        before = listing(home)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        started = time.time()
+        log = (work / "console.txt").open("wb")
+        process = subprocess.Popen(["cmd.exe", "/c", str(home / "start.bat"), "--no-browser", "--port", str(port)],
+                                   cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        base = f"http://127.0.0.1:{port}"
+        try:
+            page = None
+            while time.time() - started < 90 and process.poll() is None:
+                try:
+                    with urllib.request.urlopen(f"{base}/demo", timeout=3) as answer:
+                        page = answer.read().decode("utf-8")
+                        break
+                except OSError:
+                    time.sleep(0.3)
+            if page is None:
+                raise SystemExit("FAIL it did not start:\n" + (work / "console.txt").read_text("utf-8", "replace")[-3000:])
+            print(f"  ok  started after {time.time() - started:.1f} s in {home}")
+            expect("the page shows the example button", "Run the linked demo" in page, True)
+            if args.page:
+                args.page.write_text(page, encoding="utf-8")
+
+            demo = post(f"{base}/api/tender/link/demo")
+            expect("example, list A: containers", demo["rev_a"]["plan"]["containers_used"], 6)
+            expect("example, list B: containers", demo["rev_b"]["plan"]["containers_used"], 8)
+            expect("example: sentences to check again", demo["rev_b"]["stale_statements"], STALE)
+
+            samples, session = home / "samples", {"session_id": "web-smoke001"}
+            first = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels.xlsx"}, session)
+            second = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels_rev_b.xlsx"}, session)
+            expect("own files: containers", [r["plan"]["containers_used"] for r in (first, second)], [6, 8])
+            expect("own files: sentences to check again", second["stale_statements"], STALE)
+            sizes = {}
+            for item in second["files"]:
+                with urllib.request.urlopen(base + item["url"], timeout=30) as answer:
+                    sizes[item["name"]] = len(answer.read())
+            expect("own files: every result downloads", bool(sizes) and all(n > 100 for n in sizes.values()), True)
+        finally:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+            process.wait(timeout=30)
+            log.close()
+        expect("files changed outside its output folder", sorted(listing(home, "output") - before), [])
+        expect("results are in the output folder", (home / "output").is_dir() and any((home / "output").rglob("*.md")), True)
+        # Font caches of matplotlib and the like would show up here: a tester's profile stays as it was.
+        print("  note  files written to the user profile:", sorted(listing(profile))[:8] or "none")
+        console = (work / "console.txt").read_text("utf-8", "replace")
+        expect("no traceback in the window", "Traceback" in console, False)
+    print("TRIAL PACK PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

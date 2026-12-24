@@ -70,7 +70,7 @@ _NO_L = r"(?<![A-Za-z])"
 _NO_R = r"(?![A-Za-z])"
 _CONTEXT_RE = re.compile(r"transport|deliver|ship|pack|container|cargo|load|stillage|haul|lorr(?:y|ies)|truck|vehicle|"
                          r"crat(?:e|es|ing)|crane|hoist|lift|logistic|transit|freight|travel|call(?:ed)?[\s-]off|"
-                         r"运输|包装|装柜|装箱|交货|发货|到货|集装箱|货物|货|柜", re.I)
+                         r"运输|包装|装柜|装箱|交货|发货|到货|集装箱|货物|货|柜|(?:材料|构件|板块)的?进场", re.I)
 # a mass figure: kg / t / tonnes / "MT" (upper case only: "30 mt long" is metres) - always a number with its unit.
 # Thousands are grouped by a comma or by a (no-break / thin) space: "26,000 kg" and "26 000 kg" are both 26,000 kg,
 # never 0 kg
@@ -94,7 +94,7 @@ _LOWER_MT_RE = re.compile(r"(?<![\d.,])" + _NUMBER + r"\s*(?-i:mt)(?![A-Za-z])(?
 _STRUCTURAL_LOAD_RE = re.compile(r"(?:dead|live|wind|imposed|design|seismic|snow|floor|roof|point|distributed)\s+loads?", re.I)
 _TRANSPORT_RE = re.compile(r"transport|deliver|ship|pack|cargo|(?<![A-Za-z])(?:load(?:s|ed|ing)?|laden)(?![A-Za-z])|stillage|haul|"
                            r"lorr(?:y|ies)|truck|vehicle|crat(?:e|es|ing)|crane|hoist|lift|freight|consign|logistic|transit|travel|arriv|"
-                           r"运输|包装|装柜|装箱|交货|发货|到货|货物|吊装|塔吊|车辆进场", re.I)
+                           r"运输|包装|装柜|装箱|交货|发货|到货|货物|吊装|塔吊|车辆进场|(?:材料|构件|板块)的?进场", re.I)
 _CONTAINER_TERM_RE = re.compile(r"(?<![A-Za-z])(?:containers?|CTUs?|VGM|MGW)(?![A-Za-z])|集装箱|货柜", re.I)
 _MASS_WORD_RE = re.compile(r"(?<![A-Za-z])(?:weigh(?:s|t|ts|ed|ing)?|wts?\.?|gross|mass(?:es)?|payload|heav(?:y|ier|iest)|VGM|MGW|GVW|"
                            r"tonnage|loads?|loaded|laden|capacity|SWL)(?![A-Za-z])|重量|毛重|总重|限重|载重|重", re.I)
@@ -171,7 +171,7 @@ _SENTENCE_RE = re.compile(r"(?<=[;。；])\s*|(?<![Mm]ax)(?<!No)(?<!Nos)(?<!Cl)(
                           r"(?<=[a-z0-9)\]%])\.\s+(?=[A-Z(])")
 _SEQUENCE_RE = re.compile(r"sequenc|installation\s+programme|installation\s+program|delivery\s+schedule|just[\s-]in[\s-]time|"
                           r"call(?:ed)?[\s-]off|order\s+of\s+(?:erection|installation)|level\s+by\s+level|floor\s+by\s+floor|"
-                          r"按.{0,8}(?:顺序|进度)|分批|交货计划|到货计划", re.I)
+                          r"按.{0,8}(?:顺序|进度)|(?:到货|进场|交货|发货)的?(?:顺序|次序)|安装(?:进度|顺序|次序)|分批|交货计划|到货计划", re.I)
 # words the CTU Code's securing uses beyond lash / secure (tender_parse._LASHING_RE)
 _SECURING_EXTRA_RE = re.compile(r"(?<![A-Za-z])(?:restrain(?:ed|t|ts|ing)?|chock(?:s|ed|ing)?|tie[\s-]?downs?|strap(?:s|ped|ping)?)(?![A-Za-z])",
                                 re.I)

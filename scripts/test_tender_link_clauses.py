@@ -392,6 +392,14 @@ class Reading(unittest.TestCase):
         self.assertEqual(cite("SECTION 4 LOGISTICS\n\n(a) Containers: 40' HC only.", "container_type", "tender.md"),
                          "item (a), line 3 of tender.md")
 
+    def test_a_chinese_delivery_sequence_is_read(self):
+        for text in ("4.11 到货顺序须与安装进度一致，由低层到高层。", "4.11 幕墙板块的进场次序应符合经批准的安装顺序。",
+                     "4.11 货物按楼层顺序分批交货。"):
+            kinds = [k for c in clauses(text) for k in c["kinds"]]
+            self.assertIn("delivery_sequence", kinds, text)
+        for text in ("4.12 货物须附装箱单和合格证。", "4.13 每个集装箱毛重不得超过20吨。"):
+            self.assertNotIn("delivery_sequence", [k for c in clauses(text) for k in c["kinds"]], text)
+
     def test_new_kinds_and_spelt_out_types(self):
         from packing_assistant.tender_packing_link import container_decision
 
