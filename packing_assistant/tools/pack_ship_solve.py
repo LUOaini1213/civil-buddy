@@ -88,6 +88,16 @@ def _row_label(m: Dict[str, Any], sheet_row: Optional[int]) -> str:
     return f"Row {ident}" if ident else "A row"
 
 
+def _row_label_zh(m: Dict[str, Any], sheet_row: Optional[int]) -> str:
+    """The same in Chinese: "第 3 行（DY-02）", without a sheet row the mark alone."""
+    raw = str(m.get("id") or m.get("name") or "").strip()
+    if re.fullmatch(r"row \d+", raw):
+        raw = str(m.get("name") or "").strip()
+    if sheet_row:
+        return f"第 {sheet_row} 行" + (f"（{cell_text(raw)}）" if raw else "")
+    return f"{cell_text(raw)} 这一行" if raw else "有一行"
+
+
 def _located(entry: Dict[str, Any], rows: Optional[Sequence[Optional[int]]], index: int) -> Dict[str, Any]:
     """Add the sheet row the entry came from, when the caller read a sheet and knows it."""
     if rows is not None and index < len(rows) and rows[index]:
@@ -138,7 +148,8 @@ def rows_needing_human(materials: Sequence[Dict[str, Any]], *, lang: str = "zh",
                 and math.isfinite(quantity) and quantity >= 1 and quantity.is_integer()
                 and not meta.get("quantity_invalid")
                 and not math.isclose(unit * quantity, total, rel_tol=1e-8, abs_tol=_rounding_kg(m, unit, total, quantity))):
-            ask = ("这一行的总重与单重乘以数量不一致。请保留两项原始数值，核对重量及其口径后再成箱；未选择或覆盖任何一项。"
+            ask = (f"{_row_label_zh(m, _sheet_row(sheet_rows, index))}：总重写的是 {total:,.10g} kg，但 {quantity:,.0f} × {unit:,.10g} kg = {unit * quantity:,.10g} kg，"
+                   "两者不一致。请改正写错的那个数；程序不会替你选。"
                    if lang != "en" else
                    f"{_row_label(m, _sheet_row(sheet_rows, index))}: the total weight is {total:,.10g} kg, but {quantity:,.0f} x {unit:,.10g} kg "
                    f"= {unit * quantity:,.10g} kg. Correct the one that is wrong; the program does not choose between them.")
@@ -447,7 +458,7 @@ def rows_packaging_not_cargo(materials: Sequence[Dict[str, Any]], *, lang: str =
         if not found or _CARGO_WORD_RE.search(" | ".join(_CARRIES_RE.sub(" ", field) for field in fields)):
             continue
         word = found.group(0)
-        ask = (f"这一行是包装 / 运输器具（{word}），不是板块：请从装箱单里移出（它的皮重和装法另行确认），"
+        ask = (f"{_row_label_zh(m, _sheet_row(sheet_rows, index))}是包装 / 运输器具（{cell_text(word)}），不是板块：请从装箱单里移出（它的皮重和装法另行确认），"
                "或确认它作为货物装运。")
         if lang == "en":
             ask = (f"{_row_label(m, _sheet_row(sheet_rows, index))} reads as packaging or transport equipment ({cell_text(word)}), "
@@ -553,6 +564,8 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
         return str((p.get("ask") or p)[text_key])
 
     no_size_column = any(p["code"] == "missing_size_column" for p in found)
+    # without a quantity column "total = quantity x unit weight" fails in every row, and one sentence about the column says why
+    no_quantity = any(p["code"] == "quantity_column_unclear" for p in found)
     for index, m in enumerate(mats):
         mine = by_item.get(index, [])
         entries: List[Dict[str, Any]] = []
@@ -560,6 +573,8 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
         for n, entry in enumerate(gates[index]):
             if entry["reason"] == NEEDS_HUMAN_OVERSIZE and any(p["code"] == "implausible_size" for p in mine):
                 continue        # 4,200 m is a wrong unit, not a panel too large for the container
+            if entry["reason"] == NEEDS_HUMAN_WEIGHT_MISMATCH and no_quantity:
+                continue
             same = [p for p in mine if _GATE_OF.get(p["field"]) == entry["reason"] and not p["code"].startswith("implausible")]
             used.update(id(p) for p in same)
             if same:

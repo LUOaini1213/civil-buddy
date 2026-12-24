@@ -338,7 +338,8 @@ def _size_signs(raw: Any) -> Tuple[str, ...]:
 # With "Glass width | Glass height | Panel width | Panel height" the glass was planned: the first header of a field won.
 # The size and the weight of a part or of the packaging are not the panel's, whatever stands first in the list.
 _PART_RE = re.compile(r"(?<![a-z])(?:glass|glazing|panes?|igus?|dgus?|lites?|frames?|framing|sash(?:es)?|openings?|apertures?|brackets?|anchors?|infills?|"
-                      r"visions?|daylight|dlo|sight\s*lines?)(?![a-z])|见光|可视|玻璃|洞口|窗洞|门洞|开洞|开孔|预留|框|型材|龙骨|支座|埋件|配件")
+                      r"visions?|daylight|dlo|sight\s*lines?|alumini?um|alum?|steel|stones?|granite|marble|profiles?|extrusions?|sealants?|gaskets?|insulation)(?![a-z])|"
+                      r"见光|可视|玻璃|洞口|窗洞|门洞|开洞|开孔|预留|框|型材|铝材|钢材|石材|龙骨|支座|埋件|配件")
 _PACK_RE = re.compile(r"(?<![a-z])(?:crat(?:e|es|ed|ing)|box(?:es)?|cartons?|ctns?|cases?|pallets?|packages?|packaging|packing|packed|pkgs?|bundles?|"
                       r"stillages?|racks?|containers?|tare)(?![a-z])|箱|包装|托盘|钢架|铁架|周转架|皮重")
 _OWN_RE = re.compile(r"(?<![a-z])(?:panels?|units?|modules?|elements?)(?![a-z])|板块|单元|构件")
@@ -366,13 +367,20 @@ def _owner(raw: Any) -> str:
 
 
 # ---- one piece or the whole row, gross or net ------------------------------------------------------------------------
-_TOTAL_WORDS = {"total", "ttl", "line", "row"}     # "Total Wt", "Ttl Wt", "Line Wt": the weight of all pieces of the row
+_TOTAL_WORDS = {"total", "ttl", "tot", "line", "row"}     # "Total Wt", "Tot. Wt", "Line Wt": the weight of all pieces of the row
 _PER_PIECE_RE = re.compile(r"(?:(?<![a-z])per\s*|/\s*|(?<![a-z])each\s+)(?:pcs?|pieces?|panels?|units?|ea|each|nos?|sets?|modules?|elements?|件|块|樘|个|套|板|片)(?![a-z])"
+                           r"|(?<![a-z0-9])(?:one|1|an?|every|single)\s+(?:pcs?|pieces?|panels?|pnls?|units?|nos?|sets?|modules?|elements?)(?![a-z])"
                            r"|(?<![a-z])(?:each|single)(?![a-z])|单[件块个樘板片套]|每[件块个樘套片板]")
 _ONE_PIECE_RE = re.compile(_PER_PIECE_RE.pattern + r"|(?<![a-z])(?:unit|piece|panel|module|element)(?![a-z])|单重|单元重|[板块件]重|板块重|构件重")
 _CN_WHOLE_ROW_RE = re.compile(r"总|合计|小计|共计|行重")
+#: the header says it of all pieces in so many words: "Qty x Unit Wt", "Weight of all panels", "Row Wt", 单重×数量, 本行重量
+_SAYS_ROW_RE = re.compile(r"(?<![a-z])(?:qty|quantity|nos|pcs|pieces)\.?\s*[x×*]|[x×*]\s*(?:qty|quantity|nos|pcs|pieces)(?![a-z])|(?<![a-z])(?:of|for)\s+(?:all|the\s+(?:row|line|lot|type))(?![a-z])|"
+                          r"(?<![a-z])all\s+(?:panels|pieces|units|pcs)(?![a-z])|(?:(?<![a-z])per\s*|/\s*)(?:type|row|line)(?![a-z])|(?<![a-z])(?:row|line)(?![a-z])|"
+                          r"(?:单重|重量|单件重)[^)]*[x×*]\s*[数件]|[数件]量?\s*[x×*]\s*(?:单重|重量)|[本整每]行|全部|合重|共重")
+#: a total, and a word for one panel: the total of its parts, or of all panels of the row ("Total panel weight", 板块总重)
+_TOTAL_OF_PANEL_RE = re.compile(r"(?<![a-z])(?:panel|unit|module|element)(?![a-z])|(?:板块?|单元板?块?|构件)总")
 _GROSS_RE = re.compile(r"gross|(?<![a-z])g\s*[./]?\s*w(?![a-z])|毛重")
-_NET_RE = re.compile(r"(?<![a-z])net(?![a-z])|netw|(?<![a-z])n\s*[./]?\s*w(?![a-z])|净重")
+_NET_RE = re.compile(r"(?<![a-z])nett?(?![a-z])|netw|(?<![a-z])n\s*[./]?\s*w(?![a-z])|净重")
 _MEASURED_RE = re.compile(r"(?<![a-z])(?:actual|measured|weighed|scale)(?![a-z])|实际|实重|过磅|称重")
 _ESTIMATE_RE = re.compile(r"theor|estim|(?<![a-z])(?:est|approx|calc|calculated|design|nominal)(?![a-z])|理论|估|约|设计")
 
@@ -382,7 +390,15 @@ def _total_weight_header(raw: Any) -> bool:
     if _PER_PIECE_RE.search(low):
         return False                # "Total weight per panel (kg)" is the weight of one piece
     weighs = bool(_WEIGHT_WORDS & words) or bool(_GROSS_RE.search(low) or _NET_RE.search(low))
-    return bool(_TOTAL_WORDS & words) and weighs or bool(re.search(r"总[^)]*重|(?:合计|小计|共计|累计)[^)]*重|重量?(?:合计|小计|总计)|行重", low))
+    if (weighs or re.search(r"重", low)) and _SAYS_ROW_RE.search(low):
+        return True
+    return bool(_TOTAL_WORDS & words) and weighs or bool(re.search(r"总[^)]*重|(?:合计|小计|共计|累计)[^)]*重|重量?(?:合计|小计|总计)|行重|^(?:共计|总计|合计|小计)\s*\((?:kgs?|t|吨|公斤)\)", low))
+
+
+def _total_of_one(raw: Any) -> bool:
+    """"Total panel weight (kg)", "Total Wt of Unit", 板块总重: a total, and one panel. The figures say which (_settle_total_of_one)."""
+    low = _plain_header(raw)
+    return _total_weight_header(raw) and not _SAYS_ROW_RE.search(low) and bool(_TOTAL_OF_PANEL_RE.search(_INCLUDES_RE.sub(" ", low)))
 
 
 def _weight_says(raw: Any) -> str:
@@ -407,8 +423,9 @@ def _weight_kind(raw: Any) -> int:
 
 # A weight per area, length or volume is not the weight of a piece: "Weight (kg/m2)", "kg/m", "每平方米重量", "面重(kg/㎡)".
 _PER_SIZE_RE = re.compile(
-    r"(?:kgs?|lbs?|t|g|公斤|千克|吨)\s*/\s*(?:m|sqm|sq\.?\s*m|ft|sq\.?\s*ft|sqft|平米|平方|延米|米)(?:[23](?!\d))?(?![a-z])"
-    r"|per\s*(?:m[23]?|sqm|metre|meter|square|ft2?|foot)(?![a-z])|每(?:平|立方|延)?米|每平方|单位面积|面重|psf", re.I)
+    r"(?:kgs?|lbs?|t|g|公斤|千克|吨|weight|wt|mass|重量?)\.?\s*[)\]]?\s*[/.]\s*(?:\(\s*)?(?:m|lm|rm|sqm|sq\.?\s*m|ft|sq\.?\s*ft|sqft|平米|平方米?|延米|米)(?:\^?-?[23](?!\d))?(?![a-z])"
+    r"|(?<![a-z])per\s*(?:unit\s+)?(?:m[23]?|lm|sqm|sq\.?\s*m|metre|meter|square|ft2?|foot|area|length)(?![a-z])|/\s*(?:unit\s+)?area(?![a-z])|kg\s*\.?m\s*\^?-?2(?!\d)"
+    r"|(?<![a-z])(?:area|areal|surface|specific)\s+(?:weight|wt|mass)(?![a-z])|每(?:平|立方|延)?米|每平方|平米重|平方米?重|(?<![平厘毫分])米重|延米重|单位面积|面重|面密度|psf", re.I)
 
 
 def _per_size_weight(raw: Any) -> bool:
@@ -1364,6 +1381,8 @@ class _Columns:
         self.third: Optional[str] = None        # a thickness column beside a column of sizes, for cells with two sizes only
         self.face_in: Optional[str] = None      # a column whose cells hold two sizes although its header does not name them
         self.adds_parts: List[str] = []         # the weights of the glass, the frame ... that a total weight adds up
+        self.open_total: Optional[str] = None   # "Total panel weight" whose figures may be of one panel or of the row
+        self.weighed_parts: List[str] = []      # columns with the weight of the glass or the frame
         self.packs = False                      # the list counts crates or cartons: the package is the piece
         self.product: Optional[Tuple[str, str, str]] = None         # (its name, "Qty/crate", "No. of crates"): the pieces are their product
         self.said: List[Dict[str, Any]] = []
@@ -1658,8 +1677,8 @@ _MAYBE_TIMES_RE = re.compile(r"floors|flrs|storeys|stories|towers|blocks|buildin
 
 def _is_weight(found: Dict[str, List[Tuple[int, str]]], cargo: Sequence[Dict[str, Any]], total: Sequence[Optional[float]], pieces: Sequence[Optional[float]]) -> bool:
     """The figures of a bare "Total" are pieces x the weight of one, or the weight of the row again: no number of pieces."""
-    return any(_products_fit(total, _kilograms(cargo, u), pieces) for _o, u in found.get("weight_kg", [])) or any(
-        _alike(total, _kilograms(cargo, t), 0.01) for _o, t in found.get("total_weight_kg", []))
+    return any(_products_fit(total, _kilograms(cargo, u, pieces), pieces) for _o, u in found.get("weight_kg", [])) or any(
+        _alike(total, _kilograms(cargo, t, pieces), 0.01) for _o, t in found.get("total_weight_kg", []))
 
 
 def _settle_floors(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: _Columns) -> None:
@@ -1688,9 +1707,17 @@ def _settle_floors(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
         return
 
 
-def _kilograms(cargo: Sequence[Dict[str, Any]], h: str) -> List[Optional[float]]:
+def _for_one(header: str, numbers: Sequence[Optional[float]], pieces: Optional[Sequence[Optional[float]]]) -> List[Optional[float]]:
+    """The figures of a weight column as far as they can be one piece, to guess a unit that nobody wrote: "Total Wt" 57,750 for
+    140 panels is 412.5 for one. Read as grams, because no panel weighs 57 tonnes, it did not fit its own unit weight."""
+    if not pieces or _weight_says(header) == "one":
+        return list(numbers)
+    return [n / q if n and q else n for n, q in zip(numbers, pieces)]
+
+
+def _kilograms(cargo: Sequence[Dict[str, Any]], h: str, pieces: Optional[Sequence[Optional[float]]] = None) -> List[Optional[float]]:
     read = [_measure(r.get(h), _CELL_KG) for r in cargo]
-    scale = _infer_weight_scale(h, [n if state == "ok" and f is None else None for state, n, f in read])
+    scale = _infer_weight_scale(h, _for_one(h, [n if state == "ok" and f is None else None for state, n, f in read], pieces))
     return [n * (f or scale) if state == "ok" and n > 0 else None for state, n, f in read]
 
 
@@ -1701,8 +1728,14 @@ def _products_fit(total: Sequence[Optional[float]], one: Sequence[Optional[float
 
 
 def _fits_the_weights(found: Dict[str, List[Tuple[int, str]]], cargo: Sequence[Dict[str, Any]], pieces: Sequence[Optional[float]]) -> bool:
-    return any(_products_fit(_kilograms(cargo, t), _kilograms(cargo, u), pieces, 0.002)
+    return any(_products_fit(_kilograms(cargo, t, pieces), _kilograms(cargo, u, pieces), pieces, 0.002)
                for _o, u in found.get("weight_kg", []) for _p, t in found.get("total_weight_kg", []))
+
+
+def _pieces_of(found: Dict[str, List[Tuple[int, str]]], cargo: Sequence[Dict[str, Any]]) -> List[Optional[float]]:
+    """The number of pieces of each row, 1 in a list without a quantity column."""
+    counted = found["quantity"][0][1] if found.get("quantity") else None
+    return [float(n) if state == "ok" else None for state, n in (_quantity_cell(r.get(counted)) for r in cargo)] if counted else [1.0] * len(cargo)
 
 
 def _settle_weight(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str], cargo: Sequence[Dict[str, Any]], out: _Columns) -> None:
@@ -1714,16 +1747,15 @@ def _settle_weight(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
     twice = any(x.startswith(h + " (column ") for h in ones for x in headers)
     if len(ones) + len(rows) + len(parts) < 2 and not twice or not ones + rows:
         return
-    place = {h: order for order, h in reversed(list(enumerate(headers)))}
-    kg = {h: _kilograms(cargo, h) for h in ones + rows}
+    place, of_row = {h: order for order, h in reversed(list(enumerate(headers)))}, []
+    pieces = _pieces_of(found, cargo)
+    kg = {h: _kilograms(cargo, h, pieces) for h in ones + rows}
     filled = [h for h in ones + rows if any(kg[h])]
     if filled:
         ones, rows = [h for h in ones if h in filled], [h for h in rows if h in filled]
-    counted = found["quantity"][0][1] if found.get("quantity") else None
-    pieces: List[Optional[float]] = [float(n) if state == "ok" else None for state, n in (_quantity_cell(r.get(counted)) for r in cargo)] if counted else [1.0] * len(cargo)
     for h in list(ones):
         for again in [x for x in headers if x.startswith(h + " (column ")]:
-            figures = _kilograms(cargo, again)
+            figures = _kilograms(cargo, again, pieces)
             if _products_fit(kg[h], figures, pieces) and not _alike(kg[h], figures, 0.01):
                 kg[again], ones[ones.index(h)] = figures, again         # the same header twice: the weight of the row, then of one piece
                 rows.append(h)
@@ -1740,6 +1772,12 @@ def _settle_weight(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
             if gross or _products_fit(kg[h], kg[other], pieces) and not _alike(kg[h], kg[other], 0.01):
                 ones.remove(h)          # quantity x the other column: the weight of the row
                 rows.append(h)
+    for h in list(ones):
+        # "N.W. 3,300 | Total Wt 3,460" for 8 panels: the net weight is of the row as well, and no weight of one panel
+        if _weight_says(h) != "one" and any(any(q and q > 1 for a, _b, q in zip(kg[h], kg[t], pieces) if a) and all(
+                0.8 * b <= a <= 1.005 * b and not (a * (q or 1) <= 1.02 * b and q and q > 1) for a, b, q in zip(kg[h], kg[t], pieces) if a and b) for t in rows):
+            ones.remove(h)
+            of_row.append(h)
     one = ones[0] if ones else None
     of_the_row = rows
     if one:
@@ -1753,14 +1791,16 @@ def _settle_weight(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[st
         else:
             found.pop(std, None)
     left = [h for h in headers if h in {*kg, *parts} and h not in (one, row)]
-    pieced = [_kilograms(cargo, h) for h in parts]
+    out.weighed_parts = parts
+    pieced = [_kilograms(cargo, h, pieces) for h in parts]
+    other_kind = any(_weight_kind(h) * _weight_kind(one or str(row)) < 0 for h in left if h not in parts)         # gross was chosen, or net
     if row and not one and len(parts) > 1 and any(q and q > 1 for q in pieces) and any(kg[row]) and all(
             t is not None and abs(sum(x or 0.0 for x in xs) - t) <= 0.01 * t + 0.5 for t, *xs in zip(kg[row], *pieced)):
         out.adds_parts = parts          # "Glass 300 | Frame 150 | Total 450": the total of one panel, or of the row?
     if one and len(ones) > 1 and _rank("weight_kg", ones[1]) == _rank("weight_kg", one) and not _alike(kg[ones[1]], kg[one], 0.005):
         out.ask("several_weight_columns", [h for h in ones if _rank("weight_kg", h) == _rank("weight_kg", one) and (h == one or not _alike(kg[h], kg[one], 0.005))])
     elif left or one and row and _weight_says(row) != "row":
-        out.say("weight_column_used", one or str(row), left, (str(row or "") if one and row and _weight_says(row) != "row" else "", "" if one else "row"))
+        out.say("weight_column_used", one or str(row), left, (str(row or "") if one and row and _weight_says(row) != "row" else "", "" if one else "row"), check=other_kind)
 
 
 _SIZE_WORD_OF = {"length_mm": ("length", "长"), "width_mm": ("width", "宽"), "height_mm": ("height", "高"), THIRD_DIM: ("thickness", "厚"),
@@ -1869,6 +1909,61 @@ def _settle_sizes(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str
                 out.sizes_in, out.third, out.face_in = None, None, sizes[0][1]
 
 
+def _faces(found: Dict[str, List[Tuple[int, str]]], cargo: Sequence[Dict[str, Any]], sizes_in: Optional[str]) -> List[Tuple[float, float]]:
+    """(face in m2, thickness in mm) of each row as far as its columns give them; 0 where they do not."""
+    lists = [_millimetres(cargo, found[std][0][1]) for std in (*_SIZE_KEYS, THIRD_DIM, THICKNESS, BREADTH) if found.get(std)]
+    joined = [(found[std][0][1], 2) for std in found if std.startswith(PAIR_PREFIX)] + ([(sizes_in, 3)] if sizes_in else [])
+    for h, n in joined:
+        read = [_sizes_of(r.get(h), n) for r in cargo]
+        scale = _infer_length_scale(h, [x for numbers, own in read if numbers and not own for x in numbers])
+        lists += [[numbers[k] * (own[k] if own else scale) if numbers else None for numbers, own in read] for k in range(n)]
+    out = []
+    for sizes in zip(*lists) if lists else [()] * len(cargo):
+        written = sorted((x for x in sizes if x), reverse=True)
+        out.append((written[0] * written[1] / 1e6 if len(written) > 1 else 0.0, written[2] if len(written) > 2 else 0.0))
+    return out
+
+
+#: what a facade panel weighs per m2 of its face: louvres and thin cladding at the lower end, stone and glass with a heavy
+#: frame at the upper one. Outside it a figure is not wrong, but it is worth a look.
+ORDINARY_KG_PER_M2 = (10.0, 400.0)
+STONE_KG_PER_M3 = 2800.0
+
+
+def _ordinary_weight(kg: float, area: float, thin: float) -> bool:
+    """Whether one panel may weigh that much. A sheet and a cassette folded from it are lighter than 10 kg/m2, and count
+    when they are as thin as such a thing is; heavier than steel is nothing."""
+    per_m2 = kg / area
+    density = per_m2 / (thin / 1000.0) if thin else 0.0
+    if density > 8000.0:
+        return False
+    return ORDINARY_KG_PER_M2[0] <= per_m2 <= ORDINARY_KG_PER_M2[1] or per_m2 < ORDINARY_KG_PER_M2[0] and (density >= 600.0 or per_m2 >= 4.0 and 0 < thin <= 80.0)
+
+
+def _settle_total_of_one(found: Dict[str, List[Tuple[int, str]]], cargo: Sequence[Dict[str, Any]], out: _Columns) -> None:
+    """"Total panel weight (kg)" 412.5 with 8 panels of 1500 x 3900 mm: 71 kg/m2 for one panel, and 9 kg/m2 when it is
+    shared among the eight. Where only one reading gives every row an ordinary weight it is used and said; where both do,
+    a person says it (unless the total row of the list does)."""
+    if not found.get("total_weight_kg") or found.get("weight_kg") or not _total_of_one(found["total_weight_kg"][0][1]):
+        return
+    order, h = found["total_weight_kg"][0]
+    pieces = _pieces_of(found, cargo)
+    rows = [(kg, q, area, thin) for kg, q, (area, thin) in zip(_kilograms(cargo, h, pieces), pieces, _faces(found, cargo, out.sizes_in)) if kg and q and area]
+    if not any(q > 1 for _kg, q, _a, _t in rows):
+        return
+    of_one, of_all = (all(_ordinary_weight(kg / (q if shared else 1), area, thin) for kg, q, area, thin in rows) for shared in (False, True))
+    kg, q, area, _thin = next(x for x in rows if x[1] > 1)
+    figures = (_plain(round(kg / area)), _plain(round(kg / q / area)))
+    if of_one and not of_all:
+        found.pop("total_weight_kg")
+        found["weight_kg"] = [(order, h)]
+        out.say("total_weight_of_one", h, [], (*figures,), check=True)
+    elif of_all and not of_one:
+        out.say("total_weight_of_row", h, [], (*figures,), check=True)
+    else:
+        out.open_total = h
+
+
 def _settle_columns(headers: Sequence[Any], rows: Sequence[Dict[str, Any]], hidden: Iterable[str] = (), packed: Tuple[str, str] = ("", "")) -> _Columns:
     """build_column_map, then a look at the cells where the headers alone leave more than one reading. ``hidden``: columns
     that the sheet hides; one of them does not go before a visible column for the same field. ``packed``: (unit column, its
@@ -1886,6 +1981,7 @@ def _settle_columns(headers: Sequence[Any], rows: Sequence[Dict[str, Any]], hidd
     _settle_floors(found, texts, cargo, out)
     _settle_weight(found, texts, cargo, out)
     _settle_sizes(found, texts, cargo, out)
+    _settle_total_of_one(found, cargo, out)
     out.colmap = _assemble({std: items[0] for std, items in found.items() if items})
     if out.sizes_in is None and "__dims__" in out.colmap.values():
         out.sizes_in = next(h for h, std in out.colmap.items() if std == "__dims__")
@@ -2507,6 +2603,12 @@ def _column_notes(settled: _Columns, cargo: Sequence[Dict[str, Any]], hidden: Se
                 en, zh = en + f", and {_cell_words(of_the_row)} as the weight of the whole row", zh + f"，{_cell_words(of_the_row)} 是整行的重量"
             if left:
                 en, zh = en + f"; {others} {verb} not", zh + f"，没有用 {_and_list(left, True)}"
+        elif code == "total_weight_of_one":
+            en = f"The column {name} is taken as the weight of one panel, {why[0]} kg/m2; shared among the pieces of the row it would be {why[1]} kg/m2"
+            zh = f"{name} 一列按一块板的重量读，每平方米 {why[0]} kg；如果是整行的，每块只有每平方米 {why[1]} kg"
+        elif code == "total_weight_of_row":
+            en = f"The column {name} is taken as the weight of the whole row, {why[1]} kg/m2 for one panel; as the weight of one panel it would be {why[0]} kg/m2"
+            zh = f"{name} 一列按整行的重量读，每块每平方米 {why[1]} kg；如果是一块板的，每平方米要 {why[0]} kg"
         elif code == "size_column_used":
             en, zh = f"The column {name} is used as the {why[0]}; {others} {verb} not", f"{why[1]}用的是 {name} 一列，没有用 {_and_list(left, True)}"
         elif code == "size_by_cells":
@@ -2561,6 +2663,11 @@ def _column_notes(settled: _Columns, cargo: Sequence[Dict[str, Any]], hidden: Se
 
 def _and_list_of(words: Sequence[str]) -> str:
     return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else list(words))
+
+
+def _mark_of(m: Dict[str, Any]) -> str:
+    """How a question names a row that was kept: its mark, else its name ("row 4" as the mark says nothing beside "Row 4")."""
+    return str(m["name"] if re.fullmatch(r"row \d+", str(m["id"])) else m["id"])
 
 
 # ---- a typical floor, and lists whose rows are crates -----------------------------------------------------------------
@@ -2832,6 +2939,64 @@ def _weights_of_rows(kept: Sequence[_Kept], column: str) -> Optional[Dict[str, A
         "如果是整行的重量，请把表头改成“总重(kg)”；如果是单件重量，请改成“单重(kg)”，并加一行合计，写全部件数的总重。", column)
 
 
+def _weights_tested(kept: Sequence[_Kept], out: Sequence[Dict[str, Any]], unit_h: Optional[str], row_h: Optional[str], part: Optional[Tuple[str, Dict[int, float]]],
+                    row_of: Any, stopped: Iterable[int] = ()) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """(a remark, a question) after the weight of every flat panel was held against the size of its face. "Weight (kg)" 4,950
+    for 12 panels of 1500 x 3900 mm is 846 kg/m2, heavier than stone, and 71 when it is the weight of the row: asked. A
+    header that says which of both it is ("Unit Wt", "Row Wt") is taken at its word, and the odd figure is only shown.
+    ``part``: (header, position -> kg) of the glass or the frame, which weighs no more than its panel. ``stopped``: rows
+    (positions in ``out``) that have a question of their own already."""
+    column = unit_h or row_h
+    flat = [(n, k, k.kg / k.pieces) for n, k in enumerate(kept) if k.area and k.kg > 0 and k.pieces > 0]
+    odd = [(n, k, one) for n, k, one in flat if not _ordinary_weight(one, k.area, k.thin)]
+    if column and not odd:
+        for n, k in enumerate(kept):            # 1400 x 390 x 200 with 386 kg, a height of 3900 typed as 390
+            volume = math.prod(float(out[n][key]) / 1000.0 for key in _SIZE_KEYS)
+            if not k.area and k.pieces > 0 and n not in stopped and volume > 0 and k.kg / k.pieces / volume > STONE_KG_PER_M3:
+                (where, where_zh), size = _label(row_of(k.at), _mark_of(out[n])), " x ".join(_plain(float(out[n][key])) for key in _SIZE_KEYS)
+                one = _plain(round(k.kg / k.pieces, 1))
+                return _assumption("weight_per_area_odd", [row_of(k.at)], f"{where}: {one} kg for one piece of {size} mm is heavier than solid stone. Check the weight and the sizes.",
+                                   f"{where_zh}：{size} mm 的一件重 {one} kg，比实心石材还重。请核对重量和尺寸。", check=True), None
+    if not column or not odd:
+        return None, None
+
+    def other(k: _Kept, one: float) -> float:
+        return one / k.pieces if unit_h else k.kg               # the same figure read the other way
+
+    settled = _weight_says(column) == "one" or bool(_SAYS_ROW_RE.search(_plain_header(column)))
+    n, k, one = next((x for x in odd if x[1].pieces > 1), odd[0])
+    where, where_zh = _label(row_of(k.at), _mark_of(out[n]))
+    per_m2, figure = _plain(round(one / k.area, 1 if one / k.area < 10 else 0)), _plain(round(one, 1))
+    face = " x ".join(_plain(float(x)) for x in sorted((float(out[n][key]) for key in _SIZE_KEYS), reverse=True)[:2])
+    if k.pieces > 1 and not (unit_h and row_h) and not settled and all(_ordinary_weight(other(x, w), x.area, x.thin) for _n, x, w in flat):
+        that, that_m2 = _plain(round(other(k, one), 1)), _plain(round(other(k, one) / k.area))
+        name = _cell_words(column)
+        lighter = part[1].get(k.at, 0.0) > one if part else False
+        with_part = (f", less than its {_cell_words(part[0])} of {_plain(part[1][k.at])} kg", f"，比 {_cell_words(part[0])} 的 {_plain(part[1][k.at])} kg 还轻") if part and lighter else ("", "")
+        if unit_h:
+            readings = (f"as the weight of one panel, {name} gives {per_m2} kg/m2 ({figure} kg for {face} mm), and as the weight of the whole row {that_m2} kg/m2 ({that} kg for each of "
+                        f"the {k.pieces:,} panels)", f"按一块板的重量，{name} 是每平方米 {per_m2} kg（{face} mm 的板 {figure} kg）；按整行的重量，每平方米 {that_m2} kg（{k.pieces:,} 块，每块 {that} kg）")
+        else:
+            readings = (f"as the weight of the whole row, {name} gives {per_m2} kg/m2 ({figure} kg for each of the {k.pieces:,} panels{with_part[0]}), and as the weight of one panel "
+                        f"{that_m2} kg/m2 ({that} kg)", f"按整行的重量，{name} 是每平方米 {per_m2} kg（{k.pieces:,} 块，每块 {figure} kg{with_part[1]}）；按一块板的重量，每平方米 {that_m2} kg（{that} kg）")
+        return None, {**_list_problem(
+            "weight", "weight_column_unclear", f"{where}: {readings[0]}. Which one is it? If it is the weight of one panel, name the column 'Unit Wt (kg)'. If it is the weight of "
+            "all panels of the row, name it 'Row Wt (kg)'.",
+            f"{where_zh}：{readings[1]}。是哪一种？如果是一块板的重量，请把表头改成“单重(kg)”；如果是整行所有板的重量，请改成“整行重量(kg)”。", column), "row": row_of(k.at)}
+    odd = [x for x in odd if x[0] not in stopped]
+    if not odd:
+        return None, None
+    n, k, one = max(odd, key=lambda x: max(x[2] / x[1].area / ORDINARY_KG_PER_M2[1], ORDINARY_KG_PER_M2[0] / max(x[2] / x[1].area, 0.001)))
+    where, where_zh = _label(row_of(k.at), _mark_of(out[n]))
+    per_m2 = _plain(round(one / k.area, 1 if one / k.area < 10 else 0))
+    face = " x ".join(_plain(float(x)) for x in sorted((float(out[n][key]) for key in _SIZE_KEYS), reverse=True)[:2])
+    more = (f" {len(odd)} rows are like that.", f"共有 {len(odd)} 行这样。") if len(odd) > 1 else ("", "")
+    low, high = (_plain(x) for x in ORDINARY_KG_PER_M2)
+    return _assumption("weight_per_area_odd", [row_of(x.at) for _n, x, _w in odd], f"{where}: {_plain(round(one, 1))} kg for one panel of {face} mm is {per_m2} kg/m2. Facade panels "
+                       f"usually weigh {low} to {high} kg/m2: check the weight, the sizes and their units.{more[0]}",
+                       f"{where_zh}：{face} mm 的一块板 {_plain(round(one, 1))} kg，合每平方米 {per_m2} kg。幕墙板块一般每平方米 {low}-{high} kg，请核对重量、尺寸和单位。{more[1]}", check=True), None
+
+
 def _decimal_commas(rows: Sequence[Dict[str, Any]], headers: Sequence[str],
                     stated: Dict[str, Tuple[float, Optional[int], str]]) -> Tuple[Sequence[Dict[str, Any]], List[Dict[str, Any]]]:
     """Columns in which a comma is the decimal sign: other cells of the list show it ("0,45", "1,5"), or read as thousands
@@ -3010,7 +3175,8 @@ def rows_to_ir(
         if _header_weight_unit(header) is None and "to_kg" in stated and any(numbers):
             by_title.setdefault("to_kg", []).append(header)
             return stated["to_kg"][0]
-        return _infer_weight_scale(header, numbers)
+        counted = [n if state == "ok" else None for state, n in (_quantity_cell(r.get(std_to_raw["quantity"]), packs) for r in rows)] if "quantity" in std_to_raw else None
+        return _infer_weight_scale(header, _for_one(header, numbers, counted))
 
     def unit_of_others(std: str) -> Optional[Tuple[float, Any]]:
         """(kg per unit, a cell that names it) when other cells of a weight column name a unit and neither the header nor the
@@ -3034,13 +3200,6 @@ def rows_to_ir(
                 len_scale[std] = beside
     # the size that a depth / thickness header gave: it may be thin, the other two are the face
     thin_key = next((k for k in _SIZE_KEYS if k in std_to_raw and (_field_of(std_to_raw[k]) or ("",))[0] in (THIRD_DIM, THICKNESS)), None)
-    # "W 1200, H 2400, T 4" without units: a thickness of 4 beside sizes in mm is 4 mm. Only its small number said metres.
-    for std in {thin_key, "height_mm"} & set(std_to_raw):
-        if len_scale[std] == 1000.0 and not _header_has_length_unit(std_to_raw[std]) and not _cells_length_scale(raw_cells(std)) and "to_mm" not in stated:
-            plain = sorted(x for x in series(std) if x is not None and x > 0)
-            others = [len_scale[k] for k in _SIZE_KEYS if k in std_to_raw and k != std]
-            if plain and plain[len(plain) // 2] >= 1.0 and others and all(f == 1.0 for f in others):
-                len_scale[std] = 1.0
     wt_scale, tw_scale = weight_scale("weight_kg"), weight_scale("total_weight_kg")
     beside_bare = {std: unit_of_others(std) for std in ("weight_kg", "total_weight_kg")}
     bare_read: set = set()              # weight columns with a figure that was read in the unit of its column
@@ -3069,6 +3228,17 @@ def rows_to_ir(
         pair_vals[raw_h] = [_sizes_of(r.get(raw_h), 2) for r in rows]
         _flat = [x for p, own in pair_vals[raw_h] if p and not own for x in p]
         pair_scale[raw_h] = length_scale(raw_h, _flat, [r.get(raw_h) for r in rows])
+    # "W 1200, H 2400, T 4" without units, or "W x H (mm)" and "Thk" 10: a thickness of 4 or 10 beside sizes in mm is in mm.
+    # Only its small number said metres.
+    for std in [k for k in _SIZE_KEYS if k in {thin_key, "height_mm"} and k in std_to_raw]:
+        if len_scale[std] == 1000.0 and not _header_has_length_unit(std_to_raw[std]) and not _cells_length_scale(raw_cells(std)) and "to_mm" not in stated:
+            plain = sorted(x for x in series(std) if x is not None and x > 0)
+            others = [len_scale[k] for k in _SIZE_KEYS if k in std_to_raw and k != std] + list(pair_scale.values())
+            if plain and plain[len(plain) // 2] >= 1.0 and others and all(f == 1.0 for f in others):
+                len_scale[std] = 1.0
+    if third_scale == 1000.0 and dims_scale == 1.0 and not _header_has_length_unit(settled.third or "") and "to_mm" not in stated and any(
+            state == "ok" and n >= 1.0 for state, n, _f in (_measure(r.get(settled.third), _CELL_MM) for r in rows)):
+        third_scale = 1.0
     size_columns = [h for std, h in std_to_raw.items() if std in _SIZE_KEYS or std == "__dims__" or std.startswith(PAIR_PREFIX)]
 
     out: List[Dict[str, Any]] = []
@@ -3469,8 +3639,22 @@ def rows_to_ir(
     counted_h = std_to_raw.get("quantity")
     if counted_h and not packs and not settled.product and (_count_header(counted_h) or ("",))[0] not in ("total", "per") and not any(
             s["code"] == "quantity_column_used" and s["why"][0].startswith(("it is", "with it")) for s in settled.said):
-        floors_said, floors_asked = _typical_floor(sorted({*title, *(layout.get("notes") or ())}, key=lambda x: x[0] or 0), kept, [str(m["id"]) for m in out], number_of, counted_h)
+        floors_said, floors_asked = _typical_floor(sorted({*title, *(layout.get("notes") or ())}, key=lambda x: x[0] or 0), kept, [_mark_of(m) for m in out], number_of, counted_h)
         said, asked = said + floors_said, asked + floors_asked
+    odd_weight = None
+    if not crates and not by_total:
+        parts_kg = next(((h, {k.at: x for k, x in zip(kept, _kilograms(cargo, h)) if x}) for h in settled.weighed_parts), None)
+        odd_weight, by_total = _weights_tested(kept, out, weight_h, row_h, parts_kg, number_of, {p["item"] for p in problems})
+        if proved:
+            by_total = None                 # the list's own total shows which reading is meant
+    if by_total is None and settled.open_total and not proved and not crates and more_than_one:
+        name, k = _cell_words(settled.open_total), next(k for k in kept if k.pieces > 1)
+        where, where_zh = _label(number_of(k.at), _mark_of(out[kept.index(k)]))
+        by_total = {**_list_problem(
+            "weight", "weight_column_unclear", f"{where}: is {name} {_plain(round(k.kg, 1))} kg the weight of one panel, or of all {k.pieces:,} panels of the row? If it is the weight of one "
+            "panel, name the column 'Unit Wt (kg)'. If it is the weight of all of them, name it 'Row Wt (kg)'.",
+            f"{where_zh}：{name} 的 {_plain(round(k.kg, 1))} kg 是一块板的重量，还是这一行 {k.pieces:,} 块板的？如果是一块板的，请把表头改成“单重(kg)”；如果是整行的，请改成“整行重量(kg)”。",
+            settled.open_total), "row": number_of(k.at)}
     if by_total:
         asked.append(by_total)
     elif weight_h and not crates and "total_weight_kg" not in std_to_raw and not proved and more_than_one and not _weight_says(weight_h) and not any(s["code"] == "weight_column_used" for s in settled.said):
@@ -3489,6 +3673,16 @@ def rows_to_ir(
             f"尺寸用的是什么单位？{_and_list(nameless, True)} 没有写单位，按 mm 读，最大的板只有 {shown} mm。请在表头写明单位，例如“宽(cm)”或“宽(mm)”。", ", ".join(nameless)))
     missing = [m for m in _missing_columns(headers, colmap, rows, name_from, out, cargo, [rows[i - 1] for i in summary_at], dims_raw_h)
                if not (unit_asks and m["field"] == "quantity")]
+    if "quantity" not in std_to_raw and weight_h and row_h and not any(m["field"] == "quantity" for m in missing):
+        times = [(k, float(m["total_weight_kg"]) / float(m["weight_kg"])) for k, m in zip(kept, out) if m["weight_kg"] and m["total_weight_kg"]]
+        if any(not 0.98 < x < 1.02 for _k, x in times):
+            whole = all(abs(x - round(x)) <= 0.01 * x for _k, x in times)
+            shown = [(_label(number_of(k.at), _mark_of(out[kept.index(k)])), f"{x:.4g}") for k, x in times[:3]]
+            missing.append(_list_problem(
+                "quantity", "quantity_column_unclear", f"The list has no quantity column. Add a column 'Qty' with the number of pieces of each row. {_cell_words(row_h)} divided by {_cell_words(weight_h)} gives "
+                + ", ".join(f"{x}{' pieces' if whole else ''} in {en[:1].lower() + en[1:]}" for (en, _zh), x in shown) + (" ..." if len(times) > 3 else "") + ".",
+                f"没有数量列，请加上：加一列“数量”，写每行的件数。{_cell_words(row_h)} 除以 {_cell_words(weight_h)}，" + "，".join(f"{zh}是 {x}{' 件' if whole else ''}" for (_en, zh), x in shown)
+                + (" ……" if len(times) > 3 else "") + "。", row_h))
     problems += layout.get("asked") or ()
     reading = _reading_record(headers, colmap, rows, out, problems=problems, whole=missing + asked, units=units, name_from=name_from, also_read=(*units_read, *(settled.product or ()), settled.third, dims_raw_h),
                               summary_rows=summary_rows, rows_not_used=not_used, kept_rows=kept_rows if row_numbers is not None else None)
@@ -3538,7 +3732,10 @@ def rows_to_ir(
                                  f"{_plain(total)} kg. Rounding explains the difference, so the total weight is used{many}.",
                                  f"{where_zh}：{pieces:,} × {_plain(one)} kg = {_plain(one * pieces)} kg，总重写的是 {_plain(total)} kg。差的是四舍五入，按总重算"
                                  + (f"（共 {len(rounded)} 行）" if len(rounded) > 1 else "") + "。"))
-    reading["assumptions"] = notes + differences
+    reading["assumptions"] = notes + differences + ([odd_weight] if odd_weight else [])
+    basis = [_weight_kind(h) for h in (row_h, weight_h) if h]
+    if basis and (basis[0] > 1 or basis[0] < -1):
+        reading["weight_basis"] = "gross" if basis[0] > 0 else "net"          # what the header of the column that was used says
     # every piece written in the file, counted from the cells and not from the rows that were kept: the conservation
     # check of the plan is held to this number as well
     left_out, pieces_written = {i for i, _why, _text in dropped}, 0
