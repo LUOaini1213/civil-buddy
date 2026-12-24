@@ -219,7 +219,7 @@ _SITE_ACCESS_RE = re.compile(
     r"traffic\s+management|车辆(?:进场|通行)|进场道路|限行|禁行|限高|通行证|卸[货车](?:区|平台|时间|点)|(?<!人员)(?<!队伍)(?<!机械)(?:进场|到场|送货)时间|"
     r"(?:进入|驶入)(?:施工)?(?:工地|现场|场地)|夜间(?:进场|送货|运输|卸[货车])", re.I)
 # delivery hours in full: "between 9.30 am and 4.30 pm on weekdays", "Monday to Friday, 0930 hrs to 1630 hrs", "每日22:00至次日06:00"
-_DAY = (r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|weekdays?|weekends?|(?:public|school)\s+holidays?|working\s+days?|"
+_DAY = (r"(?:(?:mon|tue(?:s)?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?(?![A-Za-z])\.?|PHs?(?![A-Za-z])|weekdays?|weekends?|(?:public|school)\s+holidays?|working\s+days?|"
         r"the\s+eves?\s+of\s+public\s+holidays?)")
 _DAYS = _DAY + r"(?:\s*(?:,|&|/|-|–|to|and|or)\s*(?:(?:and|or)\s+)?" + _DAY + r"){0,6}"
 _CLOCK = (r"(?:(?:2[0-3]|[01]?\d)[.:][0-5]\d|(?:[01]\d|2[0-3])[0-5]\d(?=\s*h)|(?:1[0-2]|0?[1-9])(?=\s*(?:a\.?m|p\.?m|hrs|hours|noon))|noon|midnight)"
@@ -985,7 +985,10 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False) -> Dict
                     out["written"][kg] = written
             elif subject == "package":
                 out["package"].append(kg)
-                if how == "each" and package_words:
+                per = _SUBJECT_RE.search(_AFTER_FIGURE_RE.match(plain, _end).group(0)) if how == "after" else None
+                if per:
+                    out["package_subjects"].append(per.group(0).lower())        # "Tower crane | 2.5 tonnes per stillage"
+                elif how == "each" and package_words:
                     out["package_subjects"].append(package_words[0])
                 else:
                     before = bisect.bisect_right(package_ends, start)
@@ -1149,6 +1152,7 @@ def _access_terms(body: str) -> List[str]:
     timed = bool(_TIME_CONTEXT_RE.search(body))
     for m in _HOURS_RE.finditer(body):
         written = re.sub(r"\s+", " ", m.group(0)).strip(" ,(的")
+        written = written if re.search(r"\bm\.$", written) else written.rstrip(".")         # "4.30 p.m." keeps its stop, "Saturdays." does not
         # clock times only: "1:50 to 1:100" is a drawing scale, "4.10 to 4.12" are clauses
         if not timed or _RATIO_WORD_RE.search(body, max(0, m.start() - 40), m.start()):
             continue

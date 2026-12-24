@@ -489,6 +489,10 @@ class FirstUsers(unittest.TestCase):
         for text, words in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(self.one(text)["unmodelled"], words)
+        # the subject after the figure is the limit's: "2.5 tonnes per stillage" is no limit per crane lift
+        table = "Appendix C Limits\n\n| Item | Subject | Requirement |\n|---|---|---|\n| 8 | Tower crane | Maximum 2.5 tonnes per stillage |"
+        self.assertEqual(self.one(table)["package_pairs"], [("stillage", 2500.0)])
+        self.assertEqual(self.one("4.9 The tower crane lifts a maximum of 5 tonnes.")["package_pairs"], [("lift", 5000.0)])
         self.assertEqual(clauses("4.7 Vertical hoisting of panels is by the Main Contractor."), [])
 
     def test_t9_hours_notice_just_in_time_and_storage(self):
@@ -497,6 +501,9 @@ class FirstUsers(unittest.TestCase):
         self.assertEqual(hours["access_terms"], ["delivery hours between 9.30 am and 4.30 pm on weekdays",
                                                  "delivery hours between 9.30 am and 12.30 pm on Saturdays",
                                                  "no deliveries on Sundays and public holidays"])
+        for said in ("Mon to Fri 9.30 am to 4.30 pm", "9.30 am to 4.30 pm (Mon-Fri)", "Mondays to Fridays: 0930 hrs to 1630 hrs"):
+            with self.subTest(said=said):
+                self.assertEqual(self.one(f"3.2.6 Deliveries: {said}.")["access_terms"], [f"delivery hours {said.rstrip(')')}"])
         self.assertEqual(self.one("3.2.5 Crates are lifted by the tower crane at the unloading bay.")["access_terms"], ["unloading bay"])
         notice = self.one("3.2.7 The Subcontractor shall give three working days' notice of each delivery through the booking system; deliveries "
                           "are just-in-time.")
