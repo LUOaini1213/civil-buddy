@@ -785,7 +785,7 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
         if status == "partial":
             model = (record.get("plan") or {}).get("packaging_model") or {}
             if model.get("kind") == "stillage" and _num(model.get("tare_kg_each")):
-                return text + f"每个空架按 {_tare(model, 'zh')} 算，这是程序的假设，垫料没有算进去，签 VGM 之前请核实。"
+                return text + f"每个空{_holder(model)[1]}按 {_tare(model, 'zh')} 算，这是程序的假设，垫料没有算进去，签 VGM 之前请核实。"
             return text + "招标要求的包装和垫料的重量没有全部算进去，签 VGM 之前请核实。"
         if status == "human_required":
             return text + {"dense": "这一条里数字太多，程序没有逐个读，请人读一遍原文。", "no_tare": "程序没有这种柜的自重，请物流核对总重。"}.get(
@@ -809,7 +809,7 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
     if kind == "handling":
         text = f"{at}要求：{_asks_zh(f.get('asks_for')) or '特定的包装和搬运方式'}。"
         if _num(f.get("max_panels")) and _num(f.get("panels_per_unit")):
-            text += f"排柜时每架最多放了 {fmt(f['panels_per_unit'])} 块" + ("，超过了要求，要改。" if status == "gap" else "。")
+            text += f"排柜时每{_holder((record.get('plan') or {}).get('packaging_model') or {})[1]}最多放了 {fmt(f['panels_per_unit'])} 块" + ("，超过了要求，要改。" if status == "gap" else "。")
         return text + "其余的程序没有逐项验证，请物流确认能做到。" if "排柜时" in text else text + "程序没有逐项验证，请物流确认能做到。"
     if kind == "crate_structure":
         if not f.get("n_boxes"):
@@ -944,7 +944,7 @@ def reply_sentences(record: Dict[str, Any], lang: str) -> Dict[str, str]:
 #: the figures a person checks, in reading order; the record holds more of them (Technical details)
 _FIGURE = (("containers_used", "{} containers", "{} 个柜"), ("container_type", "type {}", "柜型 {}"), ("plan_container_type", "planned in {}", "按 {} 排"),
            ("pieces", "{} pieces", "{} 件"), ("cargo_net_kg", "{} kg net", "净重 {} kg"), ("crates", "{} crates", "{} 个箱"),
-           ("stillages", "{} stillages", "{} 个架"), ("panels_per_unit", "up to {} panels each", "每架最多 {} 块"),
+           ("stillages", "{} stillages", "{} 个架"), ("panels_per_unit", "up to {} panels each", "每个最多 {} 块"),
            ("limit_kg", "limit {} kg", "上限 {} kg"), ("heaviest_panel_kg", "heaviest panel {} kg", "最重的板 {} kg"),
            ("heaviest_unit_kg", "heaviest crate or stillage {} kg", "最重的箱或架 {} kg"), ("max_cargo_kg", "{} kg cargo", "装货 {} kg"), ("container_tare_kg", "{} kg empty container", "柜重 {} kg"),
            ("max_gross_kg", "{} kg in all", "总重 {} kg"), ("margin_kg", "{} kg to spare", "还有 {} kg"),
