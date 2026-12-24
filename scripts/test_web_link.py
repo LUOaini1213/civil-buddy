@@ -941,16 +941,33 @@ class ReviewRound3Tests(Case):
 
     def test_a_timed_out_link_stops_while_reading_a_padded_sheet(self) -> None:
         """Behind the caps as well: the reader checks the engine's timeout event while openpyxl pads rows, so a sheet
-        that gets past the upload check (a workbench file, a future reader) cannot hold a slot for hours."""
-        from packing_assistant.runtime import tool_engine
+        that gets past the upload check (a workbench file, a future reader) cannot hold a slot for hours.
+
+        The clock of the engine is replaced by an event: the time is up when the reader is at row 5,000 of 1,048,576, in the
+        rows that openpyxl makes up. With a real time of 2 s the test failed on a machine that reads the whole sheet in less."""
+        from packing_assistant.runtime import cancel, tool_engine
+        from packing_assistant.tools import table_mapper
 
         self.assertTrue(self.upload(session_id="warm3").json()["ok"])
         far = sheet_xlsx(PANEL_HEAD.replace("</row>", '<c r="XFD1" t="inlineStr"><is><t>x</t></is></c></row>')
                          + panel_rows(10) + sheet_row(1048576, ["END"]))
         engine = tool_engine.default_engine()
-        engine.tools["tender.packing_link"].timeout_s = 2.0
-        released = threading.Event()
-        idle = engine.when_idle
+        limit = engine.tools["tender.packing_link"].timeout_s = 86399.0      # only this wait is replaced
+        released, in_padded_rows = threading.Event(), threading.Event()
+        idle, join, checked, passed = engine.when_idle, threading.Thread.join, table_mapper._checked, []
+
+        def join_until_padded(thread, timeout=None):
+            return in_padded_rows.wait(60) if timeout == limit else join(thread, timeout)
+
+        def watched(data):
+            def rows():
+                for n, row in enumerate(data):
+                    if n == 5000:
+                        in_padded_rows.set()
+                        self.assertTrue(cancel._EVENTS.get()[-1].wait(60), "the engine did not tell the worker that its time is up")
+                    passed[:] = [n] if n > 4999 else passed
+                    yield row
+            return checked(rows())
 
         def tracked(run_id, callback):
             def done():
@@ -961,15 +978,16 @@ class ReviewRound3Tests(Case):
             idle(run_id, done)
 
         with patch.object(web_link, "_RUNS", threading.BoundedSemaphore(2)), patch.object(engine, "when_idle", tracked), \
-                patch.object(tool_engine, "default_engine", return_value=engine):
-            t0 = time.monotonic()
+                patch.object(tool_engine, "default_engine", return_value=engine), patch.object(table_mapper, "_checked", watched), \
+                patch.object(threading.Thread, "join", join_until_padded):
             with self.assertRaises(web_link.Refusal) as caught:
                 web_link._locked_run("far", lambda: web_link._upload_job(
                     "far", (".md", "t.md", ITT), (".xlsx", "p.xlsx", far), "", ""))
-            answered = time.monotonic() - t0
             self.assertEqual("timeout", caught.exception.code)
-            self.assertTrue(released.wait(15), "the timed-out worker kept reading padded rows")
-        self.assertLess(time.monotonic() - t0 - answered, 10)
+            self.assertTrue(in_padded_rows.is_set(), "the list was not read, or its padded rows went by unseen")
+            self.assertTrue(released.wait(60), "the timed-out worker never gave its slot back")
+        # the reader looks at the event every 1,024 rows: it stopped there, a million rows before the end of the sheet
+        self.assertLessEqual(passed[0], 5000 + 1024)
 
     def test_sessions_of_their_own_leave_no_empty_folders(self) -> None:
         """Every upload without a session_id has a folder of its own; pruning removed its jobs and left the folder,
@@ -1027,7 +1045,7 @@ class PeopleTests(Case):
             (dict(panel=("list.csv", REV_A)), "not_text"), (dict(panel=("list.xlsx", b"PK\x03\x04junk")), "damaged"),
             (dict(tender=("itt.md", b"")), "empty_file"), (dict(tender=None), "missing_file"),
             (dict(tender=("itt.md", "\u62db\u6807\u6587\u4ef6".encode("gb18030"))), "encoding_tender"),
-            (dict(panel=("list.csv", "Pi\u00e8ce,Fa\u00e7ade\n".encode("latin-1"))), "encoding_panel"),
+            (dict(panel=("list.csv", "\u041f\u0430\u043d\u0435\u043b\u044c,\u041c\u0430\u0441\u0441\u0430\n".encode("cp1251"))), "encoding_panel"),      # Cyrillic
             (dict(container_type="40FT"), "bad_container_type"), (dict(session_id="../x"), "bad_upload")]
         for given, text in cases:
             with self.subTest(text=text, given=str(given)[:60]):
@@ -1095,7 +1113,9 @@ class PeopleTests(Case):
         rows = "\u677f\u5757\u7f16\u53f7,\u5bbd(mm),\u9ad8(mm),\u539a(mm),\u5355\u91cd(kg),\u6570\u91cf\nDY-05-01,1500,3200,180,264,3\n"
         web_link._check_bytes(rows.encode("gb18030"), "text", "panel list")
         web_link._check_bytes(rows.encode("utf-8-sig"), "text", "panel list")
-        for other in ("Pi\u00e8ce,Fa\u00e7ade\n".encode("latin-1"), "\u677f\u5757".encode("gb18030")[:-1]):
+        for western in ("Pi\u00e8ce,Fa\u00e7ade\n", "Panel ID,Area (m\u00b2)\nCW-01,6.30\n", "Mark,Size\nA,1200 \u00d7 2400\n", "Mark,Level\nA,Level 5 \u2013 North\n"):
+            web_link._check_bytes(western.encode("cp1252"), "text", "panel list")                 # what an English Excel saves as CSV
+        for other in ("\u041f\u0430\u043d\u0435\u043b\u044c,\u041c\u0430\u0441\u0441\u0430\n".encode("cp1251"), "\u677f\u5757".encode("gb18030")[:-1]):
             with self.assertRaises(web_link.Refusal):
                 web_link._check_bytes(other, "text", "panel list")
 

@@ -14,7 +14,12 @@ wrong without a word (the weight of the row under "Weight (kg)", "Qty per floor"
 pounds for kilograms, "Quantity (pcs)" not known), and ordinary lists that were refused. The rule there: where two
 readings give different figures, the list itself proves one and the reading says so, or one question names the columns.
 
-Every sheet is SYNTHETIC and built in a temp folder. No model, no network. ~25 s. Runs alone and with
+ThirdRound holds what four testers found that night: a total that is Qty x Floors, one more size column (sill, vent,
+transom), headers that say whose weight it is, lists by crate, rows marked CANCELLED, a typical floor, a header in two
+languages, a mark column with another name, totals and signatures in other words, large totals without a unit. The new
+fields of the reading: rows_not_used[i]["kind"], assumptions[i]["check"] and weight_basis.
+
+Every sheet is SYNTHETIC and built in a temp folder. No model, no network. ~65 s. Runs alone and with
 scripts/test_panel_list_reading.py (the check panel-list-reading).
 """
 from __future__ import annotations
@@ -22,6 +27,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 import sys
 import tempfile
 import time
@@ -33,10 +39,11 @@ sys.path.insert(0, str(ROOT))
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
 import openpyxl  # noqa: E402
+import openpyxl.styles  # noqa: E402
 
 from packing_assistant.tools.pack_ship_solve import (draft_booking, load_materials, plan_blockers, reading_sentence, rows_needing_human,  # noqa: E402
                                                       run_plan, unread_columns_sentence)
-from packing_assistant.tools.table_mapper import build_column_map, load_table, parse_table_file, parse_table_rows  # noqa: E402
+from packing_assistant.tools.table_mapper import build_column_map, load_table, parse_table_file, parse_table_rows, western_windows_text  # noqa: E402
 
 HEAD = ["id", "name", "quantity", "weight_kg", "length_mm", "width_mm", "height_mm"]
 ROWS = [[f"P0{i}", f"Panel L{i + 4}", 6, 450, 4200, 1500, 250] for i in range(1, 5)]        # 24 pieces, 10,800 kg
@@ -152,7 +159,8 @@ class FirstUsers(unittest.TestCase):
         self.assertEqual([(r["row"], r["mark"]) for r in self.reading["rows_not_used"]],
                          [(3, "LEVEL 5"), (7, "Level 6"), (11, "Notes:"), (12, "1. All panels to be shipped upright"), (13, "Prepared by")])
         self.assertEqual([r["row"] for r in self.reading["skipped_summary_rows"]], [10])      # a total row without a label
-        self.assertIn("5 other rows not used", reading_sentence(self.reading))
+        self.assertIn("5 headings, notes or signature lines passed over (rows 3, 7, 11, 12, 13)", reading_sentence(self.reading))       # they are no goods left out
+        self.assertEqual([r["kind"] for r in self.reading["rows_not_used"]], ["heading", "heading", "note", "note", "signature"])
         # quantity 0 is written, so it is no question; it is listed
         self.assertPlans(self.plan([HEAD, *ROWS, ["P05", "Panel L9", 0, 450, 4200, 1500, 250]]), 24, 10800.0)
         self.assertEqual([(r["row"], r["why"]) for r in self.reading["rows_not_used"]], [(6, "the quantity is 0")])
@@ -1057,6 +1065,407 @@ class SecondRound(unittest.TestCase):
         # one unit weight and one total weight: both are read, nothing to say
         self.assertReads([[*PLAIN, "Total Wt (kg)"], *[[*r, r[1] * r[5]] for r in CW]], 12, 4920.0)
         self.assertEqual(self.codes, [])
+
+
+class ThirdRound(unittest.TestCase):
+    """What four testers found on the night of 24 Dec 2026. The rule: where the file proves the reading (Total = Qty x Floors in
+    every row, a total row, kg per m2 of the face) it is used and said; where two readings are possible there is one question
+    that names the row or the columns and shows the figures, and following its advice gives a plan."""
+    path, book, csv, read = FirstUsers.path, FirstUsers.book, SecondRound.csv, SecondRound.read
+    assertReads, assertAsks, said = SecondRound.assertReads, SecondRound.assertAsks, SecondRound.said
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="third-round-")
+        cls.dir, cls.n = Path(cls.tmp.name), 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    # ------------------------------------------------------------------ helpers
+    @staticmethod
+    def counted(heads, *cells, rows=CW, zh=False):
+        """The plain list with other columns in place of "Qty"."""
+        base = PLAIN_ZH if zh else PLAIN
+        return [[base[0], *heads, *base[2:]], *[[r[0], *c, *r[2:]] for r, c in zip(rows, cells)]]
+
+    @staticmethod
+    def weighed(heads, *cells, rows=CW, zh=False):
+        """The plain list with other columns in place of "Unit Wt (kg)"."""
+        return [[*(PLAIN_ZH if zh else PLAIN)[:5], *heads], *[[*r[:5], *c] for r, c in zip(rows, cells)]]
+
+    def checked(self):
+        """The codes of the assumptions that a person is asked to compare with the file."""
+        self.assertTrue(all(a.get("check") in (None, True) for a in self.reading["assumptions"]))
+        return [a["code"] for a in self.reading["assumptions"] if a.get("check")]
+
+    def kinds(self):
+        self.assertTrue(all(r["kind"] in ("heading", "note", "signature", "zero", "other") for r in self.reading["rows_not_used"]), self.reading["rows_not_used"])
+        return [r["kind"] for r in self.reading["rows_not_used"]]
+
+    # ------------------------------------------------------------------ 1: the total that the other columns prove
+    def test_1_a_total_that_is_a_product_is_the_quantity(self):
+        for heads, zh in ((["Qty", "Floors", "Total"], False), (["Nos", "Storeys", "Total"], False), (["Qty", "Towers", "Total"], False), (["Qty", "Crates", "Total"], False),
+                          (["Per Floor", "Floors", "Total"], False), (["Typ. Qty", "No. of typ. floors", "Total"], False), (["每层", "层数", "合计"], True)):
+            with self.subTest(heads=heads):
+                self.assertReads(self.counted(heads, (8, 12, 96), (5, 12, 60), zh=zh), 156, 96 * 450 + 60 * 360)          # was 13 pieces on a green page
+                self.assertIn("(156 in all; it is", self.said("quantity_column_used"))
+        # beside a total weight the plan stopped with a false question: none of the figures is wrong
+        rows = self.counted(["Qty", "Floors", "Total"], (8, 12, 96), (5, 12, 60))
+        self.assertReads([[*rows[0], "Total Wt (kg)"], [*rows[1], 96 * 450], [*rows[2], 60 * 360]], 156, 64800.0)
+        # a total that nothing explains is a second quantity; money, weight and area are none
+        self.assertAsks(self.counted(["Qty", "Total"], (8, 96), (5, 60)), "several_quantity_columns", "Qty (13) and Total (156)")
+        self.assertReads(self.counted(["Qty", "Unit price", "Total"], (4, 4200, 16800), (6, 4000, 24000)), 10, 3960.0)
+        self.assertReads([[*PLAIN, "Total"], *[[*r, r[1] * r[5]] for r in CW]], 12, 4920.0)
+        self.assertReads([[*PLAIN, "Total"], *[[*r, r[1] * r[2] * r[3] / 1e6] for r in CW]], 12, 4920.0)
+
+    def test_1_floors_without_a_total(self):
+        for heads, zh in ((["Qty", "Floors"], False), (["Qty", "Typical floors"], False), (["Qty", "Flrs"], False), (["Nos", "Blocks"], False), (["Qty", "Times"], False),
+                (["数量", "标准层层数"], True)):
+            with self.subTest(heads=heads):
+                self.assertAsks(self.counted(heads, (8, 12), (5, 12), zh=zh), "quantity_column_unclear", "(13 in all) already multiplied by")
+        self.assertReads(self.counted(["Qty", "Floors"], (24, 12), (36, 12)), 60, 24 * 450 + 36 * 360)
+        self.assertEqual(self.checked(), ["quantity_column_used"])
+        # 5, 6, 7 are floors and no number of them
+        self.assertReads(self.counted(["Qty", "Floors"], (4, 5), (6, 6), (2, 7)), 12, 4920.0)
+        self.assertEqual(self.checked(), ["quantity_column_used"])
+
+    # ------------------------------------------------------------------ 2: one more size column
+    def test_2_the_size_of_a_part_is_not_the_panels(self):
+        w, h, d = 1500, 3900, 200
+        extra = (("Sill Height (mm)", 900), ("Transom Length (mm)", 1440), ("Spandrel Size (mm)", "1400 x 900"), ("Vent Size (mm)", "1400 x 1200"),
+                ("Fin Size (mm)", "300 x 60 x 3900"),
+                 ("Mullion Depth (mm)", 150), ("Mullion Size", "150 x 60"), ("Sunshade Depth (mm)", 450), ("Joint Width (mm)", 15), ("Gasket Length (m)", 10.8),
+                 ("Cut Size", "1485 x 3885"),
+                 ("Floor Height (mm)", 4200), ("Module Size (mm)", "1515 x 4200"), ("Nominal size (mm)", "1510 x 3910"), ("Panel Height from FFL (mm)", 150),
+                 ("Height (sill)", 900),
+                 ("Length (m)", 3.9), ("开启扇尺寸(mm)", "1400x1200"), ("窗台高度(mm)", 900), ("横梁长度(mm)", 1440), ("铝板尺寸(mm)", "1400x900"), ("分格尺寸(mm)", "1515x4200"))
+        bases = ((["Width (mm)", "Height (mm)", "Depth (mm)"], [w, h, d]), (["Size (W x H) mm", "Thk (mm)"], [f"{w} x {h}", d]),
+                (["Panel size (W x H x D) mm"], [f"{w} x {h} x {d}"]),
+                 (["宽(mm)", "高(mm)", "厚(mm)"], [w, h, d]))
+        for heads, cells in bases:
+            for name, value in extra:
+                for first in (False, True):
+                    with self.subTest(base=heads[0], extra=name, first=first):
+                        (a, b), (c, e) = (([name, *heads], [value, *cells]) if first else ([*heads, name], [*cells, value])), (["Panel Mark", "Qty"], ["CW-01", 24])
+                        self.assertReads([[*c, *a, "Unit Wt (kg)"], [*e, *b, 412.5]], 24, 9900.0, {"CW-01": (3900, 1500, 200)})
+
+    def test_2_a_part_does_not_fill_a_gap(self):
+        for name, value in (("Sunshade Depth (mm)", 450), ("Transom Length (mm)", 1440), ("Mullion depth (mm)", 150)):
+            with self.subTest(name=name):
+                self.assertAsks([["Panel Mark", "Qty", "Width (mm)", "Height (mm)", name, "Unit Wt (kg)"], ["CW-01", 8, 1500, 3900, value, 412.5]], "missing_dimensions")
+                text = self.reading["problems"][0]
+                self.assertIn(f"'{name}' was not taken for it, because the header names something else than the panel", text["text"])
+                self.assertIn(f"没有用 '{name}'", text["text_zh"])
+        # a coarse size still fills one, and a list whose sizes all carry the same word is read
+        for heads in (["Module width", "Floor height", "System depth"], ["Cladding Width", "Cladding Height", "Cladding Thickness"], ["Nominal Width", "Height", "Depth"],
+                ["净宽", "高", "厚"]):
+            with self.subTest(heads=heads):
+                self.assertReads([["Panel Mark", "Qty", *heads, "Unit Wt (kg)"], *CW], 12, 4920.0)
+
+    # ------------------------------------------------------------------ 3: whose weight it is
+    def test_3_the_header_says_whose_weight_it_is(self):
+        rows, row_kg = [["CW-01", 8, 1500, 3900, 200], ["CW-02", 4, 1400, 3900, 200]], [3300, 1544]
+        for head in ("Total weight for one panel (kg)", "Total weight of each panel (kg)", "Weight of 1 panel (kg)", "Total panel weight (kg)", "Total Wt of Unit (kg)",
+                "Panel Total Mass (kg)", "单块总重(kg)", "板块总重量(kg)",
+                     "单元总重(kg)", "U.W. (kg)"):
+            with self.subTest(one=head):
+                self.assertReads(self.weighed([head], [412.5], [386], rows=rows), 12, 4844.0)
+        for head in ("Tot. Wt (kg)", "Qty x Unit Wt (kg)", "Weight of all panels (kg)", "Weight/Type (kg)", "单重×数量(kg)", "总计(kg)", "合重(kg)", "全部重量(kg)",
+                "Total panel weight (kg)", "Row Wt (kg)"):
+            with self.subTest(row=head):
+                self.assertReads(self.weighed([head], *[[kg] for kg in row_kg], rows=rows), 12, 4844.0)
+        # "Total panel weight": which of both it is comes from the size of the panel, and is said with the figures
+        self.assertReads(self.weighed(["Total panel weight (kg)"], [412.5], [386], rows=rows), 12, 4844.0)
+        self.assertIn("as the weight of one panel, 71 kg/m2; shared among the pieces of the row it would be 9 kg/m2", self.said("total_weight_of_one"))
+        self.assertEqual(self.checked(), ["total_weight_of_one"])
+        self.assertReads(self.weighed(["玻璃重(kg)", "板块总重(kg)"], [255.8, 412.5], [239.3, 386], rows=rows), 12, 4844.0)
+        self.assertEqual(self.said("weight_column_used"), "The column '板块总重(kg)' is used as the weight of one piece; '玻璃重(kg)' is not.")
+        self.assertAsks(self.weighed(["Total panel weight (kg)"], [412.5], rows=[["CW-01", 2, 1500, 3900, 200]]), "weight_column_unclear", "Row 2 (CW-01)",
+                "412.5 kg the weight of one panel, or of all 2 panels")
+
+    def test_3_a_weight_that_only_makes_sense_the_other_way(self):
+        rows = [["CW-01", 8, 1500, 3900, 200], ["CW-02", 4, 1400, 3900, 200]]
+        self.assertAsks(self.weighed(["Glass Wt (kg)", "Total Wt (kg)"], [255.8, 412.5], [239.3, 386], rows=rows), "weight_column_unclear", "Row 2 (CW-01)",
+                "51.6 kg for each of the 8 panels",
+                        "less than its 'Glass Wt (kg)' of 255.8 kg", "71 kg/m2 (412.5 kg)", "'Unit Wt (kg)'",
+                        "'Row Wt (kg)'")                         # was a panel of 51.6 kg with 255.8 kg of glass
+        heavy = self.weighed(["Weight (kg)"], [4950], rows=[["CW-01", 12, 1500, 3900, 200]])
+        self.assertAsks(heavy, "weight_column_unclear", "Row 2 (CW-01)", "846 kg/m2", "412.5 kg for each of the 12 panels")
+        # both answers of the question are accepted
+        for asked, names in ((heavy, (("Unit Wt (kg)", 59400.0), ("Row Wt (kg)", 4950.0), ("单重(kg)", 59400.0), ("整行重量(kg)", 4950.0))),):
+            for name, kg in names:
+                with self.subTest(answer=name):
+                    self.assertReads([[*asked[0][:5], name], *asked[1:]], 12, kg)
+                    self.assertEqual("weight_per_area_odd" in self.checked(), kg > 5000)
+        # one weight typed with a digit too many, one height with a digit too few: shown, with the row
+        self.assertReads([PLAIN, CW[0], ["CW-02", 4, 1400, 3900, 200, 3860]], 8, 17240.0)
+        self.assertIn("Row 3 (CW-02): 3,860 kg for one panel of 3,900 x 1,400 mm is 707 kg/m2", self.said("weight_per_area_odd"))
+        self.assertReads([PLAIN, CW[0], ["CW-02", 4, 1400, 390, 200, 386]], 8, 3344.0)
+        self.assertIn("Row 3 (CW-02): 386 kg for one piece of 1,400 x 390 x 200 mm is heavier than solid stone", self.said("weight_per_area_odd"))
+        # a thin sheet, a folded cassette, louvres and heavy glass are ordinary, whatever the quantity
+        for size, kg, head in (((1200, 2400, 4), 158, "Total Wt (kg)"), ((1200, 2400, 50), 250, "Total Wt (kg)"), ((1500, 1200, 150), 45, "Weight (kg)"),
+                ((1380, 2850, 40), 390, "Weight (kg)")):
+            with self.subTest(size=size):
+                self.read(self.weighed([head], [kg], rows=[["P-1", 10, *size]]))
+                self.assertEqual((self.asks, self.checked()), ([], []))
+
+    def test_3_net_and_gross(self):
+        lines = [["Panel Mark", "Qty", "Size (mm)", "N.W. (kg)", "G.W. (kg)"], ["CW-01", 8, "1500 x 3900 x 200", 3300, 3460], ["CW-02", 4, "1400 x 3900 x 200", 1544, 1624],
+                ["TOTAL", 12, None, 4844, 5084]]
+        self.assertAsks(lines, "weight_column_unclear", "for one piece or for the whole row", "5,084 kg")
+        # the advice of that question led to a false one: "3,460 kg, but 8 x 3,300 kg = 26,400 kg"
+        self.assertReads([[*lines[0][:4], "Total Wt (kg)"], *lines[1:]], 12, 5084.0)
+        self.assertNotIn("weight_basis", self.reading)
+        for heads, cells, basis, checks in ((["Net Wt (kg)", "Gross Wt (kg)"], [365, 402], "gross", ["weight_column_used"]),
+                (["净重(kg)", "毛重(kg)"], [365, 402], "gross", ["weight_column_used"]),
+                                            (["Nett Wt (kg)"], [365], "net", []), (["Total Gross Wt (kg)"], [4824], "gross", []), (["Unit Wt (kg)"], [365], None, [])):
+            with self.subTest(heads=heads):
+                self.read(self.weighed(heads, cells, rows=[["CW-01", 12, 1500, 3900, 200]]))
+                self.assertEqual((self.asks, self.reading.get("weight_basis"), self.checked()), ([], basis, checks))
+        self.assertReads(self.weighed(["Unit Wt (kg)", "Total Net Wt (kg)", "Total Gross Wt (kg)"], [400, 3200, 3440], rows=[["CW-01", 8, 1500, 3900, 200]]), 8, 3440.0)
+        self.assertEqual(self.reading["weight_basis"], "gross")
+
+    # ------------------------------------------------------------------ 4: per m2, and of the aluminium
+    def test_4_a_weight_per_area_or_of_a_material_is_asked(self):
+        for head in ("Weight (kg)/m2", "Weight (kg) / m²", "Wt (kg)/sqm", "Weight per unit area (kg)", "Unit Wt per sq.m (kg)", "Area weight (kg)", "Weight (kgm2)",
+                "Weight kg.m-2", "Surface weight (kg)", "平米重量(kg)",
+                     "重量/平方米(kg)", "重量(kg)/㎡", "延米重(kg)", "米重(kg)", "Weight (kg/lm)", "Weight (kg)/m"):
+            with self.subTest(head=head):
+                self.assertAsks(self.weighed([head], [70.5]), "missing_weight")
+                self.assertIn("is a weight per area or length, not the weight of a panel", self.reading["problems"][0]["text"])
+        for head in ("Aluminium weight (kg)", "Alum. wt (kg)", "Steel wt (kg)", "Stone wt (kg)", "铝型材重量(kg)"):
+            with self.subTest(head=head):
+                self.assertAsks(self.weighed([head], [123.8]), "missing_weight")
+                self.assertIn("is the weight of a part or of the packaging, not of the panel", self.reading["problems"][0]["text"])
+                self.assertReads(self.weighed([head, "Unit Wt (kg)"], [123.8, 450]), 4, 1800.0)                    # beside the panel's own it is no matter
+
+    # ------------------------------------------------------------------ 5: lists by crate
+    def test_5_a_list_of_crates(self):
+        head = ["Crate No.", "Description", "Qty", "L (mm)", "W (mm)", "H (mm)", "N.W. (kg)", "G.W. (kg)"]
+        rows = [["C1", "Curtain wall panels", 6, 4100, 1400, 1750, 2475, 2830], ["C2", "Curtain wall panels", 4, 4100, 1050, 1650, 1544, 1810]]
+        zh = [["箱号", "货物名称", "数量", "毛重(kg)", "尺寸(长×宽×高 cm)"], [1, "单元板块", 4, 2050, "390×160×120"], [2, "单元板块", 3, 1420, "390×140×90"]]
+        for asked in ([head, *rows], [head, *rows, ["TOTAL", None, 10, None, None, None, 4019, 4640]], zh, [["Case No.", *zh[0][1:]], *zh[1:]]):
+            with self.subTest(head=asked[0], rows=len(asked)):
+                self.assertAsks(asked, "rows_are_crates", "another number in every row", "Is each row one crate?")
+                self.assertEqual(len(self.asks), 1)
+        self.assertAsks([head, *rows], "rows_are_crates", "Row 2 (C1) gives 6 pieces, 4,100 x 1,400 x 1,750 mm and 2,830 kg")
+        # both answers work, and the crate is called by its number
+        self.assertReads([head, *[[*r[:2], 1, *r[3:]] for r in rows]], 2, 4640.0)
+        self.assertEqual([m["id"] for m in self.mats], ["C1", "C2"])
+        self.assertReads([[*head[:7], "Unit Wt (kg)"], *rows], 10, 24220.0)
+        # a crate number beside the mark of a panel is only where it goes
+        self.assertReads([[*PLAIN, "Crate No."], *[[*r, n] for n, r in enumerate(CW, 1)]], 12, 4920.0)
+
+    def test_5_pieces_in_a_crate_times_the_crates(self):
+        for heads, zh in ((["Qty/crate", "No. of crates"], False), (["Panels per stillage", "Stillages"], False), (["每箱块数", "箱数"], True)):
+            with self.subTest(heads=heads):
+                self.assertReads(self.counted(heads, (4, 6), (2, 3), zh=zh), 30, 24 * 450 + 6 * 360)           # was 9 crates taken for panels
+                self.assertIn(" in each row (30 in all)", self.said("quantity_is_product"))
+                self.assertEqual(self.reading["unmapped_columns"], [])
+        self.assertAsks(self.counted(["Qty/crate", "No. of crates"], (4, 6), (None, 3)), "missing_quantity", "Row 3 (CW-02) has no quantity")
+        self.assertAsks(self.counted(["No. of crates"], (6,), (3,)), "quantity_column_unclear",
+                "'No. of crates' (6, 3) counts only a part of them, or something else than panels")
+
+    # ------------------------------------------------------------------ 6: rows that a person would not count
+    def test_6_rows_that_are_not_shipped_are_asked(self):
+        head = [*PLAIN, "Remarks"]
+        for word in ("CANCELLED", "VOID", "Deleted", "ON HOLD", "Omitted in Rev C", "Delivered 12 Nov", "Not used", "By others", "Rev C: deleted", "作废", "取消", "已发货", "暂停"):
+            for column in ("Remarks", "Status", "备注"):
+                with self.subTest(word=word, column=column):
+                    self.assertAsks([[*PLAIN, column], [*CW[0], None], [*CW[1], word]], "row_not_shipped", "Row 3 (CW-02)", word, "6 pieces of 360 kg")
+        self.assertReads([head, [*CW[0], None]], 4, 1800.0)                                                     # the row deleted
+        self.assertReads([head, [*CW[0], None], [*CW[1], None]], 10, 3960.0)                                    # the remark deleted
+        self.assertAsks([PLAIN, CW[0], ["CW-02 (VOID)", *CW[1][1:]]], "row_not_shipped", "Row 3")
+        for word in ("To be delivered 12 Nov", "Glass by others", "Replaces cancelled CW-09", "Omit bracket at corner", "Installed at level 5", "Rev C: bracket deleted",
+                "Not cancelled", "Hold down bolts included",
+                     "Delivered with brackets loose", "First delivery", "取消开启扇", "不用包装"):
+            with self.subTest(word=word):
+                self.assertReads([head, [*CW[0], word], [*CW[1], None]], 10, 3960.0)
+        out = run_plan(file_path=str(self.book([head, [*CW[0], None], [*CW[1], "CANCELLED"]])), lang="zh")
+        self.assertFalse(out["ok"])
+        self.assertIn("第 3 行（CW-02）：Remarks 一列写着 CANCELLED，而它算了 6 件，每件 360 kg", out["needs_human"][0]["ask"])
+
+    def test_6_a_struck_row_is_asked(self):
+        wb = openpyxl.Workbook()
+        for row in (PLAIN, *CW):
+            wb.active.append(row)
+        for cell in wb.active[3]:
+            cell.font = openpyxl.styles.Font(strike=True)
+        wb.active["F2"].font = openpyxl.styles.Font(strike=True)            # one struck cell is no struck row
+        path = self.path(".xlsx")
+        wb.save(path)
+        self.assertAsks(path, "row_struck_out", "Row 3 (CW-02) is struck through in the sheet, and it counts 6 pieces of 360 kg")
+        self.assertEqual(len(self.asks), 1)
+
+    def test_6_parts_under_their_panel_are_asked(self):
+        head = ["Item", "Description", *PLAIN[1:]]
+        panel, glass, spandrel = ["1", "Panel CW-01", 8, 1500, 3900, 200, 412.5], ["1.1", "Vision glass", 8, 1400, 2600, 28, 255], ["1.2", "Spandrel glass", 8, 1400, 900, 28, 88]
+        for number in (str, float):
+            rows = [[number(r[0]) if number is float else r[0], *r[1:]] for r in (panel, glass, spandrel)]
+            self.assertAsks([head, *rows], "parts_under_panel", "Row 3 (1.1) is listed under row 2 (1)", "'Vision glass': 8 x 255 kg", "412.5 kg", "delete rows 3, 4")
+        self.assertReads([head, panel], 8, 3300.0)
+        self.assertReads([head, panel, ["2", *glass[1:]]], 16, 5340.0)
+        self.assertReads([head, ["1", "CURTAIN WALL", *[None] * 5], ["1.1", *panel[1:]], ["1.2", *glass[1:]]], 16, 5340.0)       # a chapter and its panels
+
+    # ------------------------------------------------------------------ 7: a typical floor
+    def test_7_the_pieces_of_a_typical_floor_are_asked(self):
+        for head in ("Typ. Qty", "Qty (typ.)", "Qty for one floor", "Qty (1 floor)", "Qty for one tower", "Per Floor", "一层数量", "单栋数量", "Qty (pairs)", "数量(对)"):
+            with self.subTest(head=head):
+                self.assertAsks(self.counted([head], (8,), (6,)), "quantity_column_unclear", f"'{head}'" if re.search(r"[ ().]", head) else head)
+        note, title = "Note: quantities shown are per floor, 16 floors in total.", "TYPICAL FLOOR PANEL SCHEDULE - LEVEL 5 TO LEVEL 20 (16 FLOORS)"
+        heading = [PLAIN, ["LEVEL 3"], CW[0], ["LEVEL 4 TO 15 (TYPICAL, 12 FLOORS)"], CW[1]]
+        for rows, words in ((heading, ("Row 4 says", "under it (CW-02: 6) for one floor or for all 12 floors", "6 x 12 = 72")),
+                ([PLAIN, *CW, [note]], ("Row 5 says", "(CW-01: 4, CW-02: 6, CW-03: 2)", "all 16 floors")),
+                            ([[title], PLAIN, *CW], ("Row 1 says", "all 16 floors")), ([["Quantities shown are for one tower only."], PLAIN, *CW],
+                            ("for one tower or for all the towers",)),
+                            ([PLAIN_ZH, CW[0], ["4~15层（标准层，共12层）"], CW[1]], ("Row 3 says", "all 12 floors"))):
+            with self.subTest(rows=rows[:4]):
+                self.assertAsks(rows, "quantity_of_typical_floor", *words)
+        # the answer: the header says that all floors are in the quantity
+        self.assertReads([["Panel Mark", "Total qty", *PLAIN[2:]], *heading[1:]], 10, 3960.0)
+        # quantities that all can be divided by the floors are taken for all of them, and a person compares
+        self.assertReads([PLAIN, heading[3], ["CW-01", 96, *CW[0][2:]]], 96, 43200.0)
+        self.assertEqual(self.checked(), ["quantity_of_all_floors"])
+        for line in ("LEVEL 5 TO LEVEL 8", "TYPICAL UNITISED PANEL SCHEDULE - LEVEL 5 TO 20", "Not more than 20 panels per floor per day shall be delivered",
+                "Panels are to be delivered per floor", "备注：每层发货数量不超过20件"):
+            for rows in ([[line], PLAIN, *CW], [PLAIN, [line], *CW], [PLAIN, *CW, [line]]):
+                with self.subTest(line=line, at=rows.index([line])):
+                    self.assertReads(rows, 12, 4920.0)
+
+    # ------------------------------------------------------------------ 8: the header once in each language
+    def test_8_a_header_in_two_languages_is_one_header(self):
+        en, zh = ["No.", *PLAIN], ["序号", "板块编号", "数量(件)", "宽(mm)", "高(mm)", "厚(mm)", "单重(kg)"]
+        body = [[n, *r] for n, r in enumerate(CW, 1)]
+        for top, sub in ((en, zh), (zh, en), (["序号", "构件编号", "数量", "宽", "高", "厚", "单重(kg)"], ["NO.", "MARK", "QTY", "W", "H", "T", "U.W.(kg)"]),
+                         (["No.", "Mark", "Qty", "Width", "Height", "Thickness", "Unit Weight"], ["序号", "编号", "数量", "宽", "高", "厚", "单重"])):
+            for path in (self.book([top, sub, *body]), self.csv([top, sub, *body]), self.book([["Panel list 板块清单"], [], top, sub, *body])):
+                with self.subTest(top=top, path=path.name):
+                    self.assertReads(path, 12, 4920.0, CW_SIZES)                    # "the thickness is read as 3,900 mm", which stood nowhere
+
+    # ------------------------------------------------------------------ 9: the column with the marks
+    def test_9_the_marks_are_found_under_any_header(self):
+        for head in ("Panel Type", "Unit Type", "Panel Marks", "Item No.", "Tag", "Part No.", "Assembly Mark", "Mark of Panel", "PANEL MK.", "Façade panel mark",
+                "Cladding Panel Ref", "Code", "板块类型", "玻璃编号", "标识", None):
+            with self.subTest(head=head):
+                self.assertReads([[head, *PLAIN[1:]], *CW], 12, 4920.0, CW_SIZES)
+                self.assertIn("is taken as the panel mark" if head not in ("Panel Marks",) else "", self.said("mark_column_used"))
+        # an unknown word over the only column that is left; beside another column of texts it is asked, with the likelier name
+        self.assertReads([["Kennung", *PLAIN[1:]], *CW], 12, 4920.0, CW_SIZES)
+        self.assertIn("The column Kennung is taken as the panel mark", self.said("mark_column_used"))
+        for head, rows, marks in ((["序号", "编号", *PLAIN_ZH[1:]], [[n, *r] for n, r in enumerate(CW, 1)], ["CW-01", "CW-02", "CW-03"]),
+                (["Item", "Unit Type", *PLAIN[1:]], [[n, *r] for n, r in enumerate(CW, 1)], ["CW-01", "CW-02", "CW-03"]),
+                                  (["ITEM NO.", "PART NUMBER", "DESCRIPTION", *PLAIN[1:]], [[n, r[0], "PANEL ASSY", *r[1:]] for n, r in enumerate(CW, 1)],
+                                  ["CW-01", "CW-02", "CW-03"]),
+                                  (["Type", "Description", *PLAIN[1:]], [[r[0], "Vision panel", *r[1:]] for r in CW], ["CW-01", "CW-02", "CW-03"]),
+                                  (["序号", "图号", "名称", *PLAIN_ZH[1:]], [[n, r[0], "单元板块", *r[1:]] for n, r in enumerate(CW, 1)],
+                                                                                                                                                         ["CW-01", "CW-02", "CW-03"]),
+                                  (["Element ID", *PLAIN], [[1234560 + 7 * n, *r] for n, r in enumerate(CW)], ["CW-01", "CW-02", "CW-03"]),
+                                  (["ID", "Type", *PLAIN[1:]], [[100 + n, "CW", *r[1:]] for n, r in enumerate(CW, 1)], ["101", "102", "103"]),
+                                  (["Panel No.", *PLAIN[1:]], [[f"#{n}", *r[1:]] for n, r in enumerate(CW, 1)], ["#1", "#2", "#3"])):
+            with self.subTest(head=head):
+                self.assertReads([head, *rows], 12, 4920.0)
+                self.assertEqual([m["id"] for m in self.mats], marks)
+        # the type written once for its floors: the question is about its rows, and does not name the column Level
+        self.assertAsks([["Panel Type", *PLAIN[2:], "Level", "Qty"], ["TP1", *CW[0][2:], "L5", 4], [None, *CW[0][2:], "L6", 4]], "missing_mark",
+                "Row 3 has figures but no panel mark")
+        self.assertReads(self.book([["Panel Type", *PLAIN[2:], "Level", "Qty"], ["TP1", *CW[0][2:], "L5", 4], [None, *[None] * 4, "L6", 4]],
+                merge=[f"{c}2:{c}3" for c in "ABCDE"]), 8, 3600.0)
+
+    # ------------------------------------------------------------------ 10: under the list
+    def test_10_totals_whatever_they_are_called(self):
+        head, kg = [*PLAIN, "Total Wt (kg)"], 4920
+        rows = [[*r, r[1] * r[5]] for r in CW]
+        for label in ("合  计", "总 计", "小　计", "合计/Total", "Total 总计", "T O T A L", "Total No. of Panels", "Total units", "Total pieces", "Total gross weight",
+                "Carried forward", "Total carried to summary", "Overall", "TTL",
+                      "总数量", "共12块", "Summe", "Everything"):
+            with self.subTest(label=label):
+                self.assertReads([head, *rows, [label, 12, None, None, None, None, kg]], 12, 4920.0)           # Summe: both figures are the exact sums
+                self.assertEqual([r["row"] for r in self.reading["skipped_summary_rows"]], [5])
+        self.assertReads([PLAIN, *CW, ["Total No. of Panels", 12]], 12, 4920.0)
+        self.assertReads([["序号", *PLAIN_ZH], *[[n, *r] for n, r in enumerate(CW, 1)], [None, "合  计", 12]], 12, 4920.0)
+        # goods without figures are asked, whatever they are called
+        for row in (["Brackets", 12], ["CW-04", 12], ["CC-04"], ["Total-glass panel", 4]):
+            with self.subTest(row=row):
+                self.assertAsks([PLAIN, *CW, row], "no_weight_no_size", "Row 5")
+                self.assertEqual(self.kinds(), ["other"])
+
+    def test_10_names_dates_and_notes_under_the_list(self):
+        zh = ["序号", "板块编号", "名称", *PLAIN_ZH[1:]]
+        rows = [[n, r[0], "单元板块", *r[1:]] for n, r in enumerate(CW, 1)]
+        for line, kind in ((["制表：", "张三"], "signature"), (["制表：", "张三", None, "审核：", "李四"], "signature"), (["司机", "赵六"], "signature"), (["车牌号", "粤B12345"], "signature"),
+                (["备注：", "以现场为准"], "note"),
+                           (["备注", "以上重量为理论重量"], "note"), (["回收架", "7个"], "note"), (["以下空白"], "note"), (["12层"], "heading")):
+            with self.subTest(line=line):
+                self.assertReads([zh, *rows, line], 12, 4920.0)
+                self.assertEqual(self.kinds(), [kind])
+        for line, kind in ((["Prepared by: Tan"], "signature"), (["Received by", "John Lim"], "signature"), (["Vehicle No.", "XE1234A"], "signature"),
+                (["LEVEL 5"], "heading"), (["Notes:"], "note"), ([1, "All dimensions in mm"], "note"),
+                           (["No. of A-frames", 7], "note"), ([*CW[0][:1], 0, *CW[0][2:]], "zero")):
+            with self.subTest(line=line):
+                self.assertReads([["Panel Mark", "Description", *PLAIN[1:]], *[[r[0], "Unitised panel", *r[1:]] for r in CW],
+                        line if kind != "zero" else [line[0], "Unitised panel", *line[1:]]], 12, 4920.0)
+                self.assertEqual(self.kinds(), [kind])
+        # a piece that is only named may be goods left out, also below a note that stands above the panels
+        described = ["Panel Mark", "Description", *PLAIN[1:]]
+        for rows in ([["Item", *described[1:]], *[[r[0], "Vision", *r[1:]] for r in CW], ["CANOPY", "Glass canopy over the entrance"]],
+                     [described, ["Notes:"], ["1. Handle with care"], *[[r[0], "Vision", *r[1:]] for r in CW], ["Canopy", "Glass canopy over the entrance"]]):
+            self.assertAsks(rows, "no_weight_no_size", "anopy" if rows[0][0] != "Item" else "CANOPY")
+            self.assertEqual(self.kinds()[-1], "other")
+        self.assertReads([PLAIN, *CW, [], ["Legend"], ["CW", "Curtain wall panel"], ["SP", "Spandrel panel"]], 12, 4920.0)
+        self.assertEqual(self.kinds(), ["note", "note", "note"])
+        self.assertReads([PLAIN, ["LEVEL 5"], *CW, ["Prepared by: Tan"]], 12, 4920.0)
+        self.assertIn("2 headings, notes or signature lines passed over (rows 2, 6)", reading_sentence(self.reading))
+        # a total that says something else is for a person to compare
+        self.assertReads([PLAIN, *CW, ["TOTAL", 14]], 12, 4920.0)
+        self.assertEqual(self.checked(), ["total_row_differs"])
+
+    def test_10_a_summary_sheet_is_no_second_list(self):
+        summary = [["类型", "数量", "总重(kg)"], ["CW", 12, 4920], ["合计", 12, 4920]]
+        for active in (0, 1):
+            self.assertReads(self.book(("明细", [PLAIN_ZH, *CW]), ("汇总", summary), active=active), 12, 4920.0)
+            self.assertEqual((self.reading["sheet"], self.checked()), ("明细", []))
+            self.assertIn("The sheet 汇总 gives no sizes and was not read", self.said("summary_sheet_not_read"))
+        self.assertFalse(self.reading["sheets_not_read"][0]["looks_like_list"])
+        self.assertReads(self.book(("Panels", [PLAIN, *CW]), ("Summary", [["Type", "Qty", "Weight (kg)"], ["CW", 14, 5400]])), 12, 4920.0)
+        self.assertIn("Summary counts 14 pieces, and the rows read add up to 12", self.said("summary_sheet_not_read"))
+        self.assertEqual(self.checked(), ["summary_sheet_not_read"])
+        self.assertAsks(self.book(("5F", [PLAIN, *CW]), ("6F", [PLAIN, *CW]), ("汇总", summary)), "several_lists", "2 sheets look like a panel list: 5F (3 rows), 6F (3 rows)")
+
+    # ------------------------------------------------------------------ 11: no unit in the header
+    def test_11_large_totals_and_a_thin_sheet(self):
+        head = ["Panel Mark", "Qty", "Width", "Height", "Depth"]
+        self.assertReads([[*head, "Unit Wt", "Total Wt"], ["CW-01", 140, 1500, 3900, 200, 412.5, 57750]], 140, 57750.0)                    # was 57.75 kg
+        self.assertReads([[*head, "Total Weight"], ["CW-01", 320, 1500, 3900, 200, 132000], ["CW-02", 180, 1400, 3900, 200, 69480]], 500, 201480.0)
+        self.assertReads([["Mark", "Qty", "Width", "Height", "Thk", "Unit Wt"], ["B-1", 4, 1200, 600, 30, 60000]], 4, 240.0)               # grams stay grams
+        for thk, cells in ((10, "1380 x 2850"), (4, "1200 x 2400")):
+            with self.subTest(thk=thk):
+                self.assertReads([["Panel Mark", "Size W x H (mm)", "Thk", "Qty", "Weight (kg)"], ["G-01", cells, thk, 24, 98]], 24, 2352.0)
+                self.assertEqual(min(self.mats[0][k] for k in ("length_mm", "width_mm", "height_mm")), thk)
+
+    # ------------------------------------------------------------------ 12: what a person reads
+    def test_12_the_chinese_question_names_its_row(self):
+        def asks(rows):
+            return [a["ask"] for a in run_plan(file_path=str(self.book(rows)), lang="zh")["needs_human"]]
+
+        self.assertEqual(asks([[*PLAIN_ZH, "总重(kg)"], ["DY-01", 4, 1500, 3600, 180, 385, 1540], ["DY-02", 4, 1350, 3600, 180, 362.5, 1540]]),
+                         ["第 3 行（DY-02）：总重写的是 1,540 kg，但 4 × 362.5 kg = 1,450 kg，两者不一致。请改正写错的那个数；程序不会替你选。"])
+        self.assertTrue(asks([PLAIN_ZH, CW[0], ["A型架", 2, 1200, 4000, 1000, 420]])[0].startswith("第 3 行（A型架）是包装 / 运输器具"))
+        # 单重 and 总重 without 数量: one sentence about the column instead of one without a row for every panel
+        rows = [["板块编号", "宽(mm)", "高(mm)", "厚(mm)", "单重(kg)", "总重(kg)"], ["DY-01", 1500, 3600, 180, 385, 1540], ["DY-02", 1350, 3600, 180, 362.5, 725]]
+        self.assertEqual(asks(rows), ["没有数量列，请加上：加一列“数量”，写每行的件数。'总重(kg)' 除以 '单重(kg)'，第 2 行（DY-01）是 4 件，第 3 行（DY-02）是 2 件。"])
+        self.assertReads([[*rows[0], "数量"], [*rows[1], 4], [*rows[2], 2]], 6, 2265.0)
+
+    def test_12_a_csv_from_an_english_excel(self):
+        rows = [["Panel ID", "Qty", "W (mm)", "H (mm)", "D (mm)", "Area (m²)", "Unit Wt (kg)", "Level"], ["CW-01", 64, 1500, 4200, 200, 6.3, 412, "Level 5 – North"]]
+        self.assertReads(self.csv(rows, encoding="cp1252"), 64, 26368.0, {"CW-01": (4200, 1500, 200)})
+        self.assertIn("Area (m²)", self.reading["unmapped_columns"])
+        self.assertReads(self.csv([["Façade mark", "Size", "Qty", "Unit Wt (kg)"], ["AP-01", "1200 × 2400 × 50", 60, 34.5]], encoding="cp1252"), 60, 2070.0,
+                {"AP-01": (2400, 1200, 50)})
+        for western, text in ((True, "Area (m²),Façade"), (True, "Pièce créée – 5,Quantité\nP-1,8,1500,3900,200\n"), (False, "板块编号,数量"), (False, "单重,8块")):
+            with self.subTest(text=text):
+                self.assertEqual(western_windows_text(text.encode("cp1252" if western else "gb18030")), western)
 
 
 if __name__ == "__main__":

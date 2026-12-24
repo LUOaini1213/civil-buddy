@@ -231,7 +231,7 @@ class Reading(unittest.TestCase):
         self.assertTrue(en["needs_human"][0]["ask"].startswith("Row 2 (UCW-L5) has no usable weight"), en["needs_human"][0])
         self.assertEqual(en["unread_columns"], ["Self-load (kN)"])
         zh = run_plan(file_path=str(path))
-        self.assertEqual(zh["needs_human"][0]["ask"], "这一行没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。")
+        self.assertEqual(zh["needs_human"][0]["ask"], "第 2 行（UCW-L5）没有有效重量，请补一个大于 0 的毛重（kg 或 t），或确认它不参与装箱。")
         # the array path (no sheet) keeps its entries exactly as before: no sheet_row key
         self.assertNotIn("sheet_row", rows_blocking_plan([{"id": "A", "name": "a", "quantity": 1}])[0])
 
