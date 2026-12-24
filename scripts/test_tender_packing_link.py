@@ -1035,6 +1035,24 @@ class SecondRound(unittest.TestCase):
         self.assertIn("[confirm: ", self.reply(silent, "Number of containers"))
         self.assertEqual(self.go([self.TYPE, "4.3 Panels shall be packed in sturdy timber cases."])["plan"]["packaging_model"]["kind"], "crate")
         self.assertEqual(self.go([self.TYPE, "4.3 Panels shall not be packed in crates."])["plan"]["packaging_model"]["kind"], "stillage")
+        # a person who wants stillages where the tender speaks of crates is told so
+        typed = self.go([self.TYPE, "4.3 Panels shall be packed in timber crates."], panels_per_stillage=4)
+        self.assertIn("Clause 4.3 speaks of crates, and the panels are planned standing in stillages because", self.one(typed, "containers_used")["text"])
+        self.assertIn("第 4.3 条说的是木箱", next(s for s in self.page(typed, "zh")["statements"] if s["title"] == "柜数")["text"])
+
+    def test_which_clauses_speak_of_crates(self):
+        from packing_assistant.tender_packing_link import crates_wanted, logistics_clauses
+
+        for text, crates in (("4.3 Panels shall be packed in crates.", True), ("4.3 Panels shall be packed in sturdy timber cases.", True),
+                             ("4.3 Crates shall be of new timber.", True), ("4.3 Each crate shall not exceed 700 kg.", True),
+                             ("4.3 All crates shall be ISPM 15 heat-treated and stamped.", True), ("4.3 No used crates shall be accepted.", True),
+                             ("4.3 Every crate shall be marked with its gross weight on two sides.", True), ("4.3 板块采用木箱包装。", True),
+                             ("4.3 每个包装箱总重不得超过 2 吨。", True),
+                             ("4.3 All timber packaging including crates and pallets shall comply with ISPM 15.", False),
+                             ("4.3 Any single crate or stillage incl. contents max 2,500 kg.", False), ("4.3 Crates are not accepted.", False),
+                             ("4.3 Panels shall not be packed in crates.", False), ("4.3 不得使用木箱。", False),
+                             ("4.3 Panels shall be shipped in 40HQ containers.", False)):
+            self.assertEqual(bool(crates_wanted(logistics_clauses(text, source="t.md"))), crates, text)
 
     def test_clauses_that_only_moved_change_no_figure(self):
         one = [self.TYPE, "4.2 The gross mass of each loaded container shall not exceed 24,000 kg.",

@@ -611,8 +611,11 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
                      + (f"；不守这个上限的话 {fewer} 个柜就够。" if fewer and _num(fewer) < (_num(f.get("containers_used")) or 0) else "。"))
         unclear = "条款没有说清楚这个上限含不含柜体自重，程序按“含”来排；如果只算货，柜数可能更少。请物流问清楚。" if held.get("basis") == "unstated" else ""
         # why it is not simply "covered": the same reason as in the English sentence
-        open_packing = ("招标文件没有写板块怎么包装，程序按大块平板通常的做法，让板块竖着放在架子上来算；架子的大小、自重和每架块数都是假设，请和包装方核对。"
-                        if f.get("packaging_open") else "")
+        chosen = f.get("packaging_open")
+        open_packing = ("" if not chosen else
+                        f"{'、'.join(clause_name(c, 'zh') for c in chosen)}说的是木箱；因为填了“每个架放几块板”，这里按竖放在架子上来算。请先确认招标方接受架子，再核对架子的大小和自重。"
+                        if isinstance(chosen, list) else
+                        "招标文件没有写板块怎么包装，程序按大块平板通常的做法，让板块竖着放在架子上来算；架子的大小、自重和每架块数都是假设，请和包装方核对。")
         return text + unclear + open_packing + {"packaging": "柜数按程序假设的箱或架计算，和招标要求的包装不一定相同，请物流和包装方核实。",
                        "assumed": "读清单时用了假设（见“程序的假设”），请先核对。",
                        "over_limit": "但是这样装超过了招标文件的每柜上限，守住上限以后柜数会变，先不要报。",

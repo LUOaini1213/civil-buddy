@@ -1627,17 +1627,31 @@ def heaviest_unit(plan: Optional[Dict[str, Any]], totals: Optional[Dict[str, Any
 _ONE_PANEL = ("panel", "piece", "unit", "item")
 
 
-_CRATES_WANTED_RE = re.compile(r"(?i)(?<![A-Za-z])(?:pack\w*|transport\w*|ship\w*|deliver\w*|suppl\w*|plac\w*|protect\w*|export|sea[\s-]*worthy)\s+(?:[\w-]+\s+){0,5}?"
-                               r"(?:crates?|(?:timber|wooden|plywood|packing)\s+(?:cases?|boxes))(?![A-Za-z])|(?<![A-Za-z])(?:crates?|(?:timber|wooden|plywood|"
-                               r"packing)\s+cases?)\s+(?:shall|must|are\s+to|to)\s+be(?![A-Za-z])|(?<![A-Za-z])crated(?![A-Za-z])|木箱|包装箱|胶合板箱|装箱运输")
-_CRATES_REFUSED_RE = re.compile(r"(?i)(?<![A-Za-z])(?:not|no|never)(?![A-Za-z])[^.;]{0,40}(?:crate|case)|(?:不得|不应|不能|禁止|严禁)[^。；]{0,12}(?:木箱|包装箱)")
+_CRATE_WORDS = r"(?:crat(?:es?|ed|ing)|(?:timber|wooden|plywood|packing)\s+(?:cases?|boxes))"
+_CRATE_WORD_RE = re.compile(r"(?<![A-Za-z])" + _CRATE_WORDS + r"(?![A-Za-z])|木箱|包装箱|胶合板箱|板条箱", re.I)
+_FRAME_WORD_RE = re.compile(r"(?<![A-Za-z])(?:stillages?|a[\s-]?frames?|racks?|trestles?|(?:steel|metal|transport)\s+frames?)(?![A-Za-z])|架", re.I)
+#: "packed in sturdy timber crates", "each crate shall ...": the panels are in crates. "All timber packaging including crates
+#: shall be heat-treated" is a rule for whatever timber there is
+_IN_CRATES_RE = re.compile(r"(?<![A-Za-z])(?:pack(?:ed)?|transport(?:ed)?|ship(?:ped)?|deliver(?:ed)?|suppl(?:y|ied)|placed?|protect(?:ed)?|load(?:ed)?)\s+(?:[\w-]+\s+){0,6}?" + _CRATE_WORDS + r"(?![A-Za-z])"
+                           r"|(?:^|[.;:]\s*|\d\s+)(?:(?:the|all|any|each|every|no)\s+)?(?:[\w-]+\s+){0,2}?" + _CRATE_WORDS
+                           + r"\s+(?:shall|must|is\s+to|are\s+to|to)(?![A-Za-z])|(?:采用|使用|装入|装在|放入|用)[^。；，]{0,8}(?:木箱|包装箱|胶合板箱|板条箱)", re.I)
+_TREATED_RE = re.compile(r"(?<![A-Za-z])(?:ISPM|heat[\s-]treat\w*|fumigat\w*|phytosanitary)|热处理|熏蒸|检疫", re.I)
+_NO_CRATES_RE = re.compile(r"(?<![A-Za-z])(?:not|no|never)(?![A-Za-z])(?:(?!used|old|damaged|second|exceed|more|heav|over|stack|open)[^.;]){0,40}?" + _CRATE_WORDS
+                           + r"|" + _CRATE_WORDS + r"[^.;]{0,20}\s(?:shall|must|may|are|is)\s+not\s+(?:be\s+)?(?:used|accepted|allowed|permitted)"
+                           r"|(?:不得|不应|不能|禁止|严禁|不接受)(?:(?!旧|破|超过)[^。；，]){0,8}(?:木箱|包装箱)", re.I)
 
 
 def crates_wanted(clauses: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The clauses that ask for the panels to be packed in crates or cases. A limit per crate, or a rule for marking one,
-    does not say that everything goes into crates."""
-    return [c for c in clauses if "crating" in c["kinds"] and _CRATES_WANTED_RE.search(c["text"]) and not _CRATES_REFUSED_RE.search(c["text"])
-            and not ("per_package_limit" in c["kinds"] and not _STRENGTH_RE.search(c["text"]))]
+    """The clauses that take it that the panels are in crates or cases: they ask for them, or set a rule for each one. A
+    clause that names stillages as well leaves it open, and a rule for timber packaging in general says nothing about it."""
+    out = []
+    for clause in clauses:
+        text = clause["text"]
+        if not {"crating", "per_package_limit"} & set(clause["kinds"]) or not _CRATE_WORD_RE.search(text) or _NO_CRATES_RE.search(text):
+            continue
+        if _IN_CRATES_RE.search(text) and not _FRAME_WORD_RE.search(text) or not (_FRAME_WORD_RE.search(text) or _TREATED_RE.search(text)):
+            out.append(clause)
+    return out
 
 
 def stillage_option(clauses: Sequence[Dict[str, Any]], panels_per_stillage: Optional[int] = None, *,
@@ -1924,9 +1938,22 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 text += " " + _placeholder("logistics", note)
                 placeholder = True
             else:
+                upright = any(asks_for_stillages(c.get("unmodelled") or []) for c in handling)
+                if unit == "stillage" and not upright:
+                    # no clause asks for it: that the panels stand in frames is a choice, and it decides the count
+                    crated = crates_wanted(clauses)
+                    figures["packaging_open"] = [{"clause": c.get("clause"), "cite": c.get("cite")} for c in crated] or True
+                    text += " " + _placeholder("the packing designer", (
+                        f"{_refs(crated)} speak{'s' if len(crated) == 1 else ''} of crates, and the panels are planned standing in stillages because the number "
+                        "of panels per stillage was given. Confirm that stillages are accepted" if crated else
+                        "no clause says how the panels are packed, so the program stands them in stillages, the usual way for large flat panels. Confirm that")
+                        + ", and the stillage (size, own mass, panels per stillage), before the count is used")
+                    status, note = "partial", "the planner's own stillage; no clause asks for it"
                 if unmodelled_packing:
                     refs = _refs(handling)
-                    if unit == "stillage":
+                    if unit == "stillage" and not upright:
+                        text += " " + _placeholder("the packing designer", f"confirm what {refs} asks for ({', '.join(stillage_words)}); it is not modelled")
+                    elif unit == "stillage":
                         text += " " + _placeholder("the packing designer", f"confirm the stillage (size, own mass, panels per stillage) and what "
                                                    f"else {refs} asks for ({', '.join(stillage_words)}) before the count is used - the "
                                                    "stillage is the planner's assumption")
@@ -1937,13 +1964,6 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                                                              f"({', '.join(stillage_words)}) is sized - it is not modelled"))
                     status, note = "partial", (f"the planner's own stillage, not a design for {refs}" if unit == "stillage" else
                                                f"crate model, not the packaging {refs} asks for")
-                elif unit == "stillage":
-                    # no clause asks for it: that the panels stand in frames is the program's choice, and it decides the count
-                    figures["packaging_open"] = True
-                    text += " " + _placeholder("the packing designer", "no clause says how the panels are packed, so the program stands them in "
-                                               "stillages, the usual way for large flat panels. Confirm that, and the stillage (size, own mass, "
-                                               "panels per stillage), before the count is used")
-                    status, note = "partial", "the planner's own stillage; no clause says how the panels are packed"
                 if not count_clause:
                     # the type came from the request or the default, not from a clause the count could satisfy
                     status, note = "human_required", "the program found no clause that names the planned container type"
@@ -1956,7 +1976,7 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 if assumed and status == "covered":
                     status, note = "partial", "the list was read with an assumption"
             figures["reason"] = ("left_out" if left_out else "no_clause" if not count_clause else "type_changed" if placeholder else
-                                 "packaging" if unmodelled_packing else figures.get("reason") or ("assumed" if assumed else None)
+                                 "packaging" if unmodelled_packing and not figures.get("packaging_open") else figures.get("reason") or ("assumed" if assumed else None)
                                  or ("packaging_open" if figures.get("packaging_open") else None))
             if left_out:
                 status, note, placeholder = "human_required", "part of the panel list is not in the count", True
