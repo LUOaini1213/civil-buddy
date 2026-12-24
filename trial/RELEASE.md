@@ -9,14 +9,14 @@
 **这版能做什么**
 
 - 给它招标文件和构件清单，它读物流条款、排柜，写出可以复制进标书的句子（网页和 Word，中英文都有），每句话对得上条款和数字。
-- 条款要求 A 字架、钢架或竖直运输时，板块按竖放在架子上来排；招标写了每柜、每架的限重或每架最多几块，排柜时就守住。
+- 大块平板按竖放在架子上来排，招标要求木箱时才按木箱排；招标写了每柜、每架的限重或每架最多几块，排柜时就守住。
 - 清单改了，标出回复里要重新核对的句子。换一天再传新清单，也会自动和上一次比。
 - 清单里读不准的行、没读的列和表，会写明，或者停下来问。
 
 **What it does**
 
 - Give it a tender and a panel list: it reads the logistics clauses, plans the containers and writes sentences you can copy into your reply (page and Word, English and Chinese). Each one points to a clause and a figure.
-- When a clause asks for stillages, A-frames or upright transport, the panels are planned standing in frames. Limits per container, per stillage and on the number of panels in one are kept while planning.
+- Large flat panels are planned standing in frames, unless the tender asks for crates. Limits per container, per stillage and on the number of panels in one are kept while planning.
 - When the list changes, it marks the sentences you must check again, also days later.
 - Rows it cannot read with certainty, and columns and sheets it did not use, are named or asked about.
 

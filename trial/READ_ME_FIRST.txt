@@ -20,7 +20,7 @@ Civil Buddy 试用版 / trial version          (English: scroll down / 英文在
   尺寸         长、宽、厚，或者宽、高、厚；也可以一列“尺寸(mm)”，写 1500×3600×180
 两个可以不填的格
   柜型：招标文件写了几种柜型，或者没写，就在这里选一种。
-  每个架放几块板：不知道就空着。招标文件没提架子时，板块按木箱算，柜数会多；填了数就按竖放在架子上算。
+  每个架放几块板：不知道就空着。大块平板按竖放在架子上来算；招标文件要求木箱时才按木箱算，柜数会多。
 限制
   * 清单存成 .xlsx 或 .csv，旧的 .xls 先另存为 .xlsx。一份文件只放一张清单；有几张就合成一张。
   * 一次能排多少行、多少件，网页上写着。多了就按楼层或区域分开传。楼层列不读，所以不按楼层分柜。
@@ -54,8 +54,8 @@ Columns the panel list needs (title lines above the header and a TOTAL row below
   Sizes                 Length, Width and Thickness or Depth; W, H and D; or one column "Size (mm)" with 1500 x 3600 x 180
 Two boxes you may leave empty
   Container type: choose one when the tender names several types, or none.
-  Panels per stillage: when the tender does not mention stillages, the panels are planned in crates and the count is high;
-  give a number, and they stand upright in stillages.
+  Panels per stillage: leave it empty if you do not know. Large flat panels are planned standing in stillages; when the
+  tender asks for crates they go into crates, and the count is higher.
 Limits
   * Lists as .xlsx or .csv; save an old .xls as .xlsx. One list in one file; put several sheets together in one.
   * The page says how many rows and pieces fit in one run. Split a longer list by floor or zone. The floor column is not
