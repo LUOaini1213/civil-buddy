@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterator, List, Optional
 
 from packing_assistant.bidbook import templates_en as T
 
@@ -14,6 +16,28 @@ DEMO_BIDDER: Dict[str, str] = {
     "uen": "[TO FILL]",
     "workhead": "[TO FILL]",
 }
+
+#: whoever brings their own files: every field is theirs to fill, and no demo company stands in for them
+OWN_BIDDER: Dict[str, str] = {
+    "legal_name": "[TO FILL: your company]",
+    "tag": "",
+    "address": "[TO FILL]",
+    "uen": "[TO FILL]",
+    "workhead": "[TO FILL]",
+}
+_BIDDER: ContextVar[Optional[Dict[str, str]]] = ContextVar("bidbook_bidder", default=None)
+
+
+@contextmanager
+def bidder_scope(bidder: Dict[str, str]) -> Iterator[None]:
+    """Within the block every bid-book is written for ``bidder`` (the web upload: OWN_BIDDER, its demo: DEMO_BIDDER).
+    The tool's worker thread sees it through contextvars.copy_context(), as ToolEngine runs it."""
+    token = _BIDDER.set(bidder)
+    try:
+        yield
+    finally:
+        _BIDDER.reset(token)
+
 
 REQUIRED_HEADINGS: List[str] = [
     "1. Cover & Form of Tender",
@@ -61,6 +85,21 @@ def infer_project_title(text: str) -> str:
         if re.search(r"[A-Za-z]", s):
             return s[:140]
     return "Sample Singapore Façade Tender"
+
+
+def own_project_title(text: str) -> str:
+    """The project of somebody's own tender: the first short line that names a job, in English or Chinese. A line with
+    a tender number or the parties in it is a paragraph, not a name; without a clear line the field stays open."""
+    for raw in (text or "").splitlines()[:60]:
+        s = re.sub(r"\s+", " ", raw.strip().strip("#*").strip())
+        if not (5 <= len(s) <= 80) or _GENERIC_HEADING.match(s) or re.match(r"^[\d（(第一二三四五六七八九十|>-]", s):
+            continue
+        if re.search(r"[。；;|]|(?:编号|招标人|投标人|代理机构)\s*[:：]|(?i:reference|tenderer|employer|contractor)\s*(?:no\.?)?\s*:", s):
+            continue
+        if re.fullmatch(r"(?:施工|专业)?(?:招标文件|投标须知|目录|技术要求|招标公告)(?:（.*）|\(.*\))?", s):
+            continue
+        return s
+    return "[TO FILL: project]"
 
 
 def is_synthetic(text: str) -> bool:
@@ -145,7 +184,7 @@ def _logistics_chapter(packing_summary: Optional[Dict[str, Any]]) -> str:
         f"- **all crates placed:** {_yes_no(pack.get('can_fit'))}",
         f"- **container type:** {pack.get('container_type') or '—'}",
         f"- **containers used:** {pack.get('containers_used')}",
-        f"- **lower bound (planner):** {pack.get('n0')}",
+        f"- **estimate before packing (not a minimum):** {pack.get('n0')}",
         f"- **shipping check passed:** {_yes_no(pack.get('ship_ok'))}",
         f"- **CTU mid-length mass share:** {_fmt_mid50(pack.get('mid50'))}",
         f"- **planner phase:** {pack.get('phase') or '—'}",
@@ -157,7 +196,7 @@ def _logistics_chapter(packing_summary: Optional[Dict[str, Any]]) -> str:
 
 
 _ANNEX_A_LABELS = (("can_fit", "All crates placed"), ("container_type", "Container type"), ("containers_used", "Containers used"),
-                   ("n0", "Lower bound (planner)"), ("ship_ok", "Shipping check passed"),
+                   ("n0", "Estimate before packing (not a minimum)"), ("ship_ok", "Shipping check passed"),
                    ("mid50", "CTU mid-length mass share"), ("phase", "Planner phase"))
 
 
@@ -200,7 +239,7 @@ def _annex_b(open_actions: List[Dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _scoring_map(handoff: Optional[Dict[str, Any]]) -> str:
+def _scoring_map(handoff: Optional[Dict[str, Any]], own: bool = False) -> str:
     """List extracted scoring points only. Do not invent PQM weights."""
     ho = handoff or {}
     points = list(ho.get("scoring_points") or [])
@@ -208,10 +247,11 @@ def _scoring_map(handoff: Optional[Dict[str, Any]]) -> str:
     lines = [
         "## 4b. Scoring-point map (extracted)",
         "",
-        "Each row is copied from the invitation. Weights are **not** taken from the "
-        "BCA PQM Framework published bands (portal title *Price Quality Method (PQM) Framework*, "
-        "page last updated 26 January 2026; public CW01/CW02 construction). "
-        "This ITT's scores stay `[UNSPECIFIED]` unless quoted below.",
+        ("Each row is copied from the tender. Its scores stay `[UNSPECIFIED]` unless quoted below." if own else
+         "Each row is copied from the invitation. Weights are **not** taken from the "
+         "BCA PQM Framework published bands (portal title *Price Quality Method (PQM) Framework*, "
+         "page last updated 26 January 2026; public CW01/CW02 construction). "
+         "This ITT's scores stay `[UNSPECIFIED]` unless quoted below."),
         "",
     ]
     if env:
@@ -247,17 +287,26 @@ def build_sg_facade_bidbook(
     p0_confirmed: bool = False,
     logistics_section: Optional[str] = None,
     annex_a: Optional[str] = None,
+    bidder: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Deterministic English bid-book. Returns markdown + meta.
+
+    ``bidder``: who submits it; else the one of bidder_scope; else, when chapter 6 comes from a linked run on a tender
+    that is not marked SYNTHETIC, OWN_BIDDER (open fields); else the demo company.
 
     ``logistics_section`` / ``annex_a``: chapter 6 and Annex A written elsewhere from a loading plan, clause by clause
     (tender_packing_link.py). Without them the chapter prints the packing summary as before."""
     parsed = parsed or {}
     matrix = matrix or {}
-    bidder = DEMO_BIDDER
+    bidder = bidder or _BIDDER.get() or (OWN_BIDDER if logistics_section and not is_synthetic(tender_text) else DEMO_BIDDER)
+    own = bidder is not DEMO_BIDDER
+
+    def skeleton(name: str) -> str:
+        return T.own_template(name, tender_text) if own else getattr(T, name)
+
     reqs = list((parsed.get("requirements") or []))
     sm = (matrix.get("summary") or {})
-    title = (project_title or "").strip() or infer_project_title(tender_text)
+    title = (project_title or "").strip() or (own_project_title if own else infer_project_title)(tender_text)
     actions = list(open_actions or [])
     ho = parsed.get("handoff") if isinstance(parsed, dict) else None
     ctx = {
@@ -273,35 +322,37 @@ def build_sg_facade_bidbook(
         "n_open": len(actions),
         "schedule_block": _schedule_block(reqs),
     }
+    watermark = skeleton("WATERMARK").format(**ctx)
     parts = [
         f"# Contractor's Proposal (Draft) — {title}",
         "",
-        "> " + T.WATERMARK.format(**ctx),
+        "> " + watermark,
         "",
         *([T.SYNTHETIC_BANNER, ""] if is_synthetic(tender_text) else []),
         (
-            "> P0 noted by operator — still a draft, not for GeBIZ."
+            ("> Mandatory items noted by the operator — still a draft." if own else "> P0 noted by operator — still a draft, not for GeBIZ.")
             if p0_confirmed
-            else "> P0 qualification / reject / star items are **unconfirmed**. Not a bid decision."
+            else ("> Qualification, rejection and mandatory items are **not confirmed**. This is not a bid decision." if own else
+                  "> P0 qualification / reject / star items are **unconfirmed**. Not a bid decision.")
         ),
         "",
-        T.FORM_OF_TENDER.format(**ctx).rstrip(),
+        skeleton("FORM_OF_TENDER").format(**ctx).rstrip(),
         "",
-        T.EXEC_SUMMARY.format(**ctx).rstrip(),
+        skeleton("EXEC_SUMMARY").format(**ctx).rstrip(),
         "",
         _deviation_table(matrix).rstrip(),
         "",
-        T.TECHNICAL.format(**ctx).rstrip(),
+        skeleton("TECHNICAL").format(**ctx).rstrip(),
         "",
-        _scoring_map(ho).rstrip(),
+        _scoring_map(ho, own).rstrip(),
         "",
-        T.METHOD.format(**ctx).rstrip(),
+        skeleton("METHOD").format(**ctx).rstrip(),
         "",
         (logistics_section or _logistics_chapter(packing_summary)).rstrip(),
         "",
-        T.WSH.format(**ctx).rstrip(),
+        skeleton("WSH").format(**ctx).rstrip(),
         "",
-        T.RESOURCES.format(**ctx).rstrip(),
+        skeleton("RESOURCES").format(**ctx).rstrip(),
         "",
         (annex_a or _annex_a(packing_summary)).rstrip(),
         "",
@@ -317,7 +368,7 @@ def build_sg_facade_bidbook(
         "bidder": dict(bidder),
         "project_title": title,
         "synthetic": is_synthetic(tender_text),
-        "watermark": T.WATERMARK.format(**ctx),
+        "watermark": watermark,
         "headings": list(REQUIRED_HEADINGS),
         "markdown": markdown,
         "n_chars": len(markdown),

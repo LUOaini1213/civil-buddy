@@ -1,8 +1,9 @@
 """Starts a built trial pack the way a tester does and checks that it works.
 
 Unzips into a new folder whose name has a space and Chinese characters, runs start.bat with nothing but Windows on the PATH
-(no Python, no Git, no key), runs the built-in example, uploads the three sample files, downloads every result, and checks
-that the pack wrote only into its own output folder. Windows only.
+(no Python, no Git, no key), runs the built-in example, uploads the English and the Chinese sample files and a list as a
+Chinese Excel saves it (.csv in GB18030), downloads every result, checks the Word reply, starts the pack a second time, and
+checks that it wrote only into its own output folder. Windows only.
 
     python scripts/smoke_trial_pack.py dist/civil-buddy-trial-0.5.0-windows.zip
 """
@@ -22,6 +23,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
+#: the built-in example (also uploaded as the sample files): containers for list A and list B, sentences to check again
+CONTAINERS = [6, 8]
 STALE = ["S2", "S3", "S6", "S7"]
 
 
@@ -81,6 +84,42 @@ def word_file(markdown: Path, target: Path) -> None:
             z.writestr(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + text)
 
 
+def gb18030_list(workbook: Path, target: Path) -> None:
+    """The sample list as "CSV" the way a Chinese Excel saves it. The cells are read without needing openpyxl here."""
+    from xml.etree import ElementTree as ET
+
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(workbook) as z:
+        shared = ET.fromstring(z.read("xl/sharedStrings.xml")) if "xl/sharedStrings.xml" in z.namelist() else []
+        sheet = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+    def text(node) -> str:
+        return "".join(t.text or "" for t in node.iter(f"{{{ns['m']}}}t"))
+
+    lines = []
+    for row in sheet.iterfind(".//m:row", ns):
+        cells = [""] * 8
+        for cell in row.iterfind("m:c", ns):
+            value = cell.findtext("m:v", "", ns)
+            cells[ord(cell.get("r")[0]) - 65] = text(shared[int(value)]) if cell.get("t") == "s" else text(cell) or value
+        lines.append(",".join(cells))
+    target.write_bytes("\r\n".join(lines).encode("gb18030"))
+
+
+def word_text(data: bytes) -> str:
+    """The text of the Word reply; stops when a part Word needs is missing or is no XML, or when there is no table."""
+    from io import BytesIO
+    from xml.etree import ElementTree as ET
+
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    with zipfile.ZipFile(BytesIO(data)) as z:
+        parts = {name: ET.fromstring(z.read(name)) for name in z.namelist()}
+    missing = {"[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/_rels/document.xml.rels"} - set(parts)
+    table = parts["word/document.xml"].find(f".//{w}tbl")
+    if missing or table is None or len({len(r.findall(f"{w}tc")) for r in table.findall(f"{w}tr")}) != 1:
+        raise SystemExit(f"FAIL the Word file is not whole: {sorted(missing) or 'its clause table'}")
+    return "".join(t.text or "" for t in parts["word/document.xml"].iter(f"{w}t"))
+
+
 def expect(what: str, got, want) -> None:
     if got != want:
         raise SystemExit(f"FAIL {what}: got {got!r}, expected {want!r}")
@@ -127,15 +166,17 @@ def main() -> int:
             if args.page:
                 args.page.write_text(page, encoding="utf-8")
 
+            with urllib.request.urlopen(f"{base}/demo/page.js", timeout=10) as answer:
+                expect("the page has its words in Chinese", "运行自带的例子" in answer.read().decode("utf-8"), True)
             demo = post(f"{base}/api/tender/link/demo")
-            expect("example, list A: containers", demo["rev_a"]["plan"]["containers_used"], 6)
-            expect("example, list B: containers", demo["rev_b"]["plan"]["containers_used"], 8)
+            expect("example, list A: containers", demo["rev_a"]["plan"]["containers_used"], CONTAINERS[0])
+            expect("example, list B: containers", demo["rev_b"]["plan"]["containers_used"], CONTAINERS[1])
             expect("example: sentences to check again", demo["rev_b"]["stale_statements"], STALE)
 
             samples, session = home / "samples", {"session_id": "web-smoke001"}
             first = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels.xlsx"}, session)
             second = post(f"{base}/api/tender/link", {"tender": samples / "facade_itt_doc.md", "panel_list": samples / "facade_panels_rev_b.xlsx"}, session)
-            expect("own files: containers", [r["plan"]["containers_used"] for r in (first, second)], [6, 8])
+            expect("own files: containers", [r["plan"]["containers_used"] for r in (first, second)], CONTAINERS)
             expect("own files: sentences to check again", second["stale_statements"], STALE)
             table = work / "list.csv"
             table.write_text("Mark,Qty,Length,Width,Height,Weight\nP01,2,3000,1500,200,450\n", encoding="utf-8")
@@ -144,12 +185,32 @@ def main() -> int:
             tender = work / "招标.docx"
             word_file(samples / "facade_itt_doc.md", tender)
             other = post(f"{base}/api/tender/link", {"tender": tender, "panel_list": samples / "facade_panels.xlsx"}, {"session_id": "web-smoke003"})
-            expect("a tender as .docx is read: containers", other["plan"]["containers_used"], 6)
-            sizes = {}
+            expect("a tender as .docx is read: containers", other["plan"]["containers_used"], CONTAINERS[0])
+            got = {}
             for item in second["files"]:
                 with urllib.request.urlopen(base + item["url"], timeout=30) as answer:
-                    sizes[item["name"]] = len(answer.read())
-            expect("own files: every result downloads", bool(sizes) and all(n > 100 for n in sizes.values()), True)
+                    got[item["name"]] = answer.read()
+            expect("own files: every result downloads", bool(got) and all(len(data) > 100 for data in got.values()), True)
+            reply = word_text(got["logistics-reply.docx"])
+            expect("the Word reply has the result", second["view"]["en"]["headline"]["text"] in reply, True)
+            expect("the Word reply has an open field for the company, not the demo's", ("[TO FILL: your company]" in reply, "Harbourline" in reply), (True, False))
+
+            zh = {"session_id": "web-smoke004"}
+            tender, saved = samples / "中文-招标文件节选.docx", work / "清单（另存为 CSV）.csv"
+            gb18030_list(samples / "中文-构件清单A.xlsx", saved)
+            totals = []
+            for name in (samples / "中文-构件清单A.xlsx", samples / "中文-构件清单B.xlsx", saved):
+                other = post(f"{base}/api/tender/link", {"tender": tender, "panel_list": name}, zh)
+                facts = dict(other["view"]["zh"]["reading"]["facts"])
+                totals.append((other["plan"] is not None and other["plan"]["can_fit"], facts.get("件数"), facts.get("总重")))
+                expect("the page shows the file's own name", other["inputs"]["panel_list"]["original_name"], name.name)
+            expect("Chinese samples: planned, pieces, mass", totals, [(True, "36", "8,424 kg"), (True, "48", "11,472 kg"), (True, "36", "8,424 kg")])
+            with urllib.request.urlopen(base + next(f["url"] for f in other["files"] if f["name"] == "logistics-reply.zh.docx"), timeout=30) as answer:
+                expect("the Chinese Word reply", "条款对照表" in word_text(answer.read()), True)
+
+            again = subprocess.run(["cmd.exe", "/c", str(home / "start.bat"), "--no-browser"], cwd=work, env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=90).stdout.decode("utf-8", "replace")
+            expect("a second start points to the first", ("already running" in again, f"{base}/demo" in again), (True, True))
         except BaseException:
             print("---- the last lines in the tester's window ----\n" + (work / "console.txt").read_text("utf-8", "replace")[-4000:])
             raise
