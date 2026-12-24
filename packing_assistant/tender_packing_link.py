@@ -1830,8 +1830,8 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False, lead: s
         if other:
             own_goods = _other_goods(plain)
             holders = {_noun(m.group(0)) for m in _CARRIER_RE.finditer(plain)}
-            if own_goods is not None or (goods and holders - held):
-                goods = bool(own_goods)         # (a holder the sentence about the accessories did not name is the panels' again)
+            if own_goods is not None or (goods and (holders & {"stillage", "A-frame", "frame", "rack"} or (held and holders - held))):
+                goods = bool(own_goods)         # (a stillage, or a holder the sentence about the accessories did not name, is the panels' again)
             held |= holders
         if not figures and limit and massy and any(_spelt(m) is None for m in _WORD_MASS_RE.finditer(plain)):
             out["unplaced"].append(sentence)    # "one (10) tonnes": which of the two?
@@ -1879,9 +1879,9 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False, lead: s
                 left = True
                 continue
             subject, nouns = _subject(plain, start, end, kinds, since) if massy or transport else (None, ())
-            since = end
+            earlier, since = since, end
             if subject == "container" and "vehicle" in kinds and (
-                    _WITH_VEHICLE_RE.search(_WITHOUT_RE.sub(" ", plain[cut:start])) or _THEN_VEHICLE_RE.match(plain, end)):
+                    _WITH_VEHICLE_RE.search(_WITHOUT_RE.sub(" ", plain[max(earlier, start - _LOOK_BACK):start])) or _THEN_VEHICLE_RE.match(plain, end)):
                 subject = "vehicle"                     # "the container including prime mover and trailer": 38 t is the road's limit
             types = _types_said(plain) or _types_said(about) or _types_said(context) if subject == "container" else set()
             if (subject == "package" and (goods or _not_the_panels(plain, nouns, about))) or (subject == "container" and goods and not types):
@@ -1915,6 +1915,8 @@ def _mass_limits(body: str, context: str = "", in_chapter: bool = False, lead: s
         # figure of the same sentence was placed ("20 t per container and 9,000 lbs per ...")
         if left and transport and (limit or massy) and not structural:
             out["unplaced"].append(sentence)
+        elif left and limit and massy and _UPKEEP_RE.search(plain):
+            out["unplaced"].append(sentence)            # "擦窗机额定载重250公斤": a number a person sees, though it is not the panels'
         elif left:
             out["left"].append(sentence)
         elif implausible_before != len(out["implausible"]) and not out["container"]:
