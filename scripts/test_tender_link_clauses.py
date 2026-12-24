@@ -1147,7 +1147,9 @@ class SecondRound(unittest.TestCase):
         yard = clauses(self.HEAD + "4.1 Panels shall be shipped in 40HQ containers.\n4.2 The yard has room for two 20-foot containers.")
         self.assertEqual((container_decision(yard, known)["type"], yard[1]["sizes"]), ("40HQ", ["20 ft"]))
         for text, kind in (("4.1 Panels shall be shipped in 20' or 40' HC containers.", None),                                    # as before
-                           ("4.1 Panels shall be shipped in 40HQ containers.\n4.2 Brackets shall be shipped in 20GP containers.", None),
+                           # (was None - a person chooses - until the third round: the 20GP is for the brackets, and the plan loads the panels)
+                           ("4.1 Panels shall be shipped in 40HQ containers.\n4.2 Brackets shall be shipped in 20GP containers.", "40HQ"),
+                           ("4.2 Brackets shall be shipped in 20GP containers.", None),
                            ("4.1 20GP containers shall be delivered to the gate at the site office.", "20GP")):
             with self.subTest(text=text):
                 self.assertEqual(container_decision(clauses(self.HEAD + text), known)["type"], kind)
