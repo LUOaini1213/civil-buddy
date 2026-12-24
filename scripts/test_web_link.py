@@ -1103,8 +1103,8 @@ class PeopleTests(Case):
 
     def test_a_list_too_long_for_one_run_is_refused_before_it(self) -> None:
         os.environ["CIVIL_LINK_MAX_PLAN_ROWS"] = "20"
-        long_csv = b"Mark,Qty\n" + b"P,1\n" * 40 + b",,\n" * 9
-        for panel, rows in ((("long.csv", long_csv), 41), (("long.xlsx", sheet_xlsx(PANEL_HEAD + panel_rows(40))), 41)):
+        long_csv = b"Mark,Qty\n" + b"P,1\n" * 80 + b",,\n" * 9
+        for panel, rows in ((("long.csv", long_csv), 81), (("long.xlsx", sheet_xlsx(PANEL_HEAD + panel_rows(80))), 81)):
             r = self.upload(panel=panel)
             self.assertEqual((413, "too_many_rows"), (r.status_code, r.json()["error_code"]))
             said = self.said(r, "too_many_rows")
@@ -1112,6 +1112,9 @@ class PeopleTests(Case):
             self.assertIn("Split it by floor or zone", said)
         self.assertEqual([], self.jobs())
         self.assertTrue(self.upload(session_id="ok").json()["ok"], "empty rows and a short list count as before")
+        # as many panels as the page allows, under a header and with a total: not "601 rows"
+        web_link._check_plan_size(b"Mark,Qty\n" + b"P,1\n" * 20 + b"TOTAL,20\n", "text")
+        self.assertIn('"pieces": "1,000"', self.client.get("/demo/page.js", headers=BEARER).text)
         del os.environ["CIVIL_LINK_MAX_PLAN_ROWS"]
         with patch.object(web_link, "max_plan_pieces", return_value=23), \
                 patch("packing_assistant.tools.table_mapper.parse_table_file", return_value={"reading": {"pieces": 24}}):
@@ -1133,6 +1136,32 @@ class PeopleTests(Case):
         self.assertEqual(["S2", "S3", "S4", "S6", "S7"], after["stale_statements"])
         only_slips = self.upload(panel=("P_noweight.csv", b"Mark,Qty,Length,Width,Height\nP1,2,3000,1500,200\n"), session_id="slips")
         self.assertIsNone(self.upload(session_id="slips").json()["compared_with"], only_slips.text[:200])
+
+    def test_which_earlier_run_the_new_one_is_compared_with(self) -> None:
+        def run(tender, panel, name):
+            return self.upload(tender=tender, panel=panel, session_id="days").json()["job_id"] if name is None else self.upload(
+                tender=tender, panel=panel, session_id="days").json()["compared_with"]
+
+        other = ("other_job.md", ITT.replace(b"20,000 kg", b"18,000 kg"))
+        first = run(("tower.md", ITT), ("tower A.xlsx", REV_A), None)
+        run(other, ("hall.xlsx", REV_B), None)
+        # the changed list of the tower, after another job: compared with the tower, not with the hall
+        self.assertEqual(first, run(("tower.md", ITT), ("tower B.xlsx", REV_B), "")["job_id"])
+        # the same two files once more: what changed is still what changed since list A
+        again = self.upload(tender=("tower.md", ITT), panel=("tower B.xlsx", REV_B), session_id="days").json()
+        self.assertEqual((first, ["S2", "S3", "S4", "S6", "S7"]), (again["compared_with"]["job_id"], again["stale_statements"]))
+        # neither file is shared: only a run of the last hours counts as the same work
+        fresh = (b"# 4 Packing\n\n4.1 Panels shall be shipped in 40HQ containers.\n", b"Mark,Qty,Length,Width,Thickness,Weight (kg)\nQ1,3,3000,1500,200,400\n")
+        self.assertIsNotNone(run(("new.md", fresh[0]), ("new.csv", fresh[1]), ""))
+        with patch.object(web_link, "SAME_WORK_S", -1):
+            self.assertIsNone(run(("newer.md", fresh[0] + b"\n4.2 Floor by floor.\n"), ("newer.csv", fresh[1] + b"Q2,3,3000,1500,200,400\n"), ""))
+
+    def test_a_tender_about_something_else_is_questioned(self) -> None:
+        paint = b"# Painting of staircases\n\n1.1 Working hours are 08:00 to 18:00.\n\n1.2 Payment is due within 30 days.\n"
+        said = self.upload(tender=("paint.md", paint), session_id="paint", container_type="40HQ").json()["view"]
+        self.assertEqual("warn", said["en"]["headline"]["tone"])
+        self.assertIn("Is it the right file, or the right chapter?", said["en"]["headline"]["next"])
+        self.assertIn("是不是传错了文件", said["zh"]["headline"]["next"])
 
     def test_only_the_demo_has_the_demo_company(self) -> None:
         own = self.upload(session_id="own").json()

@@ -655,7 +655,7 @@ class FirstUsers(Link):
         _, given = self.stubbed(nothing, "users_hq.md", "users_a.xlsx")
         self.assertEqual(given, [{"panel_stillage": {"max_gross_kg": 2500.0, "panels_per_stillage": None, "source": "Clause 3.2.5"}}])
         _, given = self.stubbed(nothing, "facade_itt_doc.md", "facade_panels.xlsx")
-        self.assertEqual(given, [{"panel_stillage": {"max_gross_kg": None, "panels_per_stillage": None, "source": "Clause 4.7"}}])
+        self.assertEqual(given, [{"panel_stillage": {"max_gross_kg": None, "panels_per_stillage": None, "source": "Clause 4.7"}, "no_stacking": True}])
         _, given = self.stubbed(nothing, "users_plain.md", "users_a.xlsx")                              # crates: the engine as today
         self.assertEqual(given, [None])
         _, given = self.stubbed(nothing, "users_plain.md", "users_a.xlsx", panels_per_stillage=8)
@@ -942,6 +942,42 @@ class SecondRound(unittest.TestCase):
         self.assertEqual((count["status"], count["figures"]["reason"]), ("partial", "tare_unclear"))
         self.assertIn("does not say whether the empty container counts towards the limit", count["text"])
         self.assertIn("没有说清楚这个上限含不含柜体自重", next(s for s in self.page(unclear, "zh")["statements"] if s["title"] == "柜数")["text"])
+
+    def test_the_count_is_one_subject(self):
+        # 40HQ stands in one clause, 20GP in another: the number of containers was "no longer asked for", not "9 -> 21"
+        both = ["4.1 Panels shall be shipped in 20' or 40' containers.", "4.3 Container types allowed: 40HQ, 40GP.", self.MASS]
+        first = self.go(both, container_type="40HQ")
+        second = self.go(both, previous=first, container_type="20GP")
+        changes = second["record"]["changes_since_previous"]
+        self.assertEqual(changes["withdrawn"], [])
+        moved = next(c["figures"] for c in changes["changed"] if c["key"].startswith("containers_used"))
+        self.assertEqual(moved["container_type"], ["40HQ", "20GP"])
+        self.assertIn("container type 40HQ → 20GP", " ".join(self.page(second)["changes"]["lines"]))
+
+    def test_another_file_name_is_no_change(self):
+        from packing_assistant.tender_packing_link import run_link
+
+        first = self.go([self.TYPE, self.MASS, self.LASHED, self.ORDER, "4.7 The Subcontractor shall submit a packing plan."])
+        shutil.copy(self.job / "l.csv", self.job / "list saved again.csv")
+        with open(self.job / "list saved again.csv", "ab") as f:
+            f.write(b"\n")
+        again = run_link(str(self.job / "t.md"), str(self.job / "list saved again.csv"), previous=first["record"])
+        self.assertEqual(again["record"]["changes_since_previous"]["needs_reconfirmation"], [])
+
+    def test_no_stacking_holds_for_crates_too(self):
+        rows = "B,12,2000,1000,900,300\n"
+        free, held = self.go([self.TYPE], rows), self.go([self.TYPE, "4.4 The goods shall be transported in crates and shall not be stacked."], rows)
+        self.assertGreater(free["plan"]["packaging_model"]["stacked"], 0)
+        self.assertIn("stand on another one", self.one(free, "containers_used")["text"])
+        self.assertEqual(held["plan"]["packaging_model"]["stacked"], 0)
+        self.assertIn("No crate stands on another one, as the tender asks.", self.one(held, "containers_used")["text"])
+        self.assertGreaterEqual(held["plan"]["containers_used"], free["plan"]["containers_used"])
+
+    def test_the_upright_count_stands_beside_the_crates(self):
+        out = self.go([self.TYPE, self.MASS])
+        self.assertLess(out["plan"]["upright_containers"], out["plan"]["containers_used"])
+        self.assertIn(f"Standing upright in stillages the panels would take about {out['plan']['upright_containers']} x 40HQ", self.one(out, "containers_used")["text"])
+        self.assertNotIn("upright_containers", self.go([self.TYPE, "4.3 Panels shall be transported upright in steel stillages."])["record"]["plan"])
 
     def test_marks_stay_on_their_line(self):
         import openpyxl

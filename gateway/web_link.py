@@ -443,10 +443,14 @@ def _filled_rows(data: bytes, kind: str) -> int:
     return most
 
 
+#: Filled rows of a sheet that are no panels: title lines, the header, sums. 600 panels under a header are 600 panels.
+HEAD_AND_TOTALS = 40
+
+
 def _check_plan_size(data: bytes, kind: str) -> None:
     """More rows than one run can plan are refused at once, not after a minute of waiting."""
     rows, limit = _filled_rows(data, kind), max_plan_rows()
-    if rows > limit:
+    if rows > limit + HEAD_AND_TOTALS:
         raise Refusal(413, "too_many_rows", f"the panel list has {rows:,} filled rows, more than the {limit:,} rows one run "
                                             "plans; split it by floor or zone and link each part",
                       "too_many_rows", rows=f"{rows:,}", limit=f"{limit:,}")
@@ -505,17 +509,43 @@ def _load_record(path: Path) -> Dict[str, Any]:
     return record if isinstance(record, dict) else {}
 
 
-def _previous_record(session_dir: Path, current: Path) -> Optional[Path]:
+#: An earlier run that shares neither file with the new one is compared with it only when it is this recent (seconds).
+SAME_WORK_S = 12 * 3600
+
+
+def _previous_record(session_dir: Path, current: Path, files: Optional[Dict[str, Tuple[Path, str]]] = None) -> Optional[Path]:
     """The record of the latest earlier job in the same session that had a plan in which everything fits: what the new
     statements are compared with. A slip in between (a list without weights, a plan that stopped half way) gives no
-    count, so comparing with it says "nothing -> 8" and marks every sentence."""
+    count, so comparing with it says "nothing -> 8" and marks every sentence.
+
+    ``files``: the tender and the panel list of the new run, each with the name its owner gave it. On one's own computer a
+    session goes on for weeks: the latest run with the same tender comes first, then one with the same list, and a run
+    that shares neither only when it is a few hours old."""
     from packing_assistant.tender_packing_link import LINK_FILE
 
+    earlier = []
     for job in reversed(_jobs(session_dir)):
         path = job / "out" / LINK_FILE
-        if job != current and path.is_file() and (_load_record(path).get("plan") or {}).get("can_fit") is True:
-            return path
-    return None
+        if job != current and path.is_file():
+            record = _load_record(path)
+            if (record.get("plan") or {}).get("can_fit") is True:
+                earlier.append((path, record))
+    if not files:
+        return earlier[0][0] if earlier else None
+    digests = {role: hashlib.sha256(path.read_bytes()).hexdigest() for role, (path, _name) in files.items()}
+    # the same two files again (to read the result once more, or in the other language): what changed is what changed
+    # since the run before them
+    others = [(p, r) for p, r in earlier if any(((r.get("inputs") or {}).get(role) or {}).get("sha256") != digests[role] for role in digests)]
+    if others and len(others) < len(earlier) and earlier[0] not in others:
+        earlier = others
+    for role in ("tender", "panel_list"):
+        path, name = files[role]
+        digest = digests[role]
+        for found, record in earlier:
+            old = (record.get("inputs") or {}).get(role) or {}
+            if old.get("sha256") == digest or (name and name == (old.get("original_name") or old.get("name"))):
+                return found
+    return next((p for p, _record in earlier if time.time() - p.stat().st_mtime < SAME_WORK_S), None)
 
 
 def _prune(root: Path) -> None:
@@ -667,8 +697,8 @@ def _run_job(session: str, job: Path, tender: Path, panel: Path, uploaded: Dict[
     from packing_assistant.tender_packing_link import LINK_FILE, tender_text_limit
 
     t0 = time.perf_counter()
-    previous = _previous_record(job.parent, job)
     shown = shown or {"tender": tender.name, "panel_list": panel.name}
+    previous = _previous_record(job.parent, job, {"tender": (tender, shown["tender"]), "panel_list": (panel, shown["panel_list"])})
     before = _load_record(previous) if previous else {}
     before_inputs = {k: dict((before.get("inputs") or {}).get(k) or {}) for k in ("tender", "panel_list")}
     before_names = {k: str(v.get("original_name") or v.get("name") or "") for k, v in before_inputs.items()}
@@ -1067,7 +1097,7 @@ def demo_page():
 @router.get("/demo/page.js")
 def demo_script():
     """The page's script for both languages, with the strings of pages/strings.json in front of it."""
-    limits = {"rows": max_plan_rows()}
+    limits = {"rows": max_plan_rows(), "pieces": f"{max_plan_pieces() or 0:,}"}
     head = f"window.CB_STRINGS = {json.dumps(_strings(), ensure_ascii=False)};\nwindow.CB_LIMITS = {json.dumps(limits)};\n"
     return Response(head + (PAGES / "demo.js").read_text(encoding="utf-8"), media_type="text/javascript; charset=utf-8",
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

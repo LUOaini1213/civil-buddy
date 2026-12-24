@@ -1540,17 +1540,27 @@ def plan_within(run_plan: Any, cap: Optional[Dict[str, Any]], packing_options: O
     """The loading plan; when its heaviest container is over the tender's limit, the plan with that limit kept instead
     (plan["load_limit"] says so, with the number of containers without it). Where no such plan is found - one panel alone
     is over the limit - the first plan stays, and the mass statement says that it is over."""
-    plan = run_plan(**call, **({"packing_options": packing_options} if packing_options else {}))
-    if not cap or plan.get("can_fit") is not True or not plan.get("per_container"):
+    def heaviest(made: Dict[str, Any]) -> float:
+        return max((float(c.get("cargo_kg") or 0) for c in made.get("per_container") or []), default=0.0)
+
+    options = dict(packing_options or {})
+    plan = run_plan(**call, **({"packing_options": options} if options else {}))
+    if plan.get("can_fit") is not True:
         return plan
-    if max(float(c.get("cargo_kg") or 0) for c in plan["per_container"]) <= cap["max_cargo_kg"]:
-        return plan
-    _checkpoint()
-    kept = run_plan(**call, packing_options={**(packing_options or {}), "max_cargo_kg": cap["max_cargo_kg"]})
-    if kept.get("can_fit") is not True or max(float(c.get("cargo_kg") or 0) for c in kept["per_container"]) > cap["max_cargo_kg"]:
-        return plan
-    kept["load_limit"] = {**cap, "containers_without": plan.get("containers_used")}
-    return kept
+    if cap and heaviest(plan) > cap["max_cargo_kg"]:
+        _checkpoint()
+        kept = run_plan(**call, packing_options={**options, "max_cargo_kg": cap["max_cargo_kg"]})
+        if kept.get("can_fit") is True and heaviest(kept) <= cap["max_cargo_kg"]:
+            kept["load_limit"] = {**cap, "containers_without": plan.get("containers_used")}
+            plan = kept
+    if not options.get("panel_stillage") and (plan.get("packaging_model") or {}).get("flat_panels"):
+        # nothing in the tender asks for stillages, so the panels went into crates, often one in each: a person who sees
+        # seven containers for thirty panels should see beside it what they take standing up
+        _checkpoint()
+        upright = run_plan(**call, packing_options={**options, "panel_stillage": {}, **({"max_cargo_kg": cap["max_cargo_kg"]} if cap else {})})
+        if upright.get("can_fit") is True and upright["containers_used"] < plan["containers_used"] and (not cap or heaviest(upright) <= cap["max_cargo_kg"]):
+            plan["upright_containers"] = upright["containers_used"]
+    return plan
 
 
 def list_totals(materials: Sequence[Dict[str, Any]], reading: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1870,6 +1880,9 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                 text += f" {_cap(str(model['text']).strip().rstrip('.'))}."
             elif cons.get("pieces_in") and cons.get("pieces_in") == plan.get("n_boxes") and plan["n_boxes"] > (n or 0):
                 text += " The plan puts each panel in a crate of its own; stillages that hold several panels usually need fewer containers."
+            if plan.get("upright_containers"):
+                text += (f" Standing upright in stillages the panels would take about {plan['upright_containers']} x {ctype}: to plan that way, give the "
+                         "number of panels per stillage.")
             held = plan.get("load_limit")
             if held:
                 fewer = held.get("containers_without")
@@ -2236,6 +2249,21 @@ def _without_number(text: Any) -> str:
     return re.sub(r"\s+", " ", _REF_RE.sub("", str(text or ""), count=1)).strip(" .:-–—\t").lower()
 
 
+def _same_but_for_file_names(old: Dict[str, Any], new: Dict[str, Any], previous: Dict[str, Any], current: Dict[str, Any]) -> bool:
+    """The same list saved under another name or as another kind of file: nothing the sentence says has changed."""
+    if old.get("clause_sha256") != new.get("clause_sha256") or old.get("status") != new.get("status"):
+        return False
+    figures = [{k: v for k, v in (s.get("figures") or {}).items() if k != "panel_list"} for s in (old, new)]
+    if figures[0] != figures[1]:
+        return False
+    said = str(old.get("text"))
+    for role in ("tender", "panel_list"):
+        a, b = (((r.get("inputs") or {}).get(role) or {}).get("name") for r in (previous, current))
+        if a and b and a != b and len(a) > 4:
+            said = said.replace(a, b)
+    return said == str(new.get("text"))
+
+
 def _clause_of(key: Any) -> str:
     return str(key).partition("@")[2].split("#")[0]
 
@@ -2295,6 +2323,13 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
                      and said and words[0].get(_clause_of(k)) == said), None)
         if twin:
             was[key] = twin
+    # one statement of a kind before and one now: the same subject, whatever clause it stands under (another type was
+    # chosen, or the tender now names a limit). Its figures are compared: "containers 9 -> 21"
+    for kind in {k.partition("@")[0] for k in new_by if k not in old_by and k not in was}:
+        left = [k for k in old_by if k not in new_by and k not in was.values() and k.partition("@")[0] == kind]
+        right = [k for k in new_by if k not in old_by and k not in was and k.partition("@")[0] == kind]
+        if len(left) == len(right) == 1:
+            was[right[0]] = left[0]
     changed, unchanged, withdrawn, added = [], [], [], []
     moved: Dict[str, Tuple[Any, Any]] = {}
     for key, new in new_by.items():
@@ -2302,7 +2337,7 @@ def compare(previous: Optional[Dict[str, Any]], current: Dict[str, Any],
         if old is None:
             added.append({"id": new["id"], "key": key})
             continue
-        if old.get("sha256") == new.get("sha256"):
+        if old.get("sha256") == new.get("sha256") or _same_but_for_file_names(old, new, previous, current):
             unchanged.append({"id": new["id"], "key": key, "previous_id": old.get("id")})
             continue
         diffs = {k: [old.get("figures", {}).get(k), v] for k, v in (new.get("figures") or {}).items()
@@ -2675,7 +2710,9 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
     _checkpoint()
     stillage = stillage_option(clauses, panels_per_stillage)
     if decision["type"]:
-        plan = plan_within(run_plan, container_cap(clauses, decision["type"]), {"panel_stillage": stillage} if stillage else None,
+        options = {**({"panel_stillage": stillage} if stillage else {}),
+                   **({"no_stacking": True} if any("no stacking" in (c.get("unmodelled") or []) for c in clauses) else {})}
+        plan = plan_within(run_plan, container_cap(clauses, decision["type"]), options or None,
                            file_path=str(table), container_type=decision["type"], lang="en")
     solved = bool(plan and plan.get("ok") and plan.get("source") == "solver")
     reading = ((plan or {}).get("parse") or {}).get("reading") or listed.get("reading") or {}
@@ -2704,7 +2741,7 @@ def run_link(tender_path: str, packing_list: str, *, previous: Optional[Dict[str
         "stillage_request": stillage,
         "plan": ({**{k: plan.get(k) for k in ("container_type", "containers_used", "n0", "can_fit", "n_boxes", "utilization",
                                              "weight_utilization", "mid50", "per_container", "conservation", "structure")},
-                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search", "load_limit") if k in plan}}
+                  **{k: plan[k] for k in ("estimate_containers", "packaging_model", "search", "load_limit", "upright_containers") if k in plan}}
                  if solved else None),
         "plan_refusal": None if solved else {k: (plan or {}).get(k) for k in ("source", "error", "detail", "needs_human")} if plan else
                         {"source": "not_run", "error": "container_type_undecided", "detail": decision["reason"]},

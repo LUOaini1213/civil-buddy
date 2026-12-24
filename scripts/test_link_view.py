@@ -91,6 +91,45 @@ class FirstLine(unittest.TestCase):
             self.assertIn(word, head["next"])
             self.assertNotIn(wrong, head["next"])           # neither a shorter list nor more containers help
 
+    def test_sentences_for_the_reply_and_notes_for_oneself(self):
+        for lang, ready, never in (
+                ("en", ["The panels will be shipped in 40HQ containers (Clause 3.2.4).", "We plan 2 x 40HQ for 160 pieces (10,720 kg net) (Clause 3.2.4). [confirm: logistics]",
+                        "No loaded container will exceed 24,000 kg gross (Clause 3.2.5). The heaviest planned one is 12,210 kg. [confirm: logistics]",
+                        "The cargo will be lashed and secured in each container as required (Clause 3.2.6). [confirm: a competent person]"], "TO CONFIRM"),
+                ("zh", ["我方采用 40HQ 集装箱运输（第 3.2.4 条）。", "计划用 2 个 40HQ 集装箱，运 160 件（净重 10,720 kg）（第 3.2.4 条）。［请物流确认］",
+                        "每个集装箱装载后总重不超过 24,000 kg（第 3.2.5 条），计划中最重的一柜为 12,210 kg。［请物流确认］",
+                        "货物在柜内按要求绑扎固定（第 3.2.6 条）。［请有资格的绑扎人员确认］"], "程序")):
+            view = self.view(good_record(), plan_with(READING), lang)
+            said = [s["reply"] for s in view["statements"]]
+            self.assertEqual(ready, said[:4])
+            self.assertFalse([x for x in said if never in x])
+            with zipfile.ZipFile(io.BytesIO(link_view.logistics_docx(good_record(), view, tender="T.docx", panel_list="P.xlsx", lang=lang))) as z:
+                text = z.read("word/document.xml").decode("utf-8")
+            self.assertLess(text.index(ready[0].split("(")[0].split("（")[0]), text.index(link_view._WORD[lang]["reply"].split(":")[0].split("：")[0]))
+        # nothing that is not so: a limit that is not met, a plan that is not there
+        broken = good_record()
+        broken["statements"][2] = statement(3, "gross_mass", "gap", "3.2.5", limit_kg=12000.0, max_cargo_kg=8320.0, max_gross_kg=12210.0)
+        self.assertEqual("", self.view(broken, plan_with(READING))["statements"][2]["reply"])
+        none = refused("missing_weight")
+        self.assertFalse([s["reply"] for s in self.view(none, plan_with(READING))["statements"] if "container" in s["reply"] and "2 x" in s["reply"]])
+
+    def test_the_number_a_person_typed_and_the_other_packing(self):
+        model = {"kind": "stillage", "panels_per_unit": 5, "units": 44, "tare_kg_each": 390.0, "panels_per_stillage_asked": 20, "limits_hit": ["mass", "width"]}
+        self.assertTrue(link_view.packaging_line({}, {"packaging_model": model}, "en").startswith(
+            "You asked for 20 panels in each stillage. That is over the mass limit of a stillage and the width of the container door, so the plan uses at most 5. "))
+        self.assertTrue(link_view.packaging_line({}, {"packaging_model": model}, "zh").startswith("你填了每架 20 块，超过了架子的限重和柜门的宽度，所以按每架最多 5 块算。"))
+        crates = {"kind": "crate", "panels_per_unit": 3, "units": 16, "flat_panels": True}
+        made = {"plan": {"containers_used": 7, "upright_containers": 2}}
+        self.assertIn("Standing upright in stillages the panels would take about 2 containers", link_view.packaging_line(made, {"packaging_model": crates}, "en"))
+        self.assertIn("大约 2 个柜就够", link_view.packaging_line(made, {"packaging_model": crates}, "zh"))
+
+    def test_places_are_named_in_chinese(self):
+        for clause, cite, want in (("3.2.4", "Clause 3.2.4", "第 3.2.4 条"), ("p", 'the paragraph "采用 40HQ 高柜运输。"', "“采用 40HQ 高柜运输。”这一段"),
+                                   ("t", "the table under '第四章 包装运输要求', row 4.1", "“第四章 包装运输要求”下面的表格，第 4.1 行"),
+                                   ("Annex C row 3", "Annex C, row 3", "Annex C 第 3 行")):
+            self.assertEqual(want, link_view.clause_name({"clause": clause, "cite": cite}, "zh"))
+            self.assertEqual(cite, link_view.clause_name({"clause": clause, "cite": cite}, "en"))
+
     def test_a_limit_that_costs_containers_is_said(self):
         record = good_record()
         record["plan"].update(containers_used=3, load_limit={"max_cargo_kg": 20110.0, "limit_kg": 24000.0, "clause": "3.2.5", "cite": "Clause 3.2.5",

@@ -200,6 +200,10 @@ class Stillages(unittest.TestCase):
         self.assertEqual(why("BR-01", 1200, 800, 350, category="Bracket crate"), "")
         for name in ("Shadow box unit", "Corner unit", "Façade unit", "CW unit type 3", "转角单元"):
             self.assertEqual(why(name, 3900, 1500, 600 if "orner" in name or "转角" in name else 200), "name", name)
+        # an L-shaped corner unit is as thick as it is high on its frame, and stands on one all the same: never in a stack
+        self.assertEqual(why("转角单元板块", 3600, 900, 900), "name")
+        corner = _solve_boxes([{**row("ZJ", 3600, 900, 900, 420, 12), "name": "Corner unitised panel"}], packing_options=option())["plan"]
+        self.assertEqual((corner["containers_used"], corner["packaging_model"]["units"], corner["packaging_model"]["stacked"]), (2, 12, 0))
         self.assertEqual(why("Glass G1", 3000, 1500, 40), "shape")
         self.assertEqual(why("Type east", 3850, 1480, 205), "shape")
         self.assertEqual(why("Type east", 3850, 900, 290, [(3900, 900, 290)]), "size")      # as large as the named panels beside it

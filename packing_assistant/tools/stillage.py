@@ -67,6 +67,8 @@ _GOODS_WORDS = re.compile(r"(?<![a-z])(?:crates?|cartons?|cases?|box(?:es)?|pall
                           r"extrusions?|gaskets?|sealants?|silicones?|accessories|hardware|spares?|loose|samples?|tools?)(?![a-z])"
                           r"|箱|托盘|支座|支架|埋件|螺栓|螺丝|型材|立柱|横梁|胶条|密封胶|硅胶|配件|五金|工具|样品|散件", re.I)
 _SHADOW_BOX = re.compile(r"shadow[\s-]*box(?:es)?", re.I)
+#: An L-shaped corner unit (900 x 900 in plan) is as thick as it is high on its frame, and stands on one all the same.
+_CORNER = re.compile(r"(?<![a-z])(?:corner|L[\s-]?shaped?)(?![a-z])|转角|阴角|阳角|L\s?[形型]", re.I)
 _GOODS_MIN_RATIO = 3.0
 #: A name that says neither ("Rockwool", "Item 7 east"): only the proportions of a panel make it one, and it is said.
 _UNKNOWN_MAX_THICK_MM = 300.0
@@ -122,11 +124,15 @@ def panel_by(m: Dict[str, Any], sizes: Sequence[Tuple[float, float, float]] = ()
     ("Glass G1"), and it has the proportions of a panel; packaging_model names these rows. A "bracket crate" is never
     tipped on its edge, whatever its shape."""
     long, high, thick = _sides(m)
-    if high < _PANEL_MIN_HEIGHT_MM or thick <= 0 or high < _PANEL_MIN_RATIO * thick:
+    if high < _PANEL_MIN_HEIGHT_MM or thick <= 0:
         return ""
     name, ident = str(m.get("name") or "").strip(), str(m.get("id") or "").strip()
     said = " ".join([name, ident, *(str(m.get(k) or "") for k in ("category", "spec", "规格"))])
     noun, goods = bool(_PANEL_NOUNS.search(said)), bool(_GOODS_WORDS.search(_SHADOW_BOX.sub(" ", said)))
+    if noun and not goods and _CORNER.search(said) and thick <= _NAMED_PANEL_MAX_THICK_MM:
+        return "name"
+    if high < _PANEL_MIN_RATIO * thick:
+        return ""
     if goods:
         return "name" if noun and thick <= _PANEL_MAX_THICK_MM and high >= _GOODS_MIN_RATIO * thick else ""
     if noun:
@@ -545,6 +551,11 @@ def _pieces_in(box: Dict[str, Any]) -> int:
     return sum(int(c.get("quantity") or 1) for c in box.get("contents") or box.get("content") or [])
 
 
+def _stacked(plan: Optional[Dict[str, Any]]) -> int:
+    """How many crates of the plan stand on another one."""
+    return sum(1 for p in (plan or {}).get("layout") or [] if float((p.get("position") or {}).get("z") or 0) > 0)
+
+
 def packaging_model(boxes: Sequence[Dict[str, Any]], packing_options: Optional[Dict[str, Any]] = None,
                     container_type: str = "40HQ", plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """How the goods are packed, for the sentence next to the container count.
@@ -552,8 +563,15 @@ def packaging_model(boxes: Sequence[Dict[str, Any]], packing_options: Optional[D
     panels_per_unit and tare_kg_each are the largest figures of any unit; *_min has the smallest. max_gross_kg is the
     limit the units were filled to, None for crates."""
     frames = [b for b in boxes if is_stillage(b)]
-    return (_stillage_model(frames, [b for b in boxes if not is_stillage(b)], packing_options, container_type)
-            if frames else _crate_model(list(boxes), plan, container_type))
+    model = (_stillage_model(frames, [b for b in boxes if not is_stillage(b)], packing_options, container_type)
+             if frames else _crate_model(list(boxes), plan, container_type))
+    stacked = _stacked(plan)
+    model["stacked"] = stacked
+    if stacked:
+        model["text"] += f" {_n(stacked, 'crate')} stand{'s' if stacked == 1 else ''} on another one."
+    elif (packing_options or {}).get("no_stacking") and len(frames) < len(boxes):
+        model["text"] += " No crate stands on another one, as the tender asks."
+    return model
 
 
 def _stillage_model(frames: List[Dict[str, Any]], crates: List[Dict[str, Any]], packing_options: Optional[Dict[str, Any]],

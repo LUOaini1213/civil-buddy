@@ -31,16 +31,20 @@
   id("language").href = T.languageHref;
   id("language").lang = lang === "zh" ? "en" : "zh-CN";
 
-  function stored(key, value) {
+  function stored(key, value, box) {
     try {
-      if (value === undefined) { return sessionStorage.getItem(key); }
-      if (value === null) { sessionStorage.removeItem(key); } else { sessionStorage.setItem(key, value); }
+      box = box || sessionStorage;
+      if (value === undefined) { return box.getItem(key); }
+      if (value === null) { box.removeItem(key); } else { box.setItem(key, value); }
     } catch (e) { /* private window: one session per load */ }
     return null;
   }
   function mark() { return Math.random().toString(16).slice(2, 10); }
-  var session = stored("cbLinkSession");
-  if (!session) { session = "web-" + mark(); stored("cbLinkSession", session); }
+  /* On a person's own computer the runs stay one series after the tab is closed: the changed list comes days later. On a
+     shared server a tab keeps to itself. */
+  var lasting = local ? window.localStorage : undefined;
+  var session = stored("cbLinkSession", undefined, lasting);
+  if (!session) { session = "web-" + mark(); stored("cbLinkSession", session, lasting); }
 
   function list(items) { return el("ul", { cls: "tight" }, items.map(function (x) { return el("li", { text: x }); })); }
 
@@ -67,7 +71,8 @@
         cell(3, "short", [el("span", { cls: "badge " + s.status, text: s.status_label }), s.stale ? " " : null,
                      s.stale ? el("span", { cls: "badge again", text: t("stale") }) : null]),
         cell(4, "c-text", [
-          long(s.text, 420),
+          s.reply ? el("p", { cls: "reply", text: s.reply }) : null,
+          el(s.reply ? "div" : "span", s.reply ? { cls: "muted small" } : {}, [long(s.text, s.reply ? 260 : 420)]),
           s.text_en ? el("details", {}, [el("summary", { text: t("showEnglish") }), el("p", { text: s.text_en, lang: "en" })]) : null,
           s.quote ? el("details", {}, [el("summary", { text: t("showQuote") }), el("p", { text: s.quote })]) : null]),
         cell(5, "c-figure", s.figure ? [long(s.figure, 160)] : []),
@@ -181,7 +186,7 @@
     }).catch(function (e) {
       out.appendChild(el("div", { cls: "err", role: "alert", text: t("unknownError") }));
       if (window.console) { console.error(e); }
-    }).then(function () { button.disabled = false; if (ref) { stored(RUN, null); } });
+    }).then(function () { button.disabled = false; });
   }
 
   id("runDemo").addEventListener("click", function () {
@@ -220,8 +225,9 @@
     function ask() {
       status(run.ref).then(function (st) {
         if (st.finished) {
-          end();
-          if (st.finished.status === 200) { statusEl.textContent = t("finishedAway"); showUpload(st.finished.body); } else { failure(out, st.finished.status, st.finished.body); }
+          button.disabled = false;
+          // a result stays on the page after a reload or in the other language, until the next run
+          if (st.finished.status === 200) { statusEl.textContent = t("finishedAway"); showUpload(st.finished.body); } else { end(); failure(out, st.finished.status, st.finished.body); }
           return;
         }
         var mine = (st.running || []).concat(st.waiting || []).filter(function (r) { return r.ref === run.ref; })[0];

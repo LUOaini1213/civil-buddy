@@ -425,6 +425,11 @@ class FirstUsers(unittest.TestCase):
         frames = run_plan(file_path=str(path), packing_options={"panel_stillage": {"max_gross_kg": 2500}})
         self.assertEqual((frames["packaging_model"]["kind"], frames["packaging_model"]["units"], frames["containers_used"]), ("stillage", 8, 2))
 
+    def test_a_panel_too_long_is_named_in_chinese_too(self):
+        path = self.book([["Panel list"], HEAD, *ROWS[:1], ["TC-05", "Panel", 1, 900, 14500, 1500, 180]])
+        (asked,) = run_plan(file_path=str(path))["needs_human"]
+        self.assertTrue(asked["ask"].startswith("第 4 行（TC-05）14500×1500×180 mm，40HQ 柜内净空"), asked["ask"])
+
     def test_a_piece_no_container_takes_is_named_by_its_row(self):
         heavy = [["Panel list"], HEAD, *ROWS[:1], ["P09", "Stone block", 1, 40000, 3000, 2000, 1500]]
         refused = run_plan(file_path=str(self.book(heavy)), lang="en")

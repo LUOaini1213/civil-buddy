@@ -381,7 +381,9 @@ def rows_oversize_for_container(
         longer = [t for t, spec in sorted(inner_all.items())
                   if all(d <= c + 1e-6 for d, c in zip(dims, sorted((spec["L"], spec["W"], spec["H"]), reverse=True)))]
         hint = f"可改用 {' / '.join(longer)}，" if longer else "现有柜型都装不下，需框架柜 / 平板柜 / 散杂货，"
-        ask = (f"这一件 {'×'.join(f'{d:g}' for d in dims)} mm，{ctype} 柜内净空 "
+        row, mark = _sheet_row(sheet_rows, index), str(m.get("id") or m.get("name") or "").strip()
+        which = f"第 {row} 行{f'（{cell_text(mark)}）' if mark else ''}" if row else f"{cell_text(mark)} " if mark else "这一件 "
+        ask = (f"{which}{'×'.join(f'{d:g}' for d in dims)} mm，{ctype} 柜内净空 "
                f"{'×'.join(f'{c:g}' for c in cab)} mm，任何摆法都进不去；{hint}或拆解后重报尺寸。")
         if lang == "en":
             hint_en = (f"{' / '.join(longer)} would take it, " if longer else
@@ -988,6 +990,10 @@ def _solve_boxes(
         state["max_containers"] = int(max_containers)
 
     scheme = agent_box_scheme(state)
+    if (packing_options or {}).get("no_stacking"):
+        # the tender forbids it: no crate goes on another one either
+        for box in scheme.get("boxes") or []:
+            box.update(stackable=False, max_stack_layers=1)
     after_boxes = dict(state)
     after_boxes.update(scheme)
     # packing_options["max_cargo_kg"]: the most one container may carry (goods and their packaging). A single unit above it

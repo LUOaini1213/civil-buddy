@@ -99,6 +99,14 @@ class Starter(unittest.TestCase):
             self.assertEqual(2, code)
             self.assertIn(f"already running. Use the first window and this page: http://127.0.0.1:{port}/demo", said)
             opened.assert_called_once_with(f"http://127.0.0.1:{port}/demo")
+            # the first window may still be starting: that is said, and nobody is told to close it
+            (out / START.RUNNING).unlink()
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                self.assertIsNone(START.running_page(out, seconds=2.6))
+            self.assertIn("The first window is still starting. Use that one; you can close this one.", said.getvalue())
+            self.assertGreater(START.running_page.__defaults__[0], START.tell_when_ready.__defaults__[0], "the second window waits longer than the first may need")
+            (out / START.RUNNING).write_text(json.dumps({"port": port, "mark": "mark-1"}), encoding="utf-8")
             # a proxy set for the whole computer (an office network, a VPN) is not asked about our own page
             with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": "", "NO_PROXY": ""}):
                 START.urllib.request.install_opener(None)       # as in a fresh start: an opener keeps the proxies it was made with

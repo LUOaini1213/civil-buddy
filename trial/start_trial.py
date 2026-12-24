@@ -95,11 +95,20 @@ def only_copy(out: Path):
     return handle
 
 
-def running_page(out: Path, seconds: float = 60) -> str | None:
+#: The first start on a slow computer takes a minute or more (the virus scanner reads every file once).
+STARTS_WITHIN_S = 240
+
+
+def running_page(out: Path, seconds: float = STARTS_WITHIN_S + 30) -> str | None:
     """The page of the copy that already runs from this folder, once it answers with its own mark. It may still be
     starting: two quick double-clicks are half a second apart."""
-    end = time.time() + seconds
+    begun, told_to_wait = time.time(), False
+    end = begun + seconds
     while True:
+        if not told_to_wait and time.time() - begun > 2:
+            told_to_wait = True
+            print("  The first window is still starting. Use that one; you can close this one."
+                  "\n  第一个窗口还在启动。请用那一个，这个窗口可以关掉。", flush=True)
         try:
             told = json.loads((out / RUNNING).read_text(encoding="utf-8"))
             base = f"http://127.0.0.1:{int(told['port'])}"
@@ -133,7 +142,7 @@ def with_mark(app, mark: str):
     return marked
 
 
-def tell_when_ready(page: str, out: Path, browser: bool, seconds: float = 90) -> bool:
+def tell_when_ready(page: str, out: Path, browser: bool, seconds: float = STARTS_WITHIN_S) -> bool:
     """Prints the address (and opens it) only when the page answers."""
     end = time.time() + seconds
     while time.time() < end:
@@ -187,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     (out / RUNNING).write_text(json.dumps({"port": port, "mark": mark}), encoding="utf-8")
     os.chdir(APP)
     sys.path.insert(0, str(APP))
-    print("  Starting, a few seconds...  正在启动，等几秒……", flush=True)
+    print("  Starting. The first time it can take a minute or two.  正在启动，第一次可能要一两分钟。", flush=True)
     try:
         import uvicorn
 
