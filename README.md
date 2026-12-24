@@ -2,7 +2,49 @@
 
 [![ci-smoke](https://github.com/LUOaini1213/civil-buddy/actions/workflows/ci.yml/badge.svg)](https://github.com/LUOaini1213/civil-buddy/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/LUOaini1213/civil-buddy)](https://github.com/LUOaini1213/civil-buddy/releases) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Agentic AI Workspace for Engineering** — 土木版 Codex
+**The panel list changed. Which sentences of your tender reply must be checked again?** Civil Buddy marks them.
+
+An AI workbench for civil, construction and tender work. Give it a tender and a panel list: it reads the logistics clauses, plans the containers and drafts a reply in which each sentence points to a clause and a figure from the plan.
+
+构件清单改了，标书回复里哪几句话要重新核对？Civil Buddy 直接标出来。它是给土木、施工和投标用的 AI 工作台：读招标文件里的物流条款，排好柜，写出回复草稿，每句话都对得上条款和数字。
+
+![The demo page: a tender and a list of 24 panels give 6 containers and a reply; the list changes to 30 panels, the plan becomes 8 containers and four sentences turn yellow](docs/assets/tender-demo.gif)
+
+<sub>A real run of the `/demo` page on a made-up tender and panel list. 本机真实运行，招标文件和清单是编的。</sub>
+
+[Try it · 试一下](#try) · [What it does and does not do · 能做什么](#scope) · [Evidence · 依据](#evidence) · [Product brief · 产品说明](docs/civil-buddy/prd-pack-ship.md) · [Questions and feedback · 提问和反馈](https://github.com/LUOaini1213/civil-buddy/issues)
+
+<a name="try"></a>
+
+## Try it in two minutes · 两分钟试一下
+
+No API key needed; Python 3.10 or later. 不用 Key，Python 3.10 以上。
+
+```bash
+git clone https://github.com/LUOaini1213/civil-buddy.git
+cd civil-buddy
+pip install -r requirements.txt
+uvicorn gateway.app:app --port 8000
+```
+
+Open <http://localhost:8000/demo> and press **Run the linked demo**. On the same page you can upload your own tender and panel list (made-up or cleared documents only).
+打开上面的网址，点 **Run the linked demo**。同一页也能传你自己的招标文件和清单（只用编的或允许公开的）。
+
+<a name="scope"></a>
+
+## What it does and does not do · 能做什么、不能做什么
+
+| It does · 能做 | It does not · 不能做 |
+|---|---|
+| Works out where each crate goes and how many containers are needed. A program does this, not the model.<br>每个箱子放哪、要几个柜，由程序算，不靠大模型 | Calculate prices. A draft copies the price from the quote you give it, or leaves it open.<br>不算单价，只抄你给的报价，没有就留空 |
+| Ties each sentence of the reply to a clause and a figure, and marks what to check again after a change.<br>回复里每句话对得上条款和数字；材料改了，标出要重新核对的 | Design lashing, crates or the delivery sequence. It names the role that has to.<br>不设计绑扎、箱体和到货顺序，只写明该由谁做 |
+| Stops at 19 high-risk job roles (structure, geotechnical, safety and others) until a person types a confirmation; the two exceptions are listed under Evidence.<br>19 个高风险岗位要人打出确认句才写文件；两个例外写在下面的依据里 | Replace a signed document. Every output is a draft.<br>产物都是草稿，不能当签认件 |
+
+It has not been used in a real bid or for a real shipment yet. 还没有用在真实的投标项目或出货上。
+
+<a name="evidence"></a>
+
+## Evidence and limits · 依据和局限
 
 **In one paragraph (EN)** — **Built:** a civil / construction workbench (Rust workbench + MCP entry, Python packing
 harness, FastAPI gateway; MIT) whose one measured engine is container packing (`pack-ship`): coordinates and container
@@ -22,8 +64,6 @@ tender check (a sheet of remarks, and lines in its list of open items, both mark
 changed on the Rust workbench's Agent page (marked on the page, not in the file), and files that a model connected to an
 MCP server saves with `write_deliverable` for a low-risk post (not marked). The CAD → 3D, planning and packing-list pages are previews, not sign-off models. Numbers:
 `python scripts/render_eval_table.py`.
-
-Natural Language → Agent Routing → Deterministic Tools → HITL → Evaluation
 
 **Rust 统一工作台**：[启动与能力边界](docs/civil-buddy/unified-workbench.md)。一个本地入口连接 Agent、66 岗位、文档副本编辑、资料检索、CAD、工程计算与规划页面；Python CLI 的原有流程继续保留。预览工具（CAD → 3D、施工计划、箱单台账）见下文[预览工具](#预览工具)。
 
