@@ -99,6 +99,13 @@ class Starter(unittest.TestCase):
             self.assertEqual(2, code)
             self.assertIn(f"already running. Use the first window and this page: http://127.0.0.1:{port}/demo", said)
             opened.assert_called_once_with(f"http://127.0.0.1:{port}/demo")
+            # a proxy set for the whole computer (an office network, a VPN) is not asked about our own page
+            with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": "", "NO_PROXY": ""}):
+                START.urllib.request.install_opener(None)       # as in a fresh start: an opener keeps the proxies it was made with
+                self.addCleanup(START.urllib.request.install_opener, None)
+                self.assertEqual(f"http://127.0.0.1:{port}/demo", START.running_page(out, seconds=0))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(START.tell_when_ready(f"http://127.0.0.1:{port}/demo", out, False, seconds=5))
             # another program on that port is not ours
             (out / START.RUNNING).write_text(json.dumps({"port": port, "mark": "mark-2"}), encoding="utf-8")
             self.assertIsNone(START.running_page(out, seconds=0))
@@ -120,12 +127,12 @@ class Starter(unittest.TestCase):
 
     def test_the_address_is_printed_when_the_page_answers(self):
         said = io.StringIO()
-        with contextlib.redirect_stdout(said), mock.patch.object(START.urllib.request, "urlopen", side_effect=OSError):
+        with contextlib.redirect_stdout(said), mock.patch.object(START, "ask", side_effect=OSError):
             self.assertFalse(START.tell_when_ready("http://127.0.0.1:9/demo", Path("out"), False, seconds=0.5))
         self.assertEqual("", said.getvalue())
         answer = mock.MagicMock(status=200)
         answer.__enter__.return_value = answer
-        with contextlib.redirect_stdout(said), mock.patch.object(START.urllib.request, "urlopen", return_value=answer):
+        with contextlib.redirect_stdout(said), mock.patch.object(START, "ask", return_value=answer):
             self.assertTrue(START.tell_when_ready("http://127.0.0.1:9/demo", Path("out"), False))
         self.assertIn("http://127.0.0.1:9/demo", said.getvalue())
         self.assertIn("Keep this window open", said.getvalue())

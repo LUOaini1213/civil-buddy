@@ -24,6 +24,11 @@ RUNNING = "running.json"                           # in the output folder: where
 WHO = "/trial-copy"                                # answers the mark in running.json, so another program is not taken for ours
 
 
+#: Asks this computer only, never through a proxy: with one set for the whole computer (an office network, a VPN) the
+#: question would go there, and the page would never be reported as ready.
+ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+
 class Stop(SystemExit):
     """One plain sentence, in English and Chinese, instead of a wall of Python."""
 
@@ -98,7 +103,7 @@ def running_page(out: Path, seconds: float = 60) -> str | None:
         try:
             told = json.loads((out / RUNNING).read_text(encoding="utf-8"))
             base = f"http://127.0.0.1:{int(told['port'])}"
-            with urllib.request.urlopen(base + WHO, timeout=3) as answer:
+            with ask(base + WHO, timeout=3) as answer:
                 if answer.read(100).decode("ascii", "replace") == told["mark"]:
                     return base + "/demo"
         except (OSError, ValueError, KeyError, TypeError):
@@ -133,7 +138,7 @@ def tell_when_ready(page: str, out: Path, browser: bool, seconds: float = 90) ->
     end = time.time() + seconds
     while time.time() < end:
         try:
-            with urllib.request.urlopen(page, timeout=3) as answer:
+            with ask(page, timeout=3) as answer:
                 if answer.status == 200:
                     break
         except OSError:
