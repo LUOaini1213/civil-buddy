@@ -438,6 +438,15 @@ class WordFiles(unittest.TestCase):
         self.assertEqual(WordFile("t").to_bytes(), WordFile("t").to_bytes())
 
 
+class Words(unittest.TestCase):
+    def test_what_the_tender_said_in_full_stays_whole_in_chinese(self):
+        # split at its comma, the sentence became "专用架": a requirement the tender does not make
+        self.assertEqual(link_view._asks_zh('steel stillages, "Stillages shall not be stacked more than two high, ever.", no stacking'),
+                         "钢架、“Stillages shall not be stacked more than two high, ever.”、不得叠放")
+        self.assertEqual(link_view._access_zh('no deliveries between 7.30 am and 9.30 am, working hours 8 am to 5 pm, "Working hours are agreed on Site."'),
+                         "不得送货 between 7.30 am and 9.30 am, 工作时间 8 am to 5 pm, “Working hours are agreed on Site.”")
+
+
 class OwnBidBook(unittest.TestCase):
     PRIVATE = "Invitation to tender\nFacade Works for Harbour Tower\n3.2.4 Panels shall be delivered in 40HQ containers.\n"
     PUBLIC = ("GeBIZ", "PSSCOC", "Public Sector", "BCA", "Building and Construction Authority", "Singapore", "Harbourline", "demo", "S$",

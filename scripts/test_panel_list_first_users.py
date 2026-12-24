@@ -491,6 +491,17 @@ class SecondRound(unittest.TestCase):
             for have, want in zip((m["length_mm"], m["width_mm"], m["height_mm"]), sizes[m["id"]]):
                 self.assertAlmostEqual(have, want, delta=1.5, msg=m["id"])
 
+    def test_one_letter_says_which_size(self):
+        # a shop drawing schedule: "Overall W" was no size, and "Size W" was taken for a cell with all three
+        row = ["ZB-01", 12, 1500, 4200, 230, 520]
+        for w, h, d in (("Overall W (mm)", "Overall H (mm)", "Overall D (mm)"), ("Size W (mm)", "Size H (mm)", "Size D (mm)"), ("Panel W", "Panel H", "Panel T"),
+                        ("Unit W (mm)", "Unit H (mm)", "Unit D (mm)"), ("Dim. W, mm", "Dim. H, mm", "Dim. D, mm"), ("W overall mm", "H overall mm", "D overall mm")):
+            self.assertReads([["Panel Mark", "No. of Panels", w, h, d, "Panel Wt. (kg)"], row], 12, 12 * 520, {"ZB-01": (4200, 1500, 230)})
+        # a W with a unit of mass, or without one beside "unit", is no width
+        self.assertReads([["Panel Mark", "Qty", "W (mm)", "H (mm)", "D (mm)", "Unit W (kg)"], row], 12, 12 * 520, {"ZB-01": (4200, 1500, 230)})
+        self.read([["Panel Mark", "Qty", "Unit W", "H (mm)", "D (mm)", "Weight (kg)"], row])
+        self.assertTrue(self.asks, "'Unit W' may be a weight: a person says so")
+
     def assertAsks(self, rows, code, *words, **more):
         """No plan; the question has this code and names the columns or rows in English, and is written in Chinese too."""
         self.read(rows, **more)

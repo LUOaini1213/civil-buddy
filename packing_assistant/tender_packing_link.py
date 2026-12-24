@@ -3313,7 +3313,8 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
                              "no securing clause recognised", True))
     for clause in handling:
         words = ", ".join(clause.get("unmodelled") or [])
-        frame = next((re.sub(r"s(?=$| \()", "", w) for w in clause.get("unmodelled") or [] if re.search(r"stillages|A-frames|racks|steel frames", w)), "")
+        frame = next((re.sub(r"s(?=$| \()", "", w) for w in clause.get("unmodelled") or []
+                      if not w.startswith('"') and re.search(r"stillages|A-frames|racks|steel frames", w)), "")
         if unit == "stillage":
             why = ("The plan stands the panels upright in stillages of its own size, which is an assumption and not a design; nothing stands on "
                    "top of them. Protection of the panels is not checked")
@@ -3402,9 +3403,8 @@ def build_checks(clauses: Sequence[Dict[str, Any]], decision: Dict[str, Any], pl
         quote = _quote(clause.get("unplaced_text") or clause["text"])
         checks.append(_check("unplaced", clause, "human_required",
                              _placeholder("logistics", f"limit/requirement not placed \u2014 {_ref(clause)}: \"{quote}\". The "
-                                                       "tender states a mass or container term in a transport or packing context "
-                                                       "here that the tool could not place; a person reads it and says whether it "
-                                                       "limits the plan"),
+                                                       "program could not tell what this clause asks of the packing or the containers; "
+                                                       "a person reads it and says whether it limits the plan"),
                              {"quoted": quote}, "not placed by the reader", True))
 
     # crate structure: the plan's own verdict per crate; a pending design is a person's job, never a pass

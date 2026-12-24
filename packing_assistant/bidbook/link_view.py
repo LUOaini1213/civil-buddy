@@ -568,7 +568,25 @@ def _ask_zh(words: str) -> str:
 
 
 def _asks_zh(words: Any) -> str:
-    return "、".join(dict.fromkeys(_ask_zh(w.strip()) for w in str(words or "").split(",") if w.strip()))
+    # a term in double quotes is the clause's own sentence ("Stillages shall not be stacked more than two high."): kept whole
+    terms = [w.strip() for w in re.findall(r'\s*"[^"]*"|[^,]+', str(words or "")) if w.strip()]
+    return "、".join(dict.fromkeys(f"“{w[1:-1]}”" if w.startswith('"') and w.endswith('"') and len(w) > 1 else _ask_zh(w) for w in terms))
+
+
+_ACCESS_ZH = (("no deliveries", "不得送货"), ("delivery hours", "送货时间"), ("working hours", "工作时间"), ("site hours", "工地时间"))
+
+
+def _access_zh(terms: Any) -> str:
+    """The site access terms with their first words in Chinese; what stands in quotes stays as the tender wrote it."""
+    out = []
+    for part in re.split(r'("[^"]*")', str(terms or "")):
+        if len(part) > 1 and part.startswith('"'):
+            out.append(f"“{part[1:-1]}”")
+            continue
+        for en, zh in _ACCESS_ZH:
+            part = re.sub(rf"\b{en}\b", zh, part)
+        out.append(part)
+    return "".join(out)
 
 
 def _quoted(s: Dict[str, Any], record: Dict[str, Any], limit: int = 90) -> str:
@@ -683,7 +701,7 @@ def statement_zh(s: Dict[str, Any], record: Dict[str, Any]) -> str:
     if kind == "site_access":
         limit = f.get("vehicle_limit_kg")
         listed = " / ".join(_exact(x) for x in limit) if isinstance(limit, list) else _exact(limit) if limit else ""
-        return (f"{at}进场有条件" + (f"（{str(f['access_terms']).replace('delivery hours', '送货时间')}）" if f.get("access_terms") else "") + (f"，车辆总重不超过 {listed} kg" if listed else "")
+        return (f"{at}进场有条件" + (f"（{_access_zh(f['access_terms'])}）" if f.get("access_terms") else "") + (f"，车辆总重不超过 {listed} kg" if listed else "")
                 + ("。单是最重的一柜就已经超过车辆限重，要改。" if status == "gap" else "。")
                 + _quoted(s, record) + "程序不检查车辆大小、重量和送货时间，请项目经理安排。")
     if kind == "storage":
@@ -756,7 +774,7 @@ def reply_sentence(s: Dict[str, Any], record: Dict[str, Any], lang: str) -> str:
     if kind == "site_access":
         terms = str(f.get("access_terms") or "")
         return (f"Deliveries will keep to the site's conditions{at}" + (f": {terms}" if terms else "") + f".{open_}" if en else
-                f"送货遵守现场要求{at}" + (f"：{terms.replace('delivery hours', '送货时间')}" if terms else "") + f"。{open_}")
+                f"送货遵守现场要求{at}" + (f"：{_access_zh(terms)}" if terms else "") + f"。{open_}")
     if kind == "storage":
         return (f"Storage will be arranged as required{at}.{open_}" if en else f"堆放按要求安排{at}。{open_}")
     if kind == "logistics_plan_submission":

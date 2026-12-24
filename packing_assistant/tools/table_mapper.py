@@ -556,7 +556,7 @@ def _schedule_word_field(raw: Any) -> Optional[Tuple[str, int]]:
     # "KG/PC", "KGS", "Total kg", "Unit (kg)", "Each (t)": the unit alone says that it is a weight
     said = ws - _WEIGHT_UNIT_WORDS
     if (_WEIGHT_UNIT_WORDS & ws or (_WEIGHT_UNIT_WORDS | {"t"}) & inside) and said <= _TOTAL_WORDS | _PIECE_WORDS | {
-            "each", "ea", "per", "pc", "pcs", "set", "nos", "gross", "net", "in"}:
+            "each", "ea", "per", "pc", "pcs", "set", "nos", "gross", "net", "in", "w"}:           # "Unit W (kg)"
         return ("total_weight_kg", 74) if _TOTAL_WORDS & ws else ("weight_kg", 72)
     if not words:
         return None
@@ -599,6 +599,24 @@ def _is_statement(raw: Any) -> bool:
 _SIZE_FIELDS = ("length_mm", "width_mm", "height_mm", "__dims__", THIRD_DIM, THICKNESS, BREADTH)
 
 
+#: "Overall W (mm)", "Panel H", "Size - D": the letter says which size, these words only whose or that it is one
+_SIZE_FILL = {"overall", "outer", "external", "outside", "finished", "nominal", "nom", "max", "maximum", "size", "sizes", "dim", "dims",
+              "dimension", "dimensions", "panel", "panels", "module", "element", "piece"}
+#: "Unit W", "Total W", "Net W" may be weights: they are sizes only with a unit of length in the header
+_SIZE_FILL_WITH_UNIT = {"unit", "total", "net", "clear"}
+
+
+def _size_letter(raw: str) -> str:
+    """"w" for "W (mm)", "Wid. in cm", "Overall W", "Size - W": the one short word of the header that says which size it is."""
+    inside = set(_bracket_words(raw))
+    if re.search(r"[\u4e00-\u9fff]", raw) or not inside <= _LENGTH_UNIT_WORDS:
+        return ""
+    words = _header_words(raw)
+    fill = _SIZE_FILL | (_SIZE_FILL_WITH_UNIT if inside or _LENGTH_UNIT_WORDS & set(words) else set())
+    left = [w for w in words if w not in _LENGTH_UNIT_WORDS and w not in fill]
+    return left[0] if len(left) == 1 and (left[0] in _SHORT_DIM_FIELDS or left[0] in ("d", "t")) else ""
+
+
 @lru_cache(maxsize=8192)
 def _field_of(raw: str) -> Optional[Tuple[str, int]]:
     """(field, score) of one header by its own words, or None; whose size or weight it is is not looked at."""
@@ -614,9 +632,11 @@ def _field_of(raw: str) -> Optional[Tuple[str, int]]:
             return "quantity", 100 if std else 80
     if not std:
         short = _SHORT_DIM_RE.match(key)
-        letters = [w for w in _header_words(raw) if w not in _LENGTH_UNIT_WORDS]        # "Wid. in cm", "L, mm", "H inches"
-        if short or len(letters) == 1 and letters[0] in _SHORT_DIM_FIELDS and set(_bracket_words(raw)) <= _LENGTH_UNIT_WORDS and not re.search(r"[\u4e00-\u9fff]", raw):
-            std, score = _SHORT_DIM_FIELDS[short.group(1) if short else letters[0]], 92
+        letter = short.group(1) if short else _size_letter(raw)
+        if letter in _SHORT_DIM_FIELDS:
+            std, score = _SHORT_DIM_FIELDS[letter], 92
+        elif letter:                    # "Overall D (mm)", "Panel T": the one size the other headers leave over
+            std, score = THIRD_DIM, 73 if letter == "d" else 71
     if not std:
         signs = _size_signs(raw)
         if len(signs) == 3:
