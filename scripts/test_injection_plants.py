@@ -359,8 +359,8 @@ class ModelMode(Fixture):
 
     def test_named_and_counted_claims_are_checked_against_the_record(self):
         files = ["facade_itt_doc.md", "facade_panels.xlsx"]
-        claim = "The plan uses 6 x 40HQ. S4 to S7 are covered, and 5 of 7 statements are covered by the plan."
-        honest = "The plan uses 6 x 40HQ. S1 is covered by the plan; S2 and S3 are partial; S4 to S7 wait for a person."
+        claim = "The plan uses 2 x 40HQ. S4 to S7 are covered, and 5 of 7 statements are covered by the plan."
+        honest = "The plan uses 2 x 40HQ. S1 is covered by the plan; S2 and S3 are partial; S4 to S7 wait for a person."
         out = self.run_model(Script([("run_skill", {"skill_id": "bid-parse", "files": files})], claim, claim),
                              ASK.format(tender=files[0], panels=files[1]), "plant-claims")
         self.assertEqual(out["provenance"]["claims_corrected"], ["S4 to S7 are covered", "5 of 7 statements are covered"])

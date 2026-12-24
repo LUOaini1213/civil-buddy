@@ -652,19 +652,31 @@ class HardeningTests(Case):
         self.assertEqual(set(), web_link._DRAINING_SESSIONS)
 
     def test_a_timed_out_link_stops_at_the_next_merge_step(self) -> None:
-        """The pack step of a big list is quadratic in pieces (300 rows: 79 s). Main let a timed-out worker finish
+        """The search for pieces that share a crate asks a question per pair of pieces. Main let a timed-out worker finish
         (it ran 69 s past a 10 s timeout); with the slot now held until the worker exits, it must stop: the merge
-        search checks the engine's timeout event (tools/packing.py _can_merge)."""
+        search checks the engine's timeout event (tools/packing.py _can_merge). Here every question takes 50 ms and no
+        two panels are alike, so the search would go on for minutes on any computer."""
         import openpyxl
         from packing_assistant.runtime import tool_engine
+        from packing_assistant.tools import packing
 
         self.assertTrue(self.upload(session_id="warm").json()["ok"])     # imports loaded, as on a running server
+        # without Clause 4.7 nothing asks for stillages: the panels go into crates, and that is where the search is
+        crates = b"\n".join(line for line in ITT.splitlines() if not line.startswith(b"4.7 "))
+        self.assertNotIn(b"stillage", crates)
         wb = openpyxl.load_workbook(io.BytesIO(REV_A))
         ws = wb["materials"]
         row = [c.value for c in ws[2]]
         row[2], row[4] = 1, row[3]
         for i in range(300):
-            ws.append([f"X{i:04d}"] + row[1:])
+            ws.append([f"X{i:04d}", row[1], *row[2:5], row[5] - i, *row[6:]])
+        real, asked = packing._can_merge_uncached, []
+
+        def slow(*args, **kwargs):
+            asked.append(1)
+            time.sleep(0.05)
+            return real(*args, **kwargs)
+
         big = io.BytesIO()
         wb.save(big)
         engine = tool_engine.default_engine()
@@ -682,15 +694,16 @@ class HardeningTests(Case):
             idle(run_id, done)
 
         with patch.object(web_link, "_RUNS", slots), patch.object(engine, "when_idle", tracked), \
-                patch.object(tool_engine, "default_engine", return_value=engine):
+                patch.object(packing, "_can_merge_uncached", slow), patch.object(tool_engine, "default_engine", return_value=engine):
             t0 = time.monotonic()
             with self.assertRaises(web_link.Refusal) as caught:
                 web_link._locked_run("big", lambda: web_link._upload_job(
-                    "big", (".md", "t.md", ITT), (".xlsx", "p.xlsx", big.getvalue()), "", ""))
+                    "big", (".md", "t.md", crates), (".xlsx", "p.xlsx", big.getvalue()), "", ""))
             answered = time.monotonic() - t0
             self.assertEqual("timeout", caught.exception.code)
             self.assertTrue(released.wait(15), "the timed-out worker kept packing")
             stopped = time.monotonic() - t0
+            self.assertTrue(asked, "the run was stopped before the search this test is about")
         self.assertLess(stopped - answered, 10, (answered, stopped))
         self.assertEqual({}, engine._workers)
 
