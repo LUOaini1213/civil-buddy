@@ -15,7 +15,8 @@ headers gave the demo's 6 x 40HQ). What is read now, and how:
   asks       in English (lang="en", the tender <-> packing link) a needs-human question names the sheet row and
              the mark; the link reply names the columns it did not read; the Chinese questions are unchanged
   unchanged  the 33 table fixtures and the three demo lists parse byte-identically (sha256 of the canonical parse,
-             taken at cab9249 before the change); the demo stays 6 x 40HQ and rev B 8 x 40HQ
+             taken at cab9249 before the change); the demo stays 6 x 40HQ and rev B 8 x 40HQ. One thing is meant to
+             differ since 2026-12-24: a row without a mark is called by its sheet row ("row 2") and not M001
   mixed      examples/facade-demo/facade_panels_mixed.xlsx (SYNTHETIC: title block, typical / corner / spandrel
              panels, a bracket crate, a TOTAL row) plans 9 x 40HQ with every piece and kilogram conserved
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -61,6 +63,10 @@ def canonical_fixture_parse() -> tuple:
         r = parse_table_file(p)
         for m in r["materials"]:
             m.get("meta", {}).pop("source_path", None)
+            if re.fullmatch(r"row \d+", m["id"]):
+                # 21 rows of G3, G4, G5 and G15 have no mark column: they were M001, M002, ... and are "row 2", "row 3", ...
+                # since 2026-12-24 (a person took M001 for a mark of the list). Nothing else about them may differ.
+                m["id"] = f"M{int(m['id'][4:]) - 1:03d}"
         out[p.relative_to(ROOT).as_posix()] = {"ok": r["ok"], "materials": r["materials"], "column_map": r["column_map"],
                                                "stats": r["stats"], "errors": r["errors"]}
     text = json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
@@ -362,6 +368,9 @@ class Reading(unittest.TestCase):
         self.assertEqual((reading["header_row"], reading["skipped_summary_rows"], reading["unmapped_columns"]),
                          (4, [{"row": 15, "text": "TOTAL"}], []))
 
+
+# what the first three users met with their own lists (24 Dec 2026); a file of its own, run with this check
+from test_panel_list_first_users import *  # noqa: E402,F401,F403
 
 if __name__ == "__main__":
     if "--numbers" in sys.argv[1:]:
