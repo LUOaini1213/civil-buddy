@@ -508,9 +508,26 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
     english, chinese = (gates if lang == code else _gate_entries(mats, container_type, code, sheet_rows) for code in ("en", "zh"))
     per_row: List[tuple] = []
     more: List[Dict[str, Any]] = []
+    by_item: Dict[Any, List[Dict[str, Any]]] = {}
+    alike: Dict[tuple, List[Dict[str, Any]]] = {}
+    for p in found:
+        by_item.setdefault(p.get("item"), []).append(p)
+        if p["row"]:
+            alike.setdefault((p["code"], p["field"]), []).append(p)
+    # the same mistake in many rows: the first row carries the sentence, the others point to it
+    for group in alike.values():
+        for p in group[1:] if len(group) > 3 else ():
+            value = f" ({cell_text(p['value'])})" if p.get("value") else ""
+            mark = f" ({cell_text(p['mark'])})" if p.get("mark") else ""
+            p["ask"] = {"text": f"Row {p['row']}{mark}: the same as row {group[0]['row']}{value}.",
+                        "text_zh": f"第 {p['row']} 行{mark}：和第 {group[0]['row']} 行一样{value}。"}
+
+    def question(p: Dict[str, Any]) -> str:
+        return str((p.get("ask") or p)[text_key])
+
     no_size_column = any(p["code"] == "missing_size_column" for p in found)
     for index, m in enumerate(mats):
-        mine = [p for p in found if p.get("item") == index]
+        mine = by_item.get(index, [])
         entries: List[Dict[str, Any]] = []
         used: set = set()
         for n, entry in enumerate(gates[index]):
@@ -521,7 +538,7 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
             if same:
                 # the reader names the cell and the column; for an empty weight cell both say the same
                 if lang == "en" or any(p["code"] not in ("missing_weight", "invalid_quantity", "missing_size") for p in same):
-                    entry = {**entry, "ask": " ".join(p[text_key] for p in same)}
+                    entry = {**entry, "ask": " ".join(question(p) for p in same)}
             elif entry["reason"] == NEEDS_HUMAN_MISSING_DIMENSIONS and no_size_column and lang == "en":
                 entry = {**entry, "ask": f"{_row_label(m, _sheet_row(sheet_rows, index))}: a size is missing, because the list has no column for it."}
             elif entry["reason"] in (NEEDS_HUMAN_OVERSIZE, NEEDS_HUMAN_PACKAGING, NEEDS_HUMAN_WEIGHT_MISMATCH, NEEDS_HUMAN_INVALID_QUANTITY):
@@ -529,15 +546,19 @@ def plan_blockers(loaded: Dict[str, Any], container_type: str = "", *, lang: str
                              "field": _FIELD_OF[entry["reason"]], "value": None, "code": entry["reason"], "item": index,
                              "text": english[index][n]["ask"], "text_zh": chinese[index][n]["ask"]})
             entries.append(entry)
-        entries += [_located({"id": m.get("id") or "", "name": m.get("name") or "", "reason": p["code"], "ask": p[text_key]}, sheet_rows, index)
+        entries += [_located({"id": m.get("id") or "", "name": m.get("name") or "", "reason": p["code"], "ask": question(p)}, sheet_rows, index)
                     for p in mine if id(p) not in used]
         if entries:
             per_row.append((_sheet_row(sheet_rows, index) or 0, _one_question_per_row(entries)))
-    for p in found:
-        if p.get("item") is None and (p["row"] or p["code"] in ("several_lists", "quantity_column_unclear")):
-            entry = {"id": p["mark"], "name": p["mark"] or ("the panel list" if lang == "en" else "装箱单"), "reason": p["code"], "ask": p[text_key]}
+    for p in by_item.get(None, []):
+        if (p["row"] or p["code"] in ("several_lists", "quantity_column_unclear")):
+            entry = {"id": p["mark"], "name": p["mark"] or ("the panel list" if lang == "en" else "装箱单"), "reason": p["code"], "ask": question(p)}
             per_row.append((p["row"] or 0, {**entry, "sheet_row": p["row"]} if p["row"] else entry))
     reading["problems"] = [*reading["problems"], *_grouped(more)]
+    if mats and not per_row:
+        # whatever the reader calls a problem stops the plan, also one that no row carries
+        per_row = [(p["row"] or 0, {"id": "", "name": p["mark"] or ("the panel list" if lang == "en" else "装箱单"), "reason": p["code"],
+                                    "ask": p[text_key]}) for p in reading["problems"]]
     return [entry for _row, entry in sorted(per_row, key=lambda x: x[0])]
 
 

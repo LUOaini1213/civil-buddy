@@ -893,7 +893,9 @@ _CN_SUMMARY_RE = re.compile(r"^(?:本页|本层|本批|本区|总)?(?:合计|小
 
 
 def _reads_as_total(text: Any) -> bool:
-    return _is_summary_label(text) or (isinstance(text, str) and bool(_CN_SUMMARY_RE.match(text.strip())))
+    """"TOTAL", "Sub-total L5", "Level 5 total", "合计", "5F小计". Asked only of a row that gives no size."""
+    return _is_summary_label(text) or (isinstance(text, str) and bool(
+        _CN_SUMMARY_RE.match(text.strip()) or re.fullmatch(r".{1,30}\s(?:sub[\s\-]*)?total\s*[:.]?", text.strip(), re.I)))
 
 
 def _looks_like_a_mark(text: str, shapes: set, kept_headings: bool) -> bool:
@@ -1108,23 +1110,23 @@ _MAY_BE_QUANTITY = {"no", "nr", "number", "num", "total", "amount", "pieces", "p
 
 
 def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Sequence[Dict[str, Any]],
-                     name_from: Optional[str]) -> List[Dict[str, Any]]:
+                     name_from: Optional[str], out: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
     """What the list lacks as a whole, named once: the mark column, the weight column, a size column, or a column that
     may be the quantity. The old hint asked to rename a weight or size column when the mark was the one not found."""
     std_to_raw = {std: h for h, std in colmap.items()}
     unread = [h for h in (str(x or "").strip() for x in headers) if h and h not in colmap]
     shown = ", ".join(_cell_words(h) for h in unread[:6]) + (f" and {len(unread) - 6} more" if len(unread) > 6 else "")
     not_read = (f" Columns not read: {shown}.", f"没有读的列：{shown}。") if unread else ("", "")
-    out: List[Dict[str, Any]] = []
+    missing: List[Dict[str, Any]] = []
 
     def add(field: str, code: str, en: str, zh: str, value: Any = None) -> None:
-        out.append({"row": None, "mark": "", "field": field, "value": value, "code": code, "item": None, "text": en, "text_zh": zh})
+        missing.append({"row": None, "mark": "", "field": field, "value": value, "code": code, "item": None, "text": en, "text_zh": zh})
 
     if not colmap:
         add("list", "no_header", "No header row was found. The list needs one row with the column names, for example: Panel Mark, Qty, "
             "Unit Wt (kg), Length (mm), Width (mm), Thickness (mm).",
             "没有找到表头。清单需要一行列名，例如：板块编号、数量、单重(kg)、长(mm)、宽(mm)、厚(mm)。")
-        return out
+        return missing
     if name_from is None and "name" not in std_to_raw:
         texty = next((h for h in unread if sum(1 for r in rows if re.search(r"[^\W\d_]", str(r.get(h) or ""))) * 2 > len(rows)), None)
         en = f"Rename the column {_cell_words(texty)} to 'Panel Mark' if it holds the mark." if texty else "Rename the column that holds it to 'Panel Mark'."
@@ -1140,7 +1142,7 @@ def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Seque
     for std in colmap.values():
         if std.startswith(PAIR_PREFIX):
             have.update(std[len(PAIR_PREFIX):].split(":"))
-    if "__dims__" not in std_to_raw and len(have) < 3:
+    if "__dims__" not in std_to_raw and len(have) < 3 and not (out and all(min(float(m[k]) for k in _SIZE_KEYS) > 0 for m in out)):
         found = [h for h, std in colmap.items() if std in _SIZE_KEYS or std.startswith(PAIR_PREFIX)]
         names = " and ".join(_cell_words(h) for h in found)
         en = (f"The third size of the panel was not found; the list gives {names}. Name the missing column, for example 'Thickness (mm)' or 'Length (mm)'."
@@ -1159,7 +1161,7 @@ def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Seque
                 add("quantity", "quantity_column_unclear", f"No quantity column was found, and the numbers under {_cell_words(h)} do not count the rows. "
                     "If they are the number of pieces, rename the column to 'Qty'.",
                     f"没有找到数量列，而 {_cell_words(h)} 一列的数字不是行号。如果是件数，请把表头改成“数量”。")
-    return out
+    return missing
 
 
 def _reading_record(headers: Sequence[Any], colmap: Dict[str, str], rows: Sequence[Dict[str, Any]], out: Sequence[Dict[str, Any]], *,
@@ -1168,7 +1170,7 @@ def _reading_record(headers: Sequence[Any], colmap: Dict[str, str], rows: Sequen
                     kept_rows: Optional[Sequence[Optional[int]]] = None) -> Dict[str, Any]:
     """The dict of last_reading(). problems is what a person reads (_grouped); problems_by_row the same row by row,
     with "item", the position of the row in the materials (None: the row is not among them)."""
-    whole = _missing_columns(headers, colmap, rows, name_from) if rows else []
+    whole = _missing_columns(headers, colmap, rows, name_from, out) if rows else []
     unread = [h for h in (str(x or "").strip() for x in headers) if h and h not in colmap and h != "row_type"]
     numbers = list(kept_rows or [])
     digest = {}
@@ -1424,8 +1426,8 @@ def rows_to_ir(
             got[std] = r.get(raw_h)
         row_no = row_numbers[i - 1] if row_numbers is not None and i - 1 < len(row_numbers) else None
 
-        summary = next((c for c in (got.get("name"), got.get("id")) if _is_summary_label(c)), None)
-        sized = any(str(v).strip() for k, v in got.items() if v is not None and (
+        summary = next((c for c in (got.get("name"), got.get("id")) if _reads_as_total(c)), None)
+        sized = any(_cell_string(v) not in _NOTHING_WRITTEN for k, v in got.items() if v is not None and (      # a dash is no size
             k in ("length_mm", "width_mm", "height_mm", "__dims__") or k.startswith(PAIR_PREFIX)))
         if summary is not None and not sized:
             clean_stats["n_skip_summary_row"] += 1
@@ -2021,8 +2023,8 @@ def _merged_ranges(ws: Any) -> List[Tuple[int, int, int, int]]:
 def _fill_merged(data: List[Any], ranges: Sequence[Tuple[int, int, int, int]], headers: Sequence[str],
                  start: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Merged data cells: Excel keeps the value in the first cell only, so the other rows looked empty and were lost.
-    A mark, a size or a weight counts for every row of the merged range and is filled in, across columns only among
-    columns of the same kind. A quantity or a total weight merged over several rows may be the total of the rows or
+    A mark, a size or a weight counts for every row of the merged range and is filled in; a size also across the size
+    columns. A quantity or a total weight merged over several rows may be the total of the rows or
     the figure of each: that is returned as a question. Returns (assumptions, merged figures to ask about)."""
     colmap = build_column_map(headers)
     std = [colmap.get(h, "") if h else "" for h in headers]
@@ -2041,7 +2043,8 @@ def _fill_merged(data: List[Any], ranges: Sequence[Tuple[int, int, int, int]], h
     own = {}            # rows that have a cell of their own (before filling): the rest is only a tall merged row
     for _c1, r1, _c2, r2 in ranges:
         for r in range(r1 - 1, min(r2, len(data))):
-            own.setdefault(r, any(written(v) for v in data[r]))
+            # a subtotal inside the merged range is no panel either
+            own.setdefault(r, any(written(v) for v in data[r]) and not any(_reads_as_total(v) for v in data[r]))
     filled: Dict[str, set] = {}
     asks: List[Dict[str, Any]] = []
     values = {(c1, r1): data[r1 - 1][c1 - 1] for c1, r1, _c2, _r2 in ranges if start < r1 <= len(data) and c1 <= len(data[r1 - 1])}
@@ -2059,7 +2062,7 @@ def _fill_merged(data: List[Any], ranges: Sequence[Tuple[int, int, int, int]], h
             continue
         for r in rows:
             for j in range(c1 - 1, c2):
-                if kind(j) != what or (r, j) == (r1 - 1, c1 - 1) or (what == "mark" and j != c1 - 1 and std[j] not in ("id", "name")):
+                if kind(j) != what or (r, j) == (r1 - 1, c1 - 1) or (what == "mark" and j != c1 - 1):
                     continue
                 line = list(data[r]) + [None] * max(0, j + 1 - len(data[r]))
                 if not written(line[j]):
@@ -2095,6 +2098,8 @@ def _looks_like_list(data: Sequence[Sequence[Any]]) -> Tuple[bool, int]:
     size = any(s in _SIZE_KEYS or s == "__dims__" or s.startswith(PAIR_PREFIX) for s in stds)
     listed = bool(stds & {"id", "name", "part_no", "category", "spec"}) and bool(size or stds & {"weight_kg", "total_weight_kg"}) and (
         size or "quantity" in stds)
+    if len(_required_groups(headers) - {"name"}) >= 3:
+        listed = True       # quantity, weight and sizes under a mark column we do not know: a list, and the question names the column
     if not listed and h + 1 < len(data):         # "Dimensions" over L / W / D: the labels stand in two rows
         below = set(build_column_map([str(c or "").strip() for c in data[h + 1]]).values())
         listed = bool(stds & {"id", "name", "part_no"}) and bool((stds | below) & {*_SIZE_KEYS, "__dims__"}) and "quantity" in stds

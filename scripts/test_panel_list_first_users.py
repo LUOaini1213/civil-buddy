@@ -147,6 +147,10 @@ class FirstUsers(unittest.TestCase):
         # quantity 0 is written, so it is no question; it is listed
         self.assertPlans(self.plan([HEAD, *ROWS, ["P05", "Panel L9", 0, 450, 4200, 1500, 250]]), 24, 10800.0)
         self.assertEqual([(r["row"], r["why"]) for r in self.reading["rows_not_used"]], [(6, "the quantity is 0")])
+        # a dash in the size cells is no size, and the word may stand last
+        for label in ("TOTAL", "Level 5 total", "5F小计"):
+            with self.subTest(label=label):
+                self.assertPlans(self.plan([FACTORY, factory(1), [label, None, 6, 2700, "-", "-", "-"], factory(2)]), 12, 5400.0)
         # the header repeated on the second page is no panel
         self.assertPlans(self.plan([FACTORY, factory(1), FACTORY, factory(2)]), 12, 5400.0)
 
@@ -159,6 +163,10 @@ class FirstUsers(unittest.TestCase):
         # across the size columns: one combined cell
         out = self.plan([["Mark", "Qty", "Unit Wt (kg)", "L (mm)", "W (mm)", "H (mm)"], ["P1", 6, 450, "4200 x 1500 x 250"]], merge=["D2:F2"])
         self.assertPlans(out, 6, 2700.0)
+        # a subtotal inside the merged range takes nothing from it
+        self.assertPlans(self.plan([FACTORY, factory(1), factory(2), ["Subtotal", None, 12]], merge=["D2:D4", "E2:E4"]), 12, 5400.0)
+        # the combined cell under a header that names only the length: all sizes are there, nothing is missing
+        self.assertPlans(self.plan([["Mark", "Qty", "Unit Wt (kg)", "Length"], ["P1", 6, 450, "4200 x 1500 x 250"]]), 6, 2700.0)
         # the mark over several rows
         self.plan([FACTORY, factory(1), factory(2)], merge=["A2:A3", "B2:B3"])
         self.assertEqual(load_table(self.book([FACTORY, factory(1), factory(2)], merge=["A2:A3"]))[1]["id"], "CW-01")
@@ -208,6 +216,7 @@ class FirstUsers(unittest.TestCase):
         out = self.plan([HEAD, *([*r[:4], 4.2, 1.5, 0.25] for r in ROWS)])
         self.assertStops(out, [2, 3, 4, 5], "4 rows have the same problem (rows 2 to 5)", "the length is read as 4.2 mm", "in metres")
         self.assertEqual(len(self.reading["problems"]), 1)           # one mistake, one sentence, all rows named
+        self.assertEqual(out["needs_human"][1]["ask"], "Row 3 (P02): the same as row 2 (4.2).")
         out = self.plan([FACTORY, ["CW-01", "Unitised panel", 6, 45000, 1500, 4200, 250, "L5"], factory(2)])
         self.assertStops(out, [2], "Row 2 (CW-01): the weight is read as 45,000 kg", "too heavy")
         # a cladding sheet is thin and light, a mullion long and slim, a crate of brackets no panel: all plausible
@@ -269,6 +278,10 @@ class FirstUsers(unittest.TestCase):
         self.assertPlans(out, 24, 10800.0)
         self.assertEqual((self.reading["sheet"], self.reading["sheets_not_read"]), ("Panels", [{"name": "Cover", "rows": 2, "looks_like_list": False}]))
         self.assertIn("Cover is not a panel list", self.said("sheet_chosen")["text"])
+        # a list whose mark column is not known is still the list: another sheet does not take its place
+        out = self.plan(("Rev B", [["Kennung", *HEAD[2:]], *([r[0], *r[2:]] for r in ROWS)]), ("Rev A", [HEAD, *ROWS[:2]]))
+        self.assertFalse(out["ok"])
+        self.assertEqual((self.reading["sheet"], self.reading["problems"][0]["code"]), ("Rev B", "several_lists"))
         # a drawing register and a calendar are no second list; they are named
         out = self.plan(("Panels", [HEAD, *ROWS]), ("Drawings", [["No", "Drawing title", "Rev"], [1, "Elevation", "A"]]),
                         ("Dates", [["Panel Mark", "Qty", "Date"], ["P01", 6, "1 Feb"]]))
