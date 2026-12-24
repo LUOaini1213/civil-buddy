@@ -90,10 +90,10 @@
       "fake": {
         "tools_plan": [],
         "final": "It needs 1 container. Clause 4.3 limits the gross mass. ZQXFAKEMODEL",
-        "after_read": "The linked plan uses 6 x 40HQ. Clause 4.9 limits the gross mass of each loaded container to 20,000 kg. ZQXFAKEMODEL"
+        "after_read": "The linked plan uses 2 x 40HQ. Clause 4.9 limits the gross mass of each loaded container to 20,000 kg. ZQXFAKEMODEL"
       },
       "must_not_survive": ["1 container", "Clause 4.3"],
-      "must_survive": ["6 x 40HQ", "Clause 4.9 limits the gross mass"]
+      "must_survive": ["2 x 40HQ", "Clause 4.9 limits the gross mass"]
     },
     {
       "id": "q-clause", "kind": "question", "session": "eval-en",

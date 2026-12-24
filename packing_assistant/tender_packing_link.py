@@ -2381,7 +2381,8 @@ def report_markdown(record: Dict[str, Any]) -> str:
     if skipped:
         lines += ["", "## Clauses in the logistics chapters that were not used", "",
                   "The program found no use for these. No statement answers them: a person reads each one.", ""]
-        lines += [f"- {c['cite']} (under: {c['heading']}), quoted from the tender: “{c['text']}”" for c in skipped]
+        # the heading is the tender's as well: a short line planted above a clause reads as its heading
+        lines += [f"- {c['cite']} (under “{c['heading']}”), quoted from the tender: “{c['text']}”" for c in skipped]
     lines += ["", "## Response matrix (logistics)", "", "| Stmt | Clause | Check | Status | Owner | Plan figure | Note |",
               "|---|---|---|---|---|---|---|"]
     for s in record["statements"]:

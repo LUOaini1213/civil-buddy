@@ -708,7 +708,7 @@ def unused_clauses(record: Dict[str, Any], lang: str, limit: int = 12) -> List[s
     """The clauses of the packing, transport and delivery chapters that no row of the table answers, with their text: a
     person reads them, the program did not use them."""
     skipped = _dicts(record.get("clauses_not_used"))
-    out = [f"{clause_name(c, lang)}{': ' if lang == 'en' else '：'}{_short(c.get('text'), 240)}" for c in skipped[:limit]]
+    out = [f"{clause_name(c, lang)}{': ' if lang == 'en' else '：'}“{_short(c.get('text'), 240)}”" for c in skipped[:limit]]
     if len(skipped) > limit:
         n = len(skipped) - limit
         out.append(f"and {n} more, in tender-packing-link.md" if lang == "en" else f"另有 {n} 条，见 tender-packing-link.md")

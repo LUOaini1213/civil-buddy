@@ -97,7 +97,7 @@ class FirstLine(unittest.TestCase):
         record["clauses_not_used"] = [{"clause": "3.2.9", "cite": "Clause 3.2.9", "text": "3.2.9 Empty stillages shall be returned within 7 days."}]
         for lang, where in (("en", "Clause 3.2.9: "), ("zh", "第 3.2.9 条：")):
             view = self.view(record, plan_with(READING), lang)
-            self.assertEqual([where + "3.2.9 Empty stillages shall be returned within 7 days."], view["unused"])
+            self.assertEqual([where + "“3.2.9 Empty stillages shall be returned within 7 days.”"], view["unused"])      # the tender's words, as a quotation
             with zipfile.ZipFile(io.BytesIO(link_view.logistics_docx(record, view, tender="T.docx", panel_list="P.xlsx", lang=lang))) as z:
                 self.assertIn("returned within 7 days", z.read("word/document.xml").decode("utf-8"))
         record["clauses_not_used"] *= 15
