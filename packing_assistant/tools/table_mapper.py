@@ -515,7 +515,7 @@ _CN_NOT_MARK_RE = re.compile(r"项目|工程|合同|图纸|图号|招标|投标|
 #: levels and perimeters hold the characters 高 / 长 and are no size of the piece
 _CN_NOT_SIZE_RE = re.compile(r"标高|层高|周长|限高|净高|高区|高层|高宽比|长细比")
 #: the thickness of the whole panel. "玻璃厚度" and "面板厚度" are not in it: the glass or the sheet is not the panel
-_CN_THICKNESS_RE = re.compile(r"^(?:板块?|总|单元(?:板块?|件)?|构件|外|整体|成品|幕墙)?(?:厚度?|深度?|进深)$")
+_CN_THICKNESS_RE = re.compile(r"^(?:板块?|总|单元(?:板块?|件)?|构件|外|整体|成品|幕墙|折边)?(?:厚度?|深度?|进深)$")
 
 
 def _bare_cn_header(raw: Any) -> str:
@@ -685,6 +685,67 @@ def _header_field(raw: str, packs: bool = False) -> Optional[Tuple[str, int]]:
     return field
 
 
+# ---- the panel's own sizes have the plainest headers -----------------------------------------------------------------
+# "Sill Height (mm)" beside "Size (W x H) mm" made a panel of 1500 x 3900 one of 1500 x 900, "Transom Length (mm)" beside
+# Width, Height and Depth pushed the depth out. No list of parts is ever complete (sill, vent, fin, sling, 开启扇, 窗台), so
+# it is the other way round: these words say no more than "the size of the panel", and any other one says something else.
+_PLAIN_SIZE_WORDS = {
+    *_SIZE_SIGN, *_LENGTH_UNIT_WORDS, "widths", "heights", "lengths", "high", "long", "wide", "deep", "thck", "x", "by", "of", "the", "in", "and", "per", "each", "ea", "for",
+    "pc", "pcs", "piece", "no", "nos", "size", "sizes", "dim", "dims", "dimension", "dimensions", "measurement", "measurements", "meas", "overall", "outer", "outside",
+    "external", "ext", "exterior", "oa", "finished", "final", "max", "maximum", "total", "actual", "act", "panel", "panels", "pnl", "unit", "units", "element", "member",
+    "product", "item", "goods", "system", "fabrication", "fabricated", "production", "manufacturing", "shipping", "transport", "delivery", "approx", "est", "type", "millimetre",
+    "millimetres", "millimeter", "millimeters", "centimetre", "centimetres", "centimeter", "centimeters", "metre", "metres", "meter", "meters"}
+#: still a size of the panel, only not the exact one: they give way to a plain header, and count when there is no other
+_COARSE_SIZE_WORDS = {"module", "nominal", "nom", "floor", "storey", "story", "net", "nett", "clear", "cut", "cutting", "visible", "inner", "inside", "internal"}
+#: a part in brackets: "Height (sill)", "Size (vent)"
+_PART_OF_PANEL_RE = re.compile(r"(?<![a-z])(?:sill|head|spandrel|vent|vision|transom|mullion|louv(?:re|er)|fin|sunshade|gasket|sealant|silicone|joint|gap|bracket|glass|frame|opening|"
+                               r"back\s*pan|shadow\s*box|insulation|stone|tile|sash|window|door|operable|access|sling|cable|hook|stool|rail|tube)s?(?![a-z])")
+#: "Glass panel width", "Curtain wall unit height": what kind of panel it is, and no part of it
+_KIND_OF_PANEL_RE = re.compile(r"(?<![a-z])(?:glass|glazed|glazing|curtain\s+wall|cw|facade|unitised|unitized|alumini?um|metal|stone|grc|cladding|wall)\s+(?=(?:panel|unit|module|element)s?(?![a-z]))")
+_CN_PLAIN_SIZE_RE = re.compile(r"单元|板块|构件|组件|幕墙|外形|外廓|外包|外框|外观|整体|成品|实际|最大|总|尺寸|规格|型号|大小|长度|宽度|高度|厚度|深度|进深|折边|单位|毫米|厘米|公分|英寸|英尺|"
+                               r"[长宽高厚深板的乘米每件块樘与和及或公称标名义分格模数净下料内层]")
+_CN_COARSE_SIZE_RE = re.compile(r"分格|模数|公称|标称|名义|净|下料|内|层")
+
+
+@lru_cache(maxsize=4096)
+def _size_words(raw: str) -> int:
+    """2 when the header says no more than which size of the panel it is ("Overall Width (mm)", 板块高度), 1 when it is a
+    coarse or a smaller size of it ("Module width", "Clear height", 分格尺寸), 0 when one word of it is not known here or
+    names a part ("Sill Height", "Spandrel Size", 开启扇尺寸, "Height above ground")."""
+    low = _INCLUDES_RE.sub(" ", _plain_header(raw)).replace("ç", "c")
+    low = _KIND_OF_PANEL_RE.sub(" ", re.sub(r"(?<![a-z])o\s*/\s*a(?![a-z])", "oa", low))
+    outside = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", low)
+    words = {w for w in _WORD_SPLIT.split(outside) if w and not re.fullmatch(r"\d+|[lwhdtb]\d|[lwhdtb](?:x[lwhdtb]){1,2}", w)}
+    rest = "".join(re.findall(r"[\u4e00-\u9fff]", outside))
+    if words - _PLAIN_SIZE_WORDS - _COARSE_SIZE_WORDS or _CN_PLAIN_SIZE_RE.sub("", rest) or _PART_OF_PANEL_RE.search(low):
+        return 0
+    return 1 if words & _COARSE_SIZE_WORDS or _LESS_RE.search(low) or _CN_COARSE_SIZE_RE.search(rest) else 2
+
+
+def _own_sizes_first(found: Dict[str, List[Tuple[int, str]]]) -> Dict[str, List[Tuple[int, str]]]:
+    """Without the size columns that are not the panel's own. Where the plain headers give two sizes or more, a header with
+    another word in it neither replaces one of them nor fills the third: that one is asked for. A coarse size ("Module
+    width") fills a gap, as before. Where no two plain ones stand - all headers say "Cladding ..." - all are looked at."""
+    sizes = [std for std in found if std in _SIZE_FIELDS or std.startswith(PAIR_PREFIX)]
+
+    def covers(std: str) -> set:
+        if std.startswith(PAIR_PREFIX):
+            return set(std[len(PAIR_PREFIX):].split(":"))
+        return {"__dims__": {"width_mm", "height_mm", THIRD_DIM}, THICKNESS: {THIRD_DIM}, BREADTH: {"width_mm"}}.get(std, {std})
+
+    plain = {std: covers(std) for std in sizes if any(_size_words(raw) == 2 for _order, raw in found[std])}
+    given = set().union(*plain.values())
+    out = dict(found)
+    for std in sizes:
+        beside = set().union(*(fields for other, fields in plain.items() if other != std))
+        kept = [(order, raw) for order, raw in found[std] if _size_words(raw) == 2 or (
+            len(given) < 2 if _size_words(raw) == 0 else std in plain or not (covers(std) <= beside or len(given) >= 3))]
+        out[std] = kept
+        if not kept:
+            del out[std]
+    return out
+
+
 def _rank(std: str, raw: str) -> Tuple[int, ...]:
     """What goes before the score when two headers give the same field."""
     if std == "quantity":
@@ -692,7 +753,7 @@ def _rank(std: str, raw: str) -> Tuple[int, ...]:
     if std in ("weight_kg", "total_weight_kg"):
         return _weight_kind(raw), 1 if _weight_says(raw) == "one" else 0
     if std in _SIZE_FIELDS or std.startswith(PAIR_PREFIX):
-        return ((1 if _owner(raw) == "own" else 0) - (1 if _LESS_RE.search(_plain_header(raw)) else 0),)
+        return ((1 if _owner(raw) == "own" else 0) if _size_words(raw) == 2 else _size_words(raw) - 2,)
     return (0,)
 
 
@@ -723,7 +784,7 @@ def _candidates(headers: Sequence[Any], packs: Optional[bool] = None) -> Dict[st
         field = _header_field(raw, packs)
         if field:
             found.setdefault(field[0], []).append(((*_rank(field[0], raw), field[1], -order), order, raw))
-    return {std: [(order, raw) for _key, order, raw in sorted(items, reverse=True)] for std, items in found.items()}
+    return _own_sizes_first({std: [(order, raw) for _key, order, raw in sorted(items, reverse=True)] for std, items in found.items()})
 
 
 def _place_thickness(best: Dict[str, Tuple[int, str]], covered: set) -> None:
@@ -1630,6 +1691,24 @@ def _settle_sizes(found: Dict[str, List[Tuple[int, str]]], headers: Sequence[str
     """Two columns for the same size, and a size that its header does not announce. When nearly every cell of a column joins
     three numbers with x, × or *, it holds the size whatever stands above it (规格, 规格型号, a description); with two numbers
     it is the face of the panel and the thickness column gives the third."""
+    third_h = next((found[k][0][1] for k in (THIRD_DIM, THICKNESS) if found.get(k)), None)
+    face_h = next((found[std][0][1] for std in found if std == PAIR_PREFIX + "width_mm:height_mm" or std == PAIR_PREFIX + "height_mm:width_mm"), None)
+    if cargo and face_h and third_h and found.get("length_mm"):
+        faces = [_sizes_of(r.get(face_h), 2) for r in cargo]
+        scale = _infer_length_scale(face_h, [x for pair, own in faces if pair and not own for x in pair])
+        sides = [[pair[k] * (own[k] if own else scale) if pair else None for pair, own in faces] for k in (0, 1)]
+        if any(_alike(_millimetres(cargo, found["length_mm"][0][1]), side, 0.01) for side in sides if any(side)):
+            found.pop("length_mm")
+    if cargo and found.get("width_mm") and found.get("height_mm"):
+        wide, high = (_millimetres(cargo, found[k][0][1]) for k in ("width_mm", "height_mm"))
+        if found.get("length_mm") and third_h:
+            long = _millimetres(cargo, found["length_mm"][0][1])
+            if any(long) and (_alike(long, high, 0.01) or _alike(long, wide, 0.01)):
+                found.pop("length_mm")              # "Width | Height | Depth" and the height once more as "Length (m)"
+        depth = third_h or (found["length_mm"][0][1] if found.get("length_mm") else None)
+        if depth and all(w and h and d for w, h, d in zip(wide, high, _millimetres(cargo, depth))):
+            for std in [k for k in found if k == "__dims__" or k.startswith(PAIR_PREFIX)]:
+                found.pop(std)                      # "Width | Height | Depth | Nominal size": the depth was not read
     for std in ("length_mm", "width_mm", "height_mm", THIRD_DIM, THICKNESS):
         columns = [h for _o, h in found.get(std, [])]
         if len(columns) < 2:
@@ -2207,6 +2286,11 @@ def _missing_columns(headers: Sequence[Any], colmap: Dict[str, str], rows: Seque
         if part:
             en += f" {_and_list(part)} {'is' if len(part) == 1 else 'are'} the size of a part, an opening or the packaging, not of the whole panel."
             zh += f"{_and_list(part, True)} 是零件、洞口或包装的尺寸，不是整块板的。"
+        other = [h for h in unread if h not in part and _size_words(h) == 0 and ((_field_of(h) or ("",))[0] in _SIZE_FIELDS or (_field_of(h) or ("",))[0].startswith(PAIR_PREFIX))]
+        if other:
+            en += (f" {_and_list(other)} {'was' if len(other) == 1 else 'were'} not taken for it, because the header names something else than the panel. If it is the size of the "
+                   "whole panel, rename it, for example 'Thickness (mm)'.")
+            zh += f"没有用 {_and_list(other, True)}，因为表头写的不是整块板。如果它就是整块板的尺寸，请改表头，例如“厚(mm)”。"
         add("size", "missing_size_column", en + not_read[0], zh + not_read[1])
     if "quantity" not in std_to_raw and rows:
         maybe = _maybe_pieces(headers, colmap, cargo, totals)
