@@ -279,11 +279,12 @@ class Traps(unittest.TestCase):
                     "Samples must be submitted by 3 March 2026.", "The tender briefing for all tenderers is on 3 March 2026 at 4 pm.", "Clarifications on the tender must be received by 3 March 2026.",
                     "Tender drawings dated 3 March 2026 form part of the documents.", "The works of this tender are to be completed by 3 March 2026."),
         "submission": ("Tender documents may be collected at the Estate Office, 3 Fern Road.", "Invoices are submitted through the supplier portal.", "Register at https://owner.example to receive tender notices.",
-                       "We are pleased to submit our tender for the moving of an office containing 80 desks."),
+                       "We are pleased to submit our tender for the moving of an office containing 80 desks.", "| Tender box | It is opened at 4 pm on 3 March 2026 |"),
         "period": ("During the contract period the Contractor shall attend to calls within 7 days.", "The supplier has completed similar projects within the last five (5) years.",
                    "The Contractor shall complete the rectification within 14 days.", "The Defects Liability Period shall commence on completion and shall continue for a period of 24 months.", "The warranty period is 24 months.", "The performance test runs for 30 days.", "During the contract period calls for help are answered within 7 days.", "In case of a delay to the Completion Date, the Supplier shall give notice of it within seven (7) days.",
                    "The Defects Liability Period commences on the Completion Date and concludes 104 weeks thereafter.", "Offers must be delivered not later than 1:00 PM on June 9, 2026.",
-                   "The Contractor shall hand over all documents within thirty days of the Completion Date."),
+                   "The Contractor shall hand over all documents within thirty days of the Completion Date.",
+                   "The total mobilisation period is 14 days."),
         "validity": ("Prices are to remain firm for the whole contract period of 24 months.", "The insurance policy shall be valid for 12 months.",
                      "Each tender is accompanied by a banker's guarantee valid for 18 months.",
                      "Tender Validity\nThe winner of the tender must sign the letter of award within 14 days."),
@@ -293,7 +294,8 @@ class Traps(unittest.TestCase):
                                "Liquidated damages of $100 apply to a lost key."),
         "defects_liability": ("During the Defects Liability Period the Contractor shall attend to a defect within 3 days.", "Defects found in the test are put right within 14 days."),
         "insurance": ("The Contractor shall indemnify the Owner against claims by third parties.", "Copies of the insurance policies are handed in within 10 days."),
-        "payment": ("The Contractor shall submit his invoice within 7 days of completion.", "Payment terms: the Contractor shall submit his invoice within 7 days of completion.", "The Contractor shall pay his sub-contractors within 14 days.", "Late payment bears interest after 30 days."),
+        "payment": ("The Contractor shall submit his invoice within 7 days of completion.", "Payment terms: the Contractor shall submit his invoice within 7 days of completion.",
+                    "8. PAYMENT\n8.1 The Contractor shall provide his bank details for the payment within 10 days of the award.", "The Contractor shall pay his sub-contractors within 14 days.", "Late payment bears interest after 30 days."),
         "award_criteria": ("The Owner does not bind itself to accept the lowest price.", "The lowest price will not necessarily be accepted.",
                            "PAYMENT\n| Milestone after award | Share |\n| On delivery | 60% |\n| On acceptance | 40% |"),
         "briefing": ("Register for the site visit before 3 March 2026.", "The site briefing for new workers is held each morning."),
@@ -305,6 +307,104 @@ class Traps(unittest.TestCase):
             for text in texts:
                 with self.subTest(term=term, text=text):
                     self.assertEqual([], shown(terms(text), term))
+
+
+class AfterTheFinalRun(unittest.TestCase):
+    """The faults the three sealed files showed (README of the benchmark), by class, in invented words."""
+
+    def test_the_closing_date_behind_a_subject_line(self):
+        got = terms("Tenders shall be sent by e-mail to bids@fern.example, with the subject title:\n\"FERN/ITT/7 - Tender for repainting works completed in stages at the office at 9 Hill Street\", no later than 5 March 2027, 4:00pm.")
+        self.assertEqual((["5 March 2027, 4:00pm"], ["bids@fern.example"]), (shown(got, "closing"), shown(got, "submission")))
+        got = terms("| Documents | Mode of submission | Closing date |\n| All papers of the submission list | Tenders are submitted to bids@fern.example with the subject title <Tender for office lease advice> | 5 March 2027, 12.00 p.m. |")
+        self.assertEqual((["5 March 2027, 12.00 p.m."], ["bids@fern.example"]), (shown(got, "closing"), shown(got, "submission")))
+
+    def test_names_for_the_briefing_are_not_the_tender(self):
+        got = terms("Tenderers give the names and email address(es) of the representatives who will attend the tender briefing to Ms Tan at tan@fern.example.", "All tender submissions shall be sent to Ms Tan at tan@fern.example.")
+        self.assertEqual([[2]], [v["pages"] for v in got["submission"]["values"]])
+        self.assertEqual(["bids@fern.example"], shown(terms("The winner attends a briefing. All tenders are to be e-mailed to bids@fern.example."), "submission"))
+        self.assertTrue(got["submission"]["values"][0]["words"].startswith("All tender submissions"))
+
+    def test_the_name_of_a_row_is_not_the_address(self):
+        self.assertEqual(["Tender Box No.; 5 Fern Road, #01-02, Singapore 100000"], shown(terms("| Tender Box No. : | 5 Fern Road, #01-02, Singapore 100000 |\n| Closing Date : | 5March2027, 5pm |"), "submission"))
+
+    def test_a_date_without_spaces(self):
+        self.assertEqual(["5March2027, 5pm"], shown(terms("| Tender Box No. : | 5 Fern Road |\n| Closing Date : | 5March2027, 5pm |"), "closing"))
+
+    def test_briefing_one_thing_to_a_line(self):
+        value = "Venue: The Fern Hall; Date: 9 February 2027; Time: 10.00am"
+        self.assertEqual([value], shown(terms("Tenderers have to attend the site briefing as follows:\n" + value.replace("; ", "\n") + "\nContact: Mr Lim"), "briefing"))
+        self.assertEqual(["Date: 9 February 2027; Time: 10.00am"], shown(terms("The site visit is held as follows:\nDate: 9 February 2027\nTime: 10.00am"), "briefing"))
+        self.assertEqual(["Date: 9 February 2027; Time: 10.00am"], shown(terms("The details of the tender briefing are as follows: Date: 9 February 2027\nTime: 10.00am"), "briefing"))
+        self.assertEqual(["10.00 a.m. on 9 February 2027; Location shall be at 5 Fern Road"], shown(terms("4. There will be a site briefing at 10.00 a.m. on 9 February 2027. Location shall be at 5 Fern Road."), "briefing"))
+
+    def test_criteria_one_to_a_line_without_weights(self):
+        got = terms("8 EVALUATION\n8.1 Tenders are evaluated based on the following criteria:\na. Compliance with the brief\nb. Competitive price\nc. Past work\n8.2 The Owner need not give reasons.")
+        self.assertEqual(["Compliance with the brief; Competitive price; Past work"], shown(got, "award_criteria"))
+        self.assertEqual([], shown(terms("The forms are evaluated against the following criteria:\na. Signature\nb. Date"), "award_criteria"))        # nothing about the price: no award criteria
+
+    def test_figures_apart_from_their_words(self):
+        got = terms("21.1 The goods carry a warranty period of Twelve\n(12) months.", "5.3 The Date of Completion is on or before 4 June 2027. Total period shall be 4 0 days from the commencement date.")
+        self.assertEqual(["Twelve (12) months"], shown(got, "defects_liability"))
+        self.assertEqual(["4 June 2027", "40 days"], shown(got, "period"))
+
+    def test_a_part_of_the_period_and_an_option_are_not_the_period(self):
+        got = terms("2.1 The Contract Period (inclusive of 14 days to move in) shall be eight (8) weeks.", "2.3 The Owner has the option, at his sole discretion, to extend the contract period by one or several additional periods, together no longer than 12 months.")
+        self.assertEqual(["eight (8) weeks"], shown(got, "period"))
+        self.assertEqual(["option to extend: 12 months (page 2)"], got["period"]["values"][0]["notes"])
+
+    def test_a_longer_validity_on_request_is_no_conflict(self):
+        got = terms("5. Our tender is valid for three (3) months from the closing date.", "6. When asked by you, we shall extend the validity of this tender once or several times, together by no more than 1 month.")
+        self.assertEqual((["three (3) months"], ""), (shown(got, "validity"), got["validity"]["note"]))
+        self.assertIn("extend it by: 1 month (page 2)", got["validity"]["values"][0]["notes"][0])
+        self.assertEqual(["ninety days"], shown(terms("The validity of the tender shall extend for a period of ninety days from the closing date."), "validity"))
+        self.assertEqual(["90 days"], shown(terms("If the closing date is extended, tenders remain valid for 90 days from the new date."), "validity"))
+
+    def test_payment_in_stages_and_by_an_owner_of_any_name(self):
+        got = terms("10 PAYMENT\n10.1 20% of the Contract Value upon the order.\n10.2 The second payment is 80% of the Contract Value on completion, within thirty (30) days of the invoice.")
+        self.assertEqual(["20% of the Contract Value upon the order", "80% of the Contract Value on completion, within thirty (30) days of the invoice"], shown(got, "payment"))
+        got = terms("7. Final payment will be paid within 30 days after delivery.", "8. PAYMENT\n8.2 FERN shall pay the Contractor within thirty (30) days from the date of the invoice by bank transfer.\n8.3 The Contractor shall provide his bank details for the payment within ten (10) days.", "31. PAYMENT SCHEDULE\n31.1 21 days from the receipt of invoice.")
+        self.assertEqual(["30 days after delivery", "thirty (30) days from the date of the invoice", "21 days from the receipt of invoice"], shown(got, "payment"))
+
+    def test_a_monthly_something_else_is_no_note(self):
+        got = terms("The Trust helps members to pay for treatment, and gives out a monthly food allowance.", "Payment shall be made within thirty (30) days of receipt of a tax invoice.")
+        self.assertEqual([], got["payment"]["values"][0]["notes"])
+
+    def test_every_page_has_its_own_words(self):
+        got = terms("The closing date for tenders is 3 March 2026, 4 pm.", "Nothing.", "Tenders close on 3 Mar 2026 at 1600 hrs.")
+        self.assertEqual([([1], "3 March 2026, 4 pm", "The closing date for tenders is 3 March 2026, 4 pm."), ([3], "3 Mar 2026 at 1600 hrs", "Tenders close on 3 Mar 2026 at 1600 hrs.")],
+                         [(p["pages"], p["value"], p["words"]) for p in got["closing"]["values"][0]["places"]])
+        row = next(line for line in et.to_markdown({"mode": "m", "unit": "page", "terms": got}).splitlines() if line.startswith("| Closing"))
+        self.assertIn("(page 1) The closing date for tenders is 3 March 2026, 4 pm. (page 3) Tenders close on 3 Mar 2026 at 1600 hrs.", row)
+
+    def test_long_words_are_cut_but_never_the_value(self):
+        text = "word " * 150 + "the tender closes on 3 March 2026, 4 pm"
+        self.assertIn("3 March 2026, 4 pm", et._around({"words": text, "value": "3 March 2026, 4 pm"}, 200))
+        self.assertLess(len(et._around({"words": text, "value": "3 March 2026, 4 pm"}, 200)), 230)
+
+    def test_not_found_says_where_to_look(self):
+        got = et.read_text(pages("Nothing here.", "4.6 The Contractor provides the necessary insurance."), "off")
+        self.assertEqual(("not found", [2]), (got["terms"]["insurance"]["state"], got["terms"]["insurance"]["look"]))
+        self.assertIn("| Insurance | **not found** (words of this kind stand on page 2: look there) |", et.to_markdown(got))
+        self.assertIn("| Payment terms | **not found** |", et.to_markdown(got))
+
+    def test_the_words_stand_on_their_page_as_another_reading_of_the_file_has_it(self):
+        """The gate checks against the reader's own text. Here: against the plain text pypdf gives for the page."""
+        from pypdf import PdfReader
+
+        def bare(text):
+            return "".join(c for c in et._fold(text) if c.isalnum())
+        checked = 0
+        for path in sorted((BENCH / "made_up" / "files").glob("*.pdf")):
+            plain = [bare(page.extract_text() or "") for page in PdfReader(str(path)).pages]
+            for term, entry in et.read_file(path, "off")["terms"].items():
+                for value in entry["values"]:
+                    self.assertEqual(value["pages"], sorted({p for place in value["places"] for p in place["pages"]}))
+                    for place in value["places"]:
+                        near = "".join(plain[place["pages"][0] - 1:place["pages"][-1]])
+                        for piece in (x for stretch in place["words"].split(" … ") for x in stretch.split(" | ")):
+                            self.assertIn(bare(piece), near, (path.name, term, place))
+                        checked += 1
+        self.assertGreater(checked, 350)
 
 
 class Model(unittest.TestCase):

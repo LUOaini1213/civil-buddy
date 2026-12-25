@@ -107,3 +107,9 @@ The final run:
 4. The headline is the reader's default setting. When a local model is there, the other setting (with or without the model) is scored
    in the same run and reported second. It never replaces the headline.
 5. Nothing is changed afterwards to improve that number. What is fixed later is development and is called so.
+
+## 6 Notes added after the final run (2026-12-25)
+
+- Section 3 says that a person writes the key. For the final run an **AI agent** wrote it, and no person has checked it. The definitions and the grades above are as they were.
+- The three final files are in `known_files.json` now. A score on them is development from here on.
+- The reader also gives `places` (the words of each page) and, for a term not found, `look` (pages where words of that kind stand). Neither is scored.

@@ -175,12 +175,8 @@ civil exec "全面检查投标响应：招标文件.pdf 投标函.docx 投标文
   calendar days、on or before …、Bid Opening shall be on …、valid until …），Bid Data Sheet 里只有条款号没有名称的行（按这一格
   怎么开头来认），Php / USD 金额，checklist 里的 (a)…(m)。这些只在**一份**真实英文文件和两份合成文件上验证过——别的国家、
   别的体例（新加坡 GeBIZ、香港、世行贷款项目）很可能又是从头来。
-  **13 个条款的单独读法（2026-12-25 起）**：`civil terms 招标文件.pdf`（也读 .docx）直接去正文里找截止时间、递交地点或方式、合同期限、
-  投标有效期、投标保证金、履约保证金、误期赔偿、缺陷责任期、保险、付款、评标标准、现场说明会、适用的合同条款——每个值带原文那句话和页码，
-  找不到就写 not found；同一条款写了几个不同的值，全部列出来，不替你选。规则没找到的条款，默认再问一次本机的小模型
-  （Ollama，只连 127.0.0.1）：它只提议，那句话真在那一页、值真在那句话里、种类也对，才显示；没有模型时规则照常工作，并写明没问过模型（`--model off` 关掉）。招标解析岗读到英文文件时，同一张表放在成稿最前面；中文文件的成稿
-  一个字不变。定义、打分规则和各轮的数在 [test/benchmarks/english_terms](../../test/benchmarks/english_terms/README.md)。
-  **没找到不等于没有**，找到的也要翻到那一页看原文。
+  **13 个条款的单独读法（2026-12-25 起）**：`civil terms tender.pdf`，用法、测试结果和局限见下面第 4 节。英文文件的成稿最前面放同一张表，
+  中文文件的成稿一个字不变。
 - **Word 自动编号**能还原（条款号是列表编号的情况），但靠「样式」带出来的编号读不到，那种条款的定位只到章。
 - **PDF**：表格按页面上**画出来的表格线**还原（Word 导出的 PDF 都是这种）；水印、页眉、连续递增的页码会去掉；跨页的表合成一张，
   被分页切开的一行接回去；表中表按内层的行展开；两栏排版的正文按栏读。没有表格线的表（用空格对齐的）、竖排、旋转 90° 的页
@@ -200,12 +196,50 @@ civil exec "全面检查投标响应：招标文件.pdf 投标函.docx 投标文
   （域名解析到本机、内网、云元数据地址的一律拒绝，每一次重定向都重查），单个 20 MB 以内，网页只留文字。要登录、要验证码、
   要点「同意」才给下载的站点取不到——那种请自己下载后上传。
 
-## 4 数据
+## 4 English tenders: 13 terms
+
+（英文招标文件的 13 个条款。三份没见过的真实文件只测过一次：39 个条款里完整找对 18、部分对 8、错 0、正确的 not found 9、漏 4，
+漏掉的里面有一份的截止时间。文件是手工挑的，标准答案是 AI 写的，没有人核过，也不是 LTA 的招标文件。）
+
+`civil terms tender.pdf` (or a .docx) looks for: closing date and time, place of submission, contract period, tender validity, tender deposit, performance
+bond, liquidated damages, defects liability period, insurance, payment, award criteria, site briefing, conditions of contract.
+
+- For each term it shows the value, the exact words and the page. If it finds nothing it says "not found" and names the pages where words of that kind stand.
+- If the document gives different values, all are listed. It does not choose.
+- Rules do the reading. Only for terms the rules did not find, a small model on the same computer is asked (Ollama; `--model off` turns it off). Its
+  answer is shown only if the words stand on the page. Nothing leaves the computer.
+
+**The test: three real tenders, scored once** on 2026-12-25, with the program fixed before (commit 6628ded).
+
+| Tender | Pages | Right | Partly right | Wrong | Right "not found" | Missed |
+| --- | --- | --- | --- | --- | --- | --- |
+| [KidStart Singapore](https://kidstart.sg/wp-content/uploads/2025/07/ITT-for-Office-Lease-Consultancy-Services-23-Jul-2025.pdf), KSL/ITT/2025/004 | 34 | 6 | 3 | 0 | 4 | 0 |
+| [Singapore Heart Foundation](https://www.myheart.org.sg/wp-content/uploads/2022/01/Tender-specs-for-SHF-ITT-2018-001-Final.pdf), SHF/ITT/2018/001 | 24 | 4 | 4 | 0 | 3 | 2 |
+| [Singapore Art Museum](https://www.singaporeartmuseum.sg/about), SAM/ITT/2026/0005 | 84 | 8 | 1 | 0 | 2 | 2 |
+| **All 39 terms** | 142 | **18** | **8** | **0** | **9** | **4** |
+
+27 of 39 answers were correct: 18 values found in full and 9 right "not found". Of the 30 terms that the files do state, 18 were found in full. **One of
+the four missed was a closing date.**
+
+What this test cannot show:
+
+- It is **three files, chosen by hand** after a word search had found most of the main terms in them. It is not a random sample.
+- They are **not LTA tenders** and not from GeBIZ. The owners are a museum and two charities.
+- **An AI agent wrote the answer key** from the PDFs, before the run. **No person has checked** the key or the scores.
+- Some grades are kind. A stricter reader would count 24 or 21 of 39 as correct; the reasons are in the
+  [benchmark](../../test/benchmarks/english_terms/README.md).
+
+**Since then** the faults this test showed have been fixed. The present version finds all 30 stated terms in these three files, but it was changed while looking at them, so
+that number is **not independent** and is not a result. There is no independent score of the present version.
+
+How to use it: open the page before you use a value, and look for yourself where it says "not found". It reads a text layer only, so not a scan.
+
+## 5 数据
 
 三个岗位不调用模型、不发任何网络请求（只有你在工作台里点「网址」时，工作台才去取你给的那一个地址）；文件只在你的文件夹里读，成稿写在 `<文件夹>/.civil-buddy/out/`。
 核对记录（`check.json`）里存的是文件的 sha256 和各行三态，不存文件内容。OCR 的识别结果缓存在
 `<文件夹>/.civil-buddy/cache/ocr/`，删掉即可重读。
 
-## 5 免责
+## 6 免责
 
 本工具的成稿是内部讨论用的草稿，`submit_blocked=true`：不构成投标文件，不代替对招标文件的通读，不代替持证人员的判断。

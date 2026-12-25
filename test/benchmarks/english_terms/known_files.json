@@ -1,5 +1,5 @@
 {
- "note": "Development files: score.py scores these without --final. The three real ones are not in the repository; their text belongs to their owner.",
+ "note": "Files score.py scores without --final: development only. The real ones are not in the repository; their text belongs to their owners. The three with final_run_done were sealed until the final run of 2026-12-25 and are known since: a later score on them is no result.",
  "files": [
   {
    "id": "SCCC-2026-001",
@@ -21,6 +21,30 @@
    "link": "https://singaporeccc.org.sg/tenders-quotations/",
    "pages": 55,
    "sha256": "90432ddc57083e6cd35264a5d6b8bbc5bf657c9169a46d53f65a1d611c467fb6"
+  },
+  {
+   "id": "KSL-2025-004",
+   "owner": "KidStart Singapore Ltd",
+   "link": "https://kidstart.sg/wp-content/uploads/2025/07/ITT-for-Office-Lease-Consultancy-Services-23-Jul-2025.pdf",
+   "pages": 34,
+   "sha256": "1b2fe0090ff983987eba3f996397cd3cd46bf7fdf6116bb789510368d6164e05",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "SHF-2018-001",
+   "owner": "Singapore Heart Foundation",
+   "link": "https://www.myheart.org.sg/wp-content/uploads/2022/01/Tender-specs-for-SHF-ITT-2018-001-Final.pdf",
+   "pages": 24,
+   "sha256": "ed590372ed14f3debdbc73373c5021de8380fe091323727db21f3d1efeeb33dd",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "SAM-2026-0005",
+   "owner": "Singapore Art Museum",
+   "link": "https://www.singaporeartmuseum.sg/about",
+   "pages": 84,
+   "sha256": "58be7d52fc5996ebdf38d147cf20e89202401f329bfe06a561332747d06cd2e2",
+   "final_run_done": "2026-12-25"
   },
   {
    "id": "A1",
