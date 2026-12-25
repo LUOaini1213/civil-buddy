@@ -75,7 +75,8 @@ MCP server saves with `write_deliverable` for a low-risk post (not marked). The 
 **Deploy (EN)** — `CIVIL_TOKEN=<random> docker compose up --build`, then `http://localhost:8000/?token=<random>` and
 `/demo` (the tender ↔ packing link in one click, or on two files you upload). For a server:
 [docs/deploy-aws-lightsail.md](docs/deploy-aws-lightsail.md) (AWS Lightsail, Caddy with HTTPS, the gateway on
-127.0.0.1; rehearsed locally, not yet run on Lightsail) and [docs/deploy-minimal.md](docs/deploy-minimal.md)
+127.0.0.1; this guide itself has only been rehearsed locally; the hackathon workbench ran on a Lightsail instance set up by hand, see
+[Where it runs](https://github.com/LUOaini1213/civil-buddy-sme#where-it-runs-aws-stated-honestly)) and [docs/deploy-minimal.md](docs/deploy-minimal.md)
 (other hosts).
 
 **30 秒，无 Key**（Python 3.10+，CI 用 3.11；Windows / Linux 同样的命令）— 策略引擎 + 失败恢复的四拍剧本（正常放行 → 越权被拒 → 工具故障重试降级 → 成本超限熔断）：
