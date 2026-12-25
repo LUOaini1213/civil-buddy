@@ -623,6 +623,25 @@ class FinalRunHappensOnce(unittest.TestCase):
         self.assertEqual(2, self.go(commit=self.git("rev-parse", "HEAD"))[0])
         self.assertEqual(1, self.reads)
 
+    def test_a_run_on_other_files_is_added_and_the_first_record_stays(self):
+        _, first, _ = self.go()
+        (self.files / "t.pdf").write_bytes(b"sealed too")
+        digest = hashlib.sha256(b"sealed too").hexdigest()
+        other = {**self.key, "files": [{**self.key["files"][0], "id": "F2", "sha256": digest}]}
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the first score")
+        code, second, _ = self.go(key=other, seal=digest, commit=self.git("rev-parse", "HEAD"))
+        self.assertEqual((0, 2), (code, self.reads))
+        for ledger in sc.ledgers(self.repo, self.here):
+            self.assertEqual({**first, "later": [second]}, json.loads(ledger.read_text(encoding="utf-8")))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the second score")
+        head = self.git("rev-parse", "HEAD")
+        self.assertIn("scored once already", self.go(key=other, seal=digest, commit=head)[2])
+        (self.files / "t.pdf").write_bytes(b"sealed")
+        self.assertIn("scored once already", self.go(commit=head)[2])
+        self.assertEqual(2, self.reads)
+
     def test_a_run_that_breaks_off_is_used_up(self):
         with self.assertRaises(KeyboardInterrupt):
             self.go(breaks=True)

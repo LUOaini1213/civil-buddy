@@ -154,7 +154,7 @@ llama3.2:3b added 2 on C. gemma3:4b had worded two files each of C, D, E and F i
 | `floors.json` | what `scripts/test_english_terms.py` holds the reader to |
 
 `python scripts/test_english_terms.py` needs no model and no network and takes 10 to 20 seconds; it is the `english-terms` check of
-`npm run check`, with no new package and no new job in CI. `python scripts/mutate_english_terms.py` plants 77 bugs in the reader and the scorer, one at a time, and
+`npm run check`, with no new package and no new job in CI. `python scripts/mutate_english_terms.py` plants 79 bugs in the reader and the scorer, one at a time, and
 runs the tests against each; all are noticed. It is not part of CI.
 
 ## What it cannot do

@@ -90,6 +90,8 @@ BUGS = (
     (SCORER, "sharing the hour is enough", "        return piece_in(value[\"has\"][0], held[\"value\"])", "        return any(piece_in(p, held[\"value\"]) for p in value[\"has\"])"),
     (SCORER, "5% is found in 0.5%", "(\\d+(?:\\.\\d+)?)\\s*\\)?\\s*(?:%|per\\s?cent\\b)", "(\\d+)\\s*\\)?\\s*(?:%|per\\s?cent\\b)"),
     (SCORER, "a second final run is allowed", "            if wanted & set(done.get(\"sha256\") or []):", "            if False:"),
+    (SCORER, "a later run writes over the first record", "            held = {**runs[0], \"later\": [*runs[1:], record]} if runs else record", "            held = record"),
+    (SCORER, "only the first record is looked at", "    return [first, *first.get(\"later\", [])]", "    return [first]"),
     (SCORER, "the run is written down only at the end", "    save()                                                      # used up", "    pass                                                        # used up"),
     (SCORER, "the ledger in the git folder is not kept", "    return [here / LEDGER, (common", "    return [here / LEDGER] or [(common"),
     (SCORER, "any commit will do", "    if len(commit) < 7 or not head.startswith(commit.lower()):", "    if False:"),
