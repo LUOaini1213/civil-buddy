@@ -221,5 +221,294 @@
     }
    ]
   }
+ ],
+ "later": [
+  {
+   "set": "second final files",
+   "commit": "c9ffd9857af0170b3036fc4f273bae50600fb5ac",
+   "begun": "2026-12-25T20:45:28",
+   "finished": "2026-12-25T20:48:34",
+   "sha256": [
+    "23039c6f2d7b5dfff16c30c29e9b96563b82818b32087d0ab9c0886a2f396529",
+    "54b9791a2669ebbc1a9fd3e6c3f7e79a0372432d3739adac9f6026744f821de7",
+    "699d9901b5d90fe278e59fb63a593a555c40b4c5452b0ed712de6a031d96981a",
+    "b9c3f9a71d58e5b3d3c4afc1dc4269832e88d164fbb5862b8ce56b26b99da60b"
+   ],
+   "key_sha256": "cf2d2e570fdd0f640de2b13e3131bc7a87653de471d13bb87b1df8539612e6db",
+   "files": [
+    {
+     "id": "NAFA-MCO-00006",
+     "owner": "Nanyang Academy of Fine Arts",
+     "link": "https://www.nafa.edu.sg/docs/default-source/corp-docs/contact-us/tenders/nafa-mco-00006.pdf",
+     "pages": 37,
+     "sha256": "23039c6f2d7b5dfff16c30c29e9b96563b82818b32087d0ab9c0886a2f396529"
+    },
+    {
+     "id": "SOTA-2026-007",
+     "owner": "Singapore Arts School Ltd",
+     "link": "https://www.sota.edu.sg/wp-content/uploads/2026/08/SASOP2026007T.pdf",
+     "pages": 86,
+     "sha256": "54b9791a2669ebbc1a9fd3e6c3f7e79a0372432d3739adac9f6026744f821de7"
+    },
+    {
+     "id": "SRCS-ITT-2026-004",
+     "owner": "Singapore Red Cross Society",
+     "link": "https://www.redcross.sg/wp-content/uploads/2026/08/Invitation_to_quote_-_Landscaping_for_Red_Cross_Campsite_-_SRCS-ITT-2026-004.pdf",
+     "pages": 20,
+     "sha256": "699d9901b5d90fe278e59fb63a593a555c40b4c5452b0ed712de6a031d96981a"
+    },
+    {
+     "id": "APEC-RFP-2026",
+     "owner": "APEC Secretariat, Singapore",
+     "link": "https://www.apec.org/docs/default-source/projects/tendersrfps/2026/psu_rfp_actwg03-anticorruption-institutions_7-dec-2026.pdf",
+     "pages": 23,
+     "sha256": "b9c3f9a71d58e5b3d3c4afc1dc4269832e88d164fbb5862b8ce56b26b99da60b"
+    }
+   ],
+   "runs": [
+    {
+     "setting": "default (model on)",
+     "total": {
+      "right": 22,
+      "partly right": 4,
+      "wrong": 3,
+      "right \"not found\"": 19,
+      "wrong \"not found\"": 4
+     },
+     "terms": 52,
+     "files": [
+      {
+       "id": "NAFA-MCO-00006",
+       "seconds": 13.1,
+       "counts": {
+        "right": 8,
+        "partly right": 1,
+        "wrong": 0,
+        "right \"not found\"": 4,
+        "wrong \"not found\"": 0
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "partly right",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right",
+        "payment": "right",
+        "award_criteria": "right",
+        "briefing": "right \"not found\"",
+        "conditions": "right"
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 4 term(s) the rules did not find: 0 proposal(s), 0 term(s) kept after the check"
+      },
+      {
+       "id": "SOTA-2026-007",
+       "seconds": 55.2,
+       "counts": {
+        "right": 5,
+        "partly right": 2,
+        "wrong": 1,
+        "right \"not found\"": 3,
+        "wrong \"not found\"": 2
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "partly right",
+        "period": "wrong",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right",
+        "insurance": "right",
+        "payment": "wrong \"not found\"",
+        "award_criteria": "wrong \"not found\"",
+        "briefing": "partly right",
+        "conditions": "right"
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 6 term(s) the rules did not find: 1 proposal(s), 1 term(s) kept after the check"
+      },
+      {
+       "id": "SRCS-ITT-2026-004",
+       "seconds": 47.9,
+       "counts": {
+        "right": 7,
+        "partly right": 0,
+        "wrong": 0,
+        "right \"not found\"": 5,
+        "wrong \"not found\"": 1
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "right",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right",
+        "award_criteria": "right",
+        "briefing": "right",
+        "conditions": "wrong \"not found\""
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 7 term(s) the rules did not find: 1 proposal(s), 1 term(s) kept after the check"
+      },
+      {
+       "id": "APEC-RFP-2026",
+       "seconds": 58.9,
+       "counts": {
+        "right": 2,
+        "partly right": 1,
+        "wrong": 2,
+        "right \"not found\"": 7,
+        "wrong \"not found\"": 1
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "wrong",
+        "validity": "right \"not found\"",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "wrong \"not found\"",
+        "award_criteria": "partly right",
+        "briefing": "right \"not found\"",
+        "conditions": "wrong"
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 8 term(s) the rules did not find: 0 proposal(s), 0 term(s) kept after the check"
+      }
+     ]
+    },
+    {
+     "setting": "second, for comparison (model off)",
+     "total": {
+      "right": 21,
+      "partly right": 3,
+      "wrong": 3,
+      "right \"not found\"": 19,
+      "wrong \"not found\"": 6
+     },
+     "terms": 52,
+     "files": [
+      {
+       "id": "NAFA-MCO-00006",
+       "seconds": 1.8,
+       "counts": {
+        "right": 8,
+        "partly right": 1,
+        "wrong": 0,
+        "right \"not found\"": 4,
+        "wrong \"not found\"": 0
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "partly right",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right",
+        "payment": "right",
+        "award_criteria": "right",
+        "briefing": "right \"not found\"",
+        "conditions": "right"
+       },
+       "mode": "rules only: no model was used"
+      },
+      {
+       "id": "SOTA-2026-007",
+       "seconds": 5.0,
+       "counts": {
+        "right": 5,
+        "partly right": 1,
+        "wrong": 1,
+        "right \"not found\"": 3,
+        "wrong \"not found\"": 3
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "wrong \"not found\"",
+        "period": "wrong",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right",
+        "insurance": "right",
+        "payment": "wrong \"not found\"",
+        "award_criteria": "wrong \"not found\"",
+        "briefing": "partly right",
+        "conditions": "right"
+       },
+       "mode": "rules only: no model was used"
+      },
+      {
+       "id": "SRCS-ITT-2026-004",
+       "seconds": 2.0,
+       "counts": {
+        "right": 6,
+        "partly right": 0,
+        "wrong": 0,
+        "right \"not found\"": 5,
+        "wrong \"not found\"": 2
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "wrong \"not found\"",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right",
+        "award_criteria": "right",
+        "briefing": "right",
+        "conditions": "wrong \"not found\""
+       },
+       "mode": "rules only: no model was used"
+      },
+      {
+       "id": "APEC-RFP-2026",
+       "seconds": 1.8,
+       "counts": {
+        "right": 2,
+        "partly right": 1,
+        "wrong": 2,
+        "right \"not found\"": 7,
+        "wrong \"not found\"": 1
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "wrong",
+        "validity": "right \"not found\"",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "wrong \"not found\"",
+        "award_criteria": "partly right",
+        "briefing": "right \"not found\"",
+        "conditions": "wrong"
+       },
+       "mode": "rules only: no model was used"
+      }
+     ]
+    }
+   ]
+  }
  ]
 }
