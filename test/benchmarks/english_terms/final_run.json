@@ -509,6 +509,231 @@
      ]
     }
    ]
+  },
+  {
+   "set": "second final files, short set (under 10 pages)",
+   "commit": "499006d24832c6e2e2e084014a49d79b9d91689b",
+   "begun": "2026-12-25T20:48:46",
+   "finished": "2026-12-25T20:50:41",
+   "sha256": [
+    "dbde230241ddb0dc4320e289ad92df95ed15d0cfaa1a5eec9dad96aaefbbd32d",
+    "f72f071c4f228e190de8f34272c61f590c7f898e1d69d8eff17faec9ca4240b4",
+    "ca976829e126756d1b8ce91dda894e034b876de9641b6d5131f843a17992313c"
+   ],
+   "key_sha256": "051c5efb2e23aa2114cf621cea737f14e869e5c7183d6e739dc99bc840121b65",
+   "files": [
+    {
+     "id": "ASEF-2026-CLEANING",
+     "owner": "Asia-Europe Foundation",
+     "link": "https://asef.org/wp-content/uploads/2026/01/Open-Call-Office-cleaning-services.pdf",
+     "pages": 3,
+     "sha256": "dbde230241ddb0dc4320e289ad92df95ed15d0cfaa1a5eec9dad96aaefbbd32d"
+    },
+    {
+     "id": "CPAS-2026-PR70",
+     "owner": "Cerebral Palsy Alliance Singapore",
+     "link": "https://cpas.org.sg/wp-content/uploads/2026/12/3.-PR-Scope-of-Work-for-CPAS-70th-Anniversary_SectionA_InstructionToTenderers.pdf",
+     "pages": 8,
+     "sha256": "f72f071c4f228e190de8f34272c61f590c7f898e1d69d8eff17faec9ca4240b4"
+    },
+    {
+     "id": "SCA-2026-NETTING",
+     "owner": "Singapore Cricket Association",
+     "link": "https://singaporecricket.org/wp-content/uploads/2026/10/Ball-Stoping-Supply-and-Fabrication-and-Installation-of-22m-Netting-Posts.pdf",
+     "pages": 4,
+     "sha256": "ca976829e126756d1b8ce91dda894e034b876de9641b6d5131f843a17992313c"
+    }
+   ],
+   "runs": [
+    {
+     "setting": "default (model on)",
+     "total": {
+      "right": 10,
+      "partly right": 1,
+      "wrong": 0,
+      "right \"not found\"": 26,
+      "wrong \"not found\"": 2
+     },
+     "terms": 39,
+     "files": [
+      {
+       "id": "ASEF-2026-CLEANING",
+       "seconds": 14.4,
+       "counts": {
+        "right": 6,
+        "partly right": 0,
+        "wrong": 0,
+        "right \"not found\"": 7,
+        "wrong \"not found\"": 0
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "right",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right \"not found\"",
+        "award_criteria": "right",
+        "briefing": "right \"not found\"",
+        "conditions": "right"
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 8 term(s) the rules did not find: 1 proposal(s), 1 term(s) kept after the check"
+      },
+      {
+       "id": "CPAS-2026-PR70",
+       "seconds": 56.1,
+       "counts": {
+        "right": 2,
+        "partly right": 1,
+        "wrong": 0,
+        "right \"not found\"": 10,
+        "wrong \"not found\"": 0
+       },
+       "grades": {
+        "closing": "right \"not found\"",
+        "submission": "partly right",
+        "period": "right \"not found\"",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right \"not found\"",
+        "award_criteria": "right \"not found\"",
+        "briefing": "right \"not found\"",
+        "conditions": "right"
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 10 term(s) the rules did not find: 0 proposal(s), 0 term(s) kept after the check"
+      },
+      {
+       "id": "SCA-2026-NETTING",
+       "seconds": 42.1,
+       "counts": {
+        "right": 2,
+        "partly right": 0,
+        "wrong": 0,
+        "right \"not found\"": 9,
+        "wrong \"not found\"": 2
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "wrong \"not found\"",
+        "period": "right \"not found\"",
+        "validity": "right \"not found\"",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right",
+        "award_criteria": "wrong \"not found\"",
+        "briefing": "right \"not found\"",
+        "conditions": "right \"not found\""
+       },
+       "mode": "rules, then the local model gemma3:4b asked about 11 term(s) the rules did not find: 0 proposal(s), 0 term(s) kept after the check"
+      }
+     ]
+    },
+    {
+     "setting": "second, for comparison (model off)",
+     "total": {
+      "right": 9,
+      "partly right": 1,
+      "wrong": 0,
+      "right \"not found\"": 26,
+      "wrong \"not found\"": 3
+     },
+     "terms": 39,
+     "files": [
+      {
+       "id": "ASEF-2026-CLEANING",
+       "seconds": 0.2,
+       "counts": {
+        "right": 5,
+        "partly right": 0,
+        "wrong": 0,
+        "right \"not found\"": 7,
+        "wrong \"not found\"": 1
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "right",
+        "period": "right",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right \"not found\"",
+        "award_criteria": "right",
+        "briefing": "right \"not found\"",
+        "conditions": "wrong \"not found\""
+       },
+       "mode": "rules only: no model was used"
+      },
+      {
+       "id": "CPAS-2026-PR70",
+       "seconds": 0.5,
+       "counts": {
+        "right": 2,
+        "partly right": 1,
+        "wrong": 0,
+        "right \"not found\"": 10,
+        "wrong \"not found\"": 0
+       },
+       "grades": {
+        "closing": "right \"not found\"",
+        "submission": "partly right",
+        "period": "right \"not found\"",
+        "validity": "right",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right \"not found\"",
+        "award_criteria": "right \"not found\"",
+        "briefing": "right \"not found\"",
+        "conditions": "right"
+       },
+       "mode": "rules only: no model was used"
+      },
+      {
+       "id": "SCA-2026-NETTING",
+       "seconds": 0.3,
+       "counts": {
+        "right": 2,
+        "partly right": 0,
+        "wrong": 0,
+        "right \"not found\"": 9,
+        "wrong \"not found\"": 2
+       },
+       "grades": {
+        "closing": "right",
+        "submission": "wrong \"not found\"",
+        "period": "right \"not found\"",
+        "validity": "right \"not found\"",
+        "tender_deposit": "right \"not found\"",
+        "performance_security": "right \"not found\"",
+        "liquidated_damages": "right \"not found\"",
+        "defects_liability": "right \"not found\"",
+        "insurance": "right \"not found\"",
+        "payment": "right",
+        "award_criteria": "wrong \"not found\"",
+        "briefing": "right \"not found\"",
+        "conditions": "right \"not found\""
+       },
+       "mode": "rules only: no model was used"
+      }
+     ]
+    }
+   ]
   }
  ]
 }
