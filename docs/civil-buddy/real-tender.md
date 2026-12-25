@@ -199,7 +199,7 @@ civil exec "全面检查投标响应：招标文件.pdf 投标函.docx 投标文
 ## 4 English tenders: 13 terms
 
 （英文招标文件的 13 个条款。三份没见过的真实文件只测过一次：39 个条款里完整找对 18、部分对 8、错 0、正确的 not found 9、漏 4，
-漏掉的里面有一份的截止时间。文件是手工挑的，标准答案是 AI 写的，没有人核过，也不是 LTA 的招标文件。）
+漏掉的里面有一份的截止时间。文件是手工挑的，标准答案是 AI 写的，跑完后项目负责人逐条核过，另有三个 AI 不看答案重读了一遍，没有一项不同，也不是 LTA 的招标文件。）
 
 `civil terms tender.pdf` (or a .docx) looks for: closing date and time, place of submission, contract period, tender validity, tender deposit, performance
 bond, liquidated damages, defects liability period, insurance, payment, award criteria, site briefing, conditions of contract.
@@ -225,7 +225,7 @@ What this test cannot show:
 
 - It is **three files, chosen by hand** after a word search had found most of the main terms in them. It is not a random sample.
 - They are **not LTA tenders** and not from GeBIZ. The owners are a museum and two charities.
-- **An AI agent wrote the answer key** from the PDFs, before the run. **No person has checked** the key or the scores.
+- **An AI agent wrote the answer key** from the PDFs, before the run. After the run, the project owner checked all 39 answers against pictures of the pages and accepted them. Three other AI agents then read the files again without seeing the key: no answer differed, five differed in small points. The scores stay as they were.
 - Some grades are kind. A stricter reader would count 24 or 21 of 39 as correct; the reasons are in the
   [benchmark](../../test/benchmarks/english_terms/README.md).
 
