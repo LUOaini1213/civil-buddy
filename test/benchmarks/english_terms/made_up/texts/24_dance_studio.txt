@@ -1,0 +1,27 @@
+closing: 14 July 2027 | 1.00 pm
+submission: tender box | 50 Lighthouse Road
+period: 180 days
+validity: 180 days
+tender_deposit: absent
+performance_security: $20,000
+liquidated_damages: $800 | per day
+defects_liability: 12 months
+insurance: workmen's compensation | public liability | contractor's all risk
+payment: 90% | 5% | 5%
+award_criteria: absent
+briefing: 30 June 2027 | 10.30 am
+conditions: SIA
+###
+LIGHTHOUSE GIRLS' SCHOOL BOARD OF MANAGEMENT
+Invitation to Tender: Conversion of Two Classrooms into a Dance Studio
+S/No. 1 Site visit cum briefing at the school foyer: 30 June 2027 (Wednesday) at 10.30 am
+S/No. 2 The tender should be dropped into the tender box at the General Office, 50 Lighthouse Road, not later than 1.00 pm on 14 July 2027.
+S/No. 3 Duration of works: 180 days from date of award, inclusive of authority submissions
+S/No. 4 The tender sum shall stay valid for 180 days.
+S/No. 5 The awarded contractor shall submit a performance bond of $20,000.
+S/No. 6 LD: $800 per day
+S/No. 7 DLP: 12 months
+S/No. 8 Payment: 90% of the value of work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP
+S/No. 9 The contractor is to provide Workmen's Compensation, Public Liability and Contractor's All Risk policies before work starts.
+S/No. 10 The contract will be based on the SIA Building Contract 2016 (Without Quantities).
+S/No. 11 The works must be carried out during the school holidays and after 2 pm on school days.

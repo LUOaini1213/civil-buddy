@@ -1,0 +1,44 @@
+closing: 3 December 2027 | 4.00 p.m.
+submission: Tender Box | Level 5 | 80 Quarry Road
+period: 14 months
+validity: 9 months
+tender_deposit: S$50,000
+performance_security: 10%
+liquidated_damages: S$4,000 | per day
+defects_liability: 12 months
+insurance: contractor's all risks | public liability | S$5,000,000 | work injury compensation
+payment: 21 days
+award_criteria: price | 55% | quality | 45%
+briefing: 8 November 2027 | 9.30 a.m.
+conditions: Public Sector Standard Conditions of Contract
+###
+QUARRY TOWN COUNCIL
+TENDER NOTICE
+CONTRACT NO. QTC/2027/B/19: PROPOSED ADDITION AND ALTERATION WORKS TO THE COVERED LINKWAYS AT QUARRY WARD
+Contractors registered with the BCA under CW01 Grade B2 and above are invited to tender.
+Tender documents may be purchased from 1 November 2027 at a non-refundable fee of S$200 (inclusive of GST).
+A tender deposit of S$50,000 in the form of a banker's guarantee or cashier's order must accompany the tender.
+A site briefing will be conducted on 8 November 2027 at 9.30 a.m. Meeting point: Void deck, Blk 21 Quarry Lane.
+The tender closes on 3 December 2027 at 4.00 p.m. Tenders are to be deposited in the Tender Box at Level 5, Quarry Town Council, 80 Quarry Road, Singapore 640080.
+The Town Council does not bind itself to accept the lowest or any tender.
+====
+APPENDIX TO THE CONDITIONS OF CONTRACT
+| Clause | Item | Particulars |
+| 1.1(d) | Commencement Date | 7 days after the Letter of Acceptance |
+| 1.1(w) | Time for Completion | 14 months from the Commencement Date |
+| 4.4 | Security Deposit | 10% of the Contract Sum |
+| 16.1 | Liquidated Damages | S$4,000 per day |
+| 18.1 | Defects Liability Period | 12 months |
+| 26.1 | Third party (public liability) insurance | S$5,000,000 per occurrence |
+| 32.2 | Percentage of retention | 10% |
+| 32.3 | Time for payment | 21 days from the certificate |
+| 33.0 | Period for final account | 3 months after completion |
+====
+CONDITIONS OF TENDERING
+1. The tender shall remain open for acceptance for nine (9) months from the closing date and the tenderer shall not withdraw it during that time.
+2. The tenders will be evaluated under a Price-Quality Method in which price carries 55% and quality 45%.
+3. The Contract shall be governed by the Public Sector Standard Conditions of Contract for Construction Works 2020 (8th Edition), as amended by the Particular Conditions.
+4. The Contractor shall take out a Contractor's All Risks policy and Work Injury Compensation Insurance before starting work on site.
+5. The tenderer shall submit a list of similar projects completed in the last five (5) years.
+6. The successful tenderer shall sign the contract within 14 days of being called upon to do so.
+7. The Contractor shall submit a detailed programme within 14 days of the Letter of Acceptance.

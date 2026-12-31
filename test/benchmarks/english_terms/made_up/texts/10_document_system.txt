@@ -1,0 +1,47 @@
+closing: 12 April 2027 | 1700
+submission: contracts@asiacoast.example
+period: 30 June 2028
+validity: 90 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: 0.5% | per day
+defects_liability: 12 months
+insurance: absent
+payment: requirements | 20% | 30% | 40% | 10%
+award_criteria: functional fit | 40 | cost | 35 | support | 25
+briefing: absent
+conditions: absent
+###
+REQUEST FOR PROPOSAL
+IMPLEMENTATION OF A DOCUMENT MANAGEMENT SYSTEM
+Asia Coast Research Centre, Singapore
+1. Purpose
+The Centre seeks a vendor to design, implement and support a document management system for 250 users.
+2. Project schedule
+2.1 The project is expected to start in July 2027. All phases, including data migration, are to be completed by 30 June 2028.
+2.2 User acceptance testing shall run for at least 4 weeks.
+3. Service levels
+| Severity | Response time | Resolution time |
+| 1 | 30 minutes | 4 hours |
+| 2 | 2 hours | 1 day |
+| 3 | 1 day | 5 days |
+4. Warranty and maintenance
+4.1 The vendor shall provide a warranty period of 12 months after go-live, during which defects are rectified at no cost.
+4.2 Optional: annual maintenance for 3 years after the warranty period.
+====
+5. Payment milestones
+5.1 The Centre will pay the vendor as follows:
+(a) 20% on sign-off of the requirements
+(b) 30% on completion of the build
+(c) 40% on successful user acceptance testing
+(d) 10% at the end of the warranty period
+5.2 Late completion: the Centre may deduct 0.5% of the contract price per day of delay, up to a maximum of 10%.
+6. Evaluation
+Proposals will be scored out of 100 points:
+• Functional fit: 40 points
+• Total cost of ownership: 35 points
+• Support arrangements: 25 points
+7. Submission
+7.1 Proposals must be received by 1700 hours on 12 April 2027 at contracts@asiacoast.example. Files above 10 MB are to be split.
+7.2 Proposals shall be valid for 90 days from the date of submission.
+7.3 Queries: Ms Wong, it@asiacoast.example, before 2 April 2027.

@@ -1,0 +1,35 @@
+closing: 30 October 2028 | 5.00 p.m.
+submission: Tender Box | 3 Wagtail Road
+period: 9 months
+validity: 150 days
+tender_deposit: S$3,000
+performance_security: 10%
+liquidated_damages: S$700 | per lift per day
+defects_liability: 12 months
+insurance: Public Liability | Work Injury Compensation | Contractor's All Risks
+payment: 20 | 40 | 35 | 5
+award_criteria: absent
+briefing: 16 October 2028 | 10.00 a.m.
+conditions: absent
+###
+MCST PLAN NO. 8888 - WAGTAIL COURT
+MODERNISATION OF SIX PASSENGER LIFTS
+TENDER FORM AND SCHEDULE
+Submission of tender : In the Tender Box, Management Office, 3 Wagtail Road, by 5.00 p.m. on 30 October 2028
+Site inspection : 16 October 2028, 10.00 a.m.
+Amount of tender deposit : S$3,000 (to be returned to unsuccessful tenderers within 60 days)
+Commencement of works : 1 December 2028
+Completion of works : 9 months from the date of commencement
+Tender validity : 150 days
+L.D. : S$700 per lift per day
+Defects liability period : 12 months from the date of the last hand-over
+Security for performance : Banker's guarantee of 10% of the Contract Sum
+Terms of payment :
+| Stage | % |
+| Upon confirmation | 20 |
+| Upon delivery of equipment | 40 |
+| Upon hand-over of each lift | 35 |
+| End of defects liability period | 5 |
+Insurance to be taken by the Contractor : Public Liability (S$1 million), Work Injury Compensation and Contractor's All Risks
+Warranty for the machines : 5 years
+Free servicing : 12 months after hand-over

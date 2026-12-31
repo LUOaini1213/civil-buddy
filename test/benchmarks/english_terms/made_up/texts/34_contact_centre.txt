@@ -1,0 +1,52 @@
+closing: 1 June 2028 | 5:00pm
+submission: rfp@heronhealth.example
+period: 1 September 2028 | 31 August 2031
+validity: 120 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: Professional Indemnity | S$2 million | Cyber
+payment: 30 days
+award_criteria: Compliance | 20% | Experience | 25% | Solution | 25% | Cost | 30%
+briefing: 10 May 2028 | 2:00pm
+conditions: Services Agreement
+###
+Heron Health Group
+RFP 2028-05 Outsourced Contact Centre
+Version 1.0, April 2028
+Table of contents
+1 Key dates
+2 Scope
+3 Commercial terms
+4 Evaluation
+1 Key dates
+| Milestone | Date |
+| RFP release | 24 April 2028 |
+| Vendor conference (MS Teams) | 10 May 2028, 2:00pm |
+| Questions due | 15 May 2028 |
+| Answers published | 19 May 2028 |
+| Proposals due | 1 June 2028, 5:00pm |
+| Vendor presentations | 12 - 16 June 2028 |
+| Contract signature | July 2028 |
+| Service start | 1 September 2028 |
+2 Scope
+2.1 The service covers calls and chats, 24 hours a day, 7 days a week. 80% of calls shall be answered within 20 seconds.
+2.2 The initial term is from 1 September 2028 to 31 August 2031. Heron may extend the term by two periods of 12 months each.
+2.3 The vendor shall complete transition within 8 weeks before the service start.
+====
+3 Commercial terms
+3.1 The vendor signs Heron's Master Services Agreement (Appendix C), which governs the contract.
+3.2 Charges are invoiced quarterly in arrears and paid within 30 days of the invoice date.
+3.3 The vendor keeps Professional Indemnity insurance of S$2 million and Cyber insurance of S$1 million.
+3.4 Proposals stay valid for 120 days.
+3.5 The vendor returns or destroys all personal data within 30 days after the end of the term.
+4 Evaluation
+Proposals are scored as follows.
+| Category | Weight |
+| Compliance with requirements | 20% |
+| Experience and references | 25% |
+| Solution and people | 25% |
+| Cost | 30% |
+5 How to respond
+Send one PDF to rfp@heronhealth.example. The e-mail subject must read "RFP 2028-05 Proposal - Vendor Name".

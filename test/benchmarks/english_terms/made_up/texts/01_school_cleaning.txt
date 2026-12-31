@@ -1,0 +1,58 @@
+closing: 14 May 2027 | 4.00 pm
+submission: Tender Box | 21 Alder Avenue 5
+period: 3 years | 1 July 2027
+validity: 6 months
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: S$300 | per day
+defects_liability: absent
+insurance: public liability | work injury compensation | S$1,000,000
+payment: 30 days | invoice
+award_criteria: price | 50% | track record | 30% | manpower | 20%
+briefing: 28 April 2027 | 10.00 am | Alder School
+conditions: Conditions of Contract
+###
+ALDER SECONDARY SCHOOL
+INVITATION TO TENDER
+TENDER FOR THE PROVISION OF CLEANING SERVICES AT ALDER SECONDARY SCHOOL
+Tender Reference: ALDSCH/2027/003
+Date: 16 April 2027
+Dear Sir/Madam
+1. Alder Secondary School invites you to submit a tender for the above-mentioned services.
+2. A tender briefing cum site show-round will be conducted on 28 April 2027 (Wed) at 10.00 am at Alder School General Office. Vendors who wish to attend are to e-mail their particulars to office@alder.example by 26 April 2027.
+3. The closing date and time for the tender is 14 May 2027 (Friday), 4.00 pm. Late tenders will not be considered.
+4. Tenders are to be placed in sealed envelopes and deposited into the Tender Box at the General Office, 21 Alder Avenue 5, Singapore 500021.
+Yours faithfully
+Vice-Principal (Administration)
+====
+INSTRUCTIONS TO TENDERERS
+1 VALIDITY OF TENDER
+1.1 The tender shall remain valid for acceptance for a period of six (6) months commencing on the closing date.
+2 EVALUATION OF TENDER
+2.1 The School will evaluate the tenders based on the criteria below:
+| S/N | Evaluation Criteria | Weightage |
+| 1 | Price | 50% |
+| 2 | Track Record | 30% |
+| 3 | Manpower Deployment | 20% |
+2.2 The School is not bound to accept the lowest or any tender.
+3 GOVERNING CONDITIONS
+3.1 The Conditions of Contract in Section C shall apply to any contract resulting from this tender.
+====
+SECTION C - CONDITIONS OF CONTRACT
+1. CONTRACT PERIOD
+The Contract shall be for a period of three (3) years with effect from 1 July 2027. The School has the option to extend the Contract for a further period of two (2) years.
+2. SECURITY DEPOSIT
+The Contractor shall, within 14 days of the date of the letter of award, lodge a security deposit equivalent to 5% of the total contract sum in cash or by banker's guarantee. The security deposit shall be refunded within three (3) months after the expiry of the Contract.
+3. INSURANCE
+The Contractor shall take up and maintain at his own expense:
+(a) Work Injury Compensation insurance for all his employees; and
+(b) Public Liability insurance of not less than S$1,000,000 for any one accident.
+4. PAYMENT
+4.1 The Contractor shall submit his invoice by the 7th day of the following month.
+4.2 Payment will be made within thirty (30) days from the receipt of a correct invoice.
+5. LIQUIDATED DAMAGES
+5.1 If the Contractor fails to deploy the agreed number of cleaners, liquidated damages of S$300 per day shall be payable.
+6. TERMINATION
+6.1 The School may terminate the Contract by giving one (1) month's written notice.
+7. CONFIDENTIALITY
+7.1 The Contractor's obligations under this clause shall continue for a period of two (2) years after the expiry of the Contract.

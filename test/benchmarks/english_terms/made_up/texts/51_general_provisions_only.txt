@@ -1,0 +1,73 @@
+closing: absent
+submission: absent
+period: absent
+validity: absent
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: absent
+award_criteria: absent
+briefing: absent
+conditions: absent
+###
+SECTION 2 - GENERAL PROVISIONS
+1. Definitions
+“Acceptance Test” means the tests in Annex C, which run for thirty (30) consecutive days.
+“Business Day” means a day other than a Saturday, Sunday or public holiday in Singapore.
+“Contract Period” has the meaning given in the Letter of Award.
+2. Changes
+2.1 The Company may order a change at any time up to 14 days before the planned delivery. The Contractor shall submit a quotation for the change within 5 Business Days.
+2.2 A change that adds more than 10% to the Contract Price needs a supplementary agreement.
+3. Closing date
+3.1 The Company may at its discretion extend the Closing Date. Tenders received after the Closing Date will be returned unopened.
+4. Deposits
+4.1 Where the Letter of Award asks for a Security Deposit, the Contractor shall lodge it within 14 days. The Security Deposit will be refunded, without interest, within 90 days after the end of the Contract Period.
+4.2 The Company may use the Security Deposit to make good any loss.
+5. Payment
+5.1 The Company shall pay the Contractor in accordance with the Price Schedule.
+5.2 The Contractor shall pay its sub-contractors promptly and in any case within 14 days of being paid.
+5.3 Interest on late payments is 1% above the prime rate, counted from the 31st day.
+5.4 The Contractor shall refund any overpayment within 30 days of a written demand.
+6. Delay
+6.1 If the Works are delayed, liquidated damages at the rate given in the Letter of Award apply. They do not apply to a delay caused by the Company.
+6.2 The Contractor shall inform the Company of any event of delay within 7 days of its start and may ask for more time.
+6.3 If a force majeure event lasts for more than 60 days, either party may end the Contract.
+====
+7. Defects
+7.1 During the Defects Liability Period the Contractor shall put right each defect within 3 Business Days of notice.
+7.2 If it does not, the Company may have the work done by others and charge the Contractor with the cost plus 15%.
+8. Staff
+8.1 Each worker shall hold a valid work permit. The Contractor shall replace a worker within 24 hours if asked.
+8.2 Site supervisors shall have at least 5 years of experience.
+8.3 Overtime work after 10 pm needs approval two days ahead.
+9. Confidentiality
+9.1 The Contractor shall keep all information secret during the Contract and for a period of five (5) years after it ends.
+10. Records and audit
+10.1 The Contractor shall keep full records for a period of not less than seven (7) years from the end of the Contract and shall open them to the Company on 7 days' notice.
+11. Termination
+11.1 The Company may terminate the Contract by giving one (1) month's notice in writing.
+11.2 If the Contractor abandons the Works for 10 days, the Company may terminate at once.
+12. Disputes
+12.1 The parties shall try to settle a dispute by mediation. If it is not settled within 60 days, it goes to arbitration in Singapore. The tribunal has one arbitrator. The language is English.
+13. Meetings
+13.1 A progress meeting is held every two weeks. The first meeting takes place within 7 days of the start. The Contractor shall bring the minutes of the previous meeting.
+13.2 The Contractor shall brief its workers on safety before each shift.
+14. Notices
+14.1 Notices are sent to the address in the Letter of Award. A notice sent by e-mail to notices@company.example counts as received on the next Business Day.
+15. Insurance
+15.1 The Contractor shall give the Company copies of its insurance policies within 14 days of the Letter of Award.
+16. Law
+16.1 The Contract is governed by the laws of Singapore. A person who is not a party has no right under the Contracts (Rights of Third Parties) Act 2001.
+17. Assessment of the Contractor
+17.1 The Company will assess the Contractor's work every quarter against these indicators: response time (40%), quality (40%) and tidiness (20%).
+18. Cancellation of orders
+18.1 An order cancelled less than 7 days before delivery is charged at 50% of its price, and one cancelled on the day of delivery at 100%.
+19. Spare parts
+19.1 The Contractor shall keep spare parts on sale for 10 years from the delivery of the equipment.
+20. Goods and Services Tax
+20.1 All prices exclude GST. GST is added at the rate in force, 9% at the time of writing.
+21. House rules
+21.1 A charge of $50 is made for each access card lost. Smoking on the premises costs $200 for each case.
+21.2 The loading bay is open from 8am to 6pm. Materials are delivered to Gate 3, 18 Company Road, Singapore 480018.

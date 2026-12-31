@@ -1,0 +1,28 @@
+closing: Friday, 8 December 2028 | noon
+submission: hr@cormorant.example
+period: two years
+validity: absent
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: absent
+award_criteria: absent
+briefing: absent
+conditions: absent
+###
+CORMORANT RESEARCH FOUNDATION
+Invitation to propose: Corporate Health Insurance Broker
+The Foundation has 180 employees. The present group policy with ABC Insurance runs until 31 March 2029.
+We look for a broker who will advise us on group term life, group hospital and surgical, and dental cover.
+The appointment is for two years in the first instance.
+Your proposal should cover
+1. your experience with employers of a similar size in the past 3 years;
+2. how you are paid (fee or commission);
+3. the team, with at least 5 years of experience each;
+4. two references.
+Proposals go to hr@cormorant.example and must be in by noon on Friday, 8 December 2028.
+We hope to decide by the middle of January 2029.
+The present policy covers outpatient care up to S$1,000 per year and hospital care up to S$50,000 per year.
+Claims are to be settled within 14 days.

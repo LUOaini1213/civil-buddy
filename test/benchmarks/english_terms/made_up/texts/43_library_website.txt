@@ -1,0 +1,40 @@
+closing: 13 June 2028 | 12pm
+submission: Ariba
+period: six (6) months
+validity: 120 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: 6 months
+insurance: absent
+payment: 40% | 20% || 30 days
+award_criteria: Understanding | 25 | Design | 30 | Team | 15 | Price | 30
+briefing: absent
+conditions: absent
+###
+PELICAN LIBRARY TRUST
+REQUEST FOR PROPOSAL (RFP)
+Revamp of the Trust's Website
+1. Overview of the Trust
+2. Objectives of the project
+We want a website that loads in under 3 seconds and can be updated by our own staff.
+3. Project duration
+The website is to be launched six (6) months after the award of the contract.
+4. Proposal
+Proposals should contain not more than 30 pages. Vendors shall upload the proposal to the Trust's Ariba event by 13 June 2028, 12pm.
+Proposals shall be binding for 120 days after the closing date.
+5. Assessment
+Our panel will assess proposals on the points below (100 points in all):
+Understanding of our needs (25 points)
+Design and user experience (30 points)
+Team and references (15 points)
+Price (30 points)
+====
+6. Payment schedule
+40% of the fee on approval of the wireframes, 40% on launch and 20% at the end of the support period. Invoices are payable within 30 days.
+7. Support
+The vendor corrects bugs at no charge for 6 months after launch.
+8. Intellectual property
+All rights in the website pass to the Trust upon payment.
+9. Enquiries
+Write to web@pelican.example. Answers go to all vendors by 30 May 2028.

@@ -1,0 +1,40 @@
+closing: 22 March 2027 | 12 noon
+submission: 15 Old Mill Road
+period: 31 October 2027
+validity: 60 days
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: $500 | each day
+defects_liability: 12 months
+insurance: public liability | workmen's compensation
+payment: 40% | confirmation | 50% | 10%
+award_criteria: price | design | experience
+briefing: 8 March 2027 | 11 am
+conditions: absent
+###
+OLD MILL COMMUNITY CHURCH
+INVITATION TO QUOTE FOR THE SUPPLY AND INSTALLATION OF NEW PEWS
+We invite your company to quote for the supply and installation of 60 timber pews for our main sanctuary.
+Site visit
+Our sanctuary will be open for viewing on 8 March 2027 at 11 am. Kindly inform Mr Goh at 6123 4567 if you are coming.
+How to submit
+Please send your quotation in a sealed envelope marked "Pews" by post or by hand to:
+The Church Office
+Old Mill Community Church
+15 Old Mill Road
+Singapore 290015
+Quotations must reach us by 12 noon on 22 March 2027.
+What to include
+• Shop drawings and timber sample
+• Itemised price
+• List of similar projects
+====
+Terms
+1. Your quotation should be valid for 60 days.
+2. The pews must be delivered and installed by 31 October 2027.
+3. Payment: 40% upon confirmation of order, 50% upon completion of installation, 10% twelve months later.
+4. A performance bond of 5% of the contract value is to be furnished within 2 weeks of award.
+5. We will deduct $500 for each day of delay in completion.
+6. All defects appearing within 12 months of handover shall be made good free of charge.
+7. Your workers must be covered by workmen's compensation insurance and you must have public liability insurance.
+8. We will choose the supplier on the basis of price, design and experience with places of worship.

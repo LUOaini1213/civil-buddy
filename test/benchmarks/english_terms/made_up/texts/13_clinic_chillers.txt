@@ -1,0 +1,49 @@
+closing: 28 May 2027 | 4 p.m.
+submission: 200 Harbour Terrace
+period: 52 weeks
+validity: 120 days
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: $2,500 | per day
+defects_liability: 18 months
+insurance: contractors' all risks | public liability | professional indemnity
+payment: 35 days
+award_criteria: tendered sum | 70 | safety | 10 | track record | 20
+briefing: 10 May 2027 | 10 a.m.
+conditions: PSSCOC
+###
+HARBOUR HEALTH SERVICES PTE LTD
+INVITATION TO TENDER FOR REPLACEMENT OF CHILLERS AT HARBOUR POLYCLINIC
+CONTENTS
+Section 1 Instructions to Tenderers ........ 2
+Section 2 Evaluation Criteria ........ 5
+Section 3 Particular Conditions ........ 8
+Section 4 Price Schedule ........ 20
+====
+SECTION 1 INSTRUCTIONS TO TENDERERS
+1.1 Tenderers must attend a site briefing on Monday 10 May 2027 at 10 a.m. at the Polyclinic lobby. Tenderers who did not attend will be disqualified.
+1.2 The original and one copy of the tender must be delivered to the Procurement Office, Harbour Health Services, 200 Harbour Terrace, #04-01, Singapore 099000 by 4 p.m. on 28 May 2027.
+1.3 Tenders shall be irrevocable for a period of 120 days after the closing date.
+1.4 Any addendum will be sent to tenderers at least 3 days before the closing date.
+SECTION 2 EVALUATION CRITERIA
+2.1 Tenders will be evaluated as set out below.
+Criterion
+Max score
+Tendered sum
+70
+Safety performance
+10
+Track record
+20
+2.2 A tenderer must score at least 50 in total.
+====
+SECTION 3 PARTICULAR CONDITIONS
+3.1 The PSSCOC for Construction Works 2020 applies with the following changes.
+3.2 The whole of the Works shall be completed within fifty-two (52) weeks from the Commencement Date. The site will be handed over in 2 phases.
+3.3 Performance Security: 5% of the Contract Sum, valid until 3 months after the end of the Defects Liability Period.
+3.4 Liquidated damages for delay: $2,500 per day.
+3.5 The Defects Liability Period is eighteen (18) months from substantial completion.
+3.6 The Contractor shall insure the Works under a Contractors' All Risks policy, and take out public liability insurance ($5 million) and professional indemnity insurance ($1 million).
+3.7 The Employer shall pay the certified amount within 35 days of receiving the tax invoice.
+3.8 The Contractor shall maintain the chillers during the Defects Liability Period with monthly servicing.
+3.9 As-built drawings shall be submitted within 4 weeks after completion.

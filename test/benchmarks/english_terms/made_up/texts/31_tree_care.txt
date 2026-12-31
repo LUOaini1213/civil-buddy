@@ -1,0 +1,62 @@
+closing: 25 January 2028 | 1500 hours
+submission: Tender Box | 1 Kingfisher Way
+period: 24 months
+validity: 3 months
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: 0.5% | each day
+defects_liability: 12 months
+insurance: Work Injury Compensation | Public Liability | $1,000,000
+payment: 30 days
+award_criteria: Price | 50 | Technical | 50
+briefing: 11 January 2028 | 1030 hours || 12 January 2028 | 1430 hours
+conditions: Conditions of Contract
+###
+KINGFISHER NATURE PARK BOARD
+COVER LETTER
+Our Ref: KNPB/ITT/2028/001
+4 January 2028
+Dear Sir / Madam,
+INVITATION TO TENDER FOR THE PROVISION OF TREE CARE SERVICES FOR A PERIOD OF 24 MONTHS WITH AN OPTION TO EXTEND FOR ANOTHER 12 MONTHS
+1. The Kingfisher Nature Park Board (hereinafter referred to as “the Board”) hereby invites tenders for the above, subject to the terms and conditions set out in the following documents:
+(i) Section A – Instructions to Tenderers
+(ii) Section B – Conditions of Contract
+(iii) Section C – Requirement Specifications
+(iv) Section D – Price Schedule
+2. A mandatory tender briefing will be held as follows:
+Date: 11 January 2028
+Time: 1030 hours
+Venue: Visitor Centre, 1 Kingfisher Way
+Another session will be held on 12 January 2028 at 1430 hours at the same venue for those unable to attend the first.
+3. The Tender shall be submitted in a sealed envelope and dropped into the Tender Box located at the Visitor Centre, 1 Kingfisher Way, Singapore 720001 by 25 January 2028, 1500 hours.
+====
+SECTION A – INSTRUCTIONS TO TENDERERS
+1. Interpretation
+1.1 “Closing Date” means the closing date and time stated in the Cover Letter.
+2. Validity Period
+2.1 Tender Proposals submitted shall remain valid for acceptance for a period of three (3) months from the Closing Date.
+3. Alterations
+3.1 No unauthorised alteration shall be made to the tender documents.
+4. Award
+4.1 The Board shall be under no obligation to accept the lowest or any tender.
+4.2 The Tender will be evaluated on the following basis: Price – 50 points; Technical – 50 points.
+5. Clarification
+5.1 The Board may require Tenderers to give clarification within three (3) working days.
+====
+SECTION B – CONDITIONS OF CONTRACT
+1. Security Deposit
+1.1 The Contractor shall within fourteen (14) days of the Letter of Acceptance provide a security deposit equal to 5% of the Contract Price.
+2. Liquidated Damages
+2.1 If the Contractor does not complete a task by the time ordered, the Board may deduct 0.5% of the price of the task for each day of delay, up to 10% of that price.
+3. Warranty
+3.1 The Contractor warrants the work for a period of twelve (12) months from its acceptance.
+4. Payment
+4.1 The Contractor shall submit an invoice at the end of each calendar month.
+4.2 The Board shall, within thirty (30) days of the receipt of the invoice, pay the Contractor.
+5. Insurance
+5.1 The Contractor shall take out (a) a Work Injury Compensation policy and (b) a Public Liability policy for a sum of not less than Singapore Dollars $1,000,000 (S$1,000,000) per occurrence.
+6. Termination
+6.1 The Board may by giving the Contractor thirty (30) days' notice terminate the Contract.
+6.2 If the Contractor is more than fourteen (14) days late the Board may terminate the Contract at once.
+7. Governing Law
+7.1 The Contract shall be governed by the laws of Singapore.

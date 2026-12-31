@@ -1,0 +1,39 @@
+closing: 24 September 2027 | 2pm
+submission: ProContract
+period: five years
+validity: 120 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: Employer's liability | £10 million | Public liability | £5 million | Professional indemnity | £2 million
+payment: 30 days
+award_criteria: quality | 50% | price | 40% | social value | 10%
+briefing: absent
+conditions: JCT
+###
+Invitation to Tender
+Responsive Repairs and Voids Contract
+Northmoor Housing Association
+1. Overview
+Northmoor is seeking a contractor for responsive repairs to 3,100 homes. The contract will run for an initial five years, with the option to extend by up to a further five years, starting on 1 April 2028.
+2. Timetable
+| Stage | Date |
+| ITT issued | 16 August 2027 |
+| Deadline for clarification questions | 10 September 2027, 5pm |
+| Tender return deadline | 24 September 2027, 2pm |
+| Evaluation and moderation | October 2027 |
+| Contract award | December 2027 |
+| Contract start | 1 April 2028 |
+3. Tender return
+Tenders must be uploaded to ProContract. Tenders sent by email or post will not be accepted.
+Tenders must remain open for acceptance for 120 days.
+====
+4. Award criteria
+The contract will be awarded to the most economically advantageous tender on the following basis: Quality 50%, Price 40%, Social value 10%.
+5. Insurance
+Tenderers must confirm that they hold, or will hold by the contract start: Employer's liability £10 million; Public liability £5 million; Professional indemnity £2 million.
+6. Contract terms
+The form of contract is the JCT Measured Term Contract 2016 with Northmoor's amendments.
+Northmoor pays valid invoices within 30 days.
+Emergency repairs are attended within 4 hours and completed within 24 hours; routine repairs are completed within 28 days.

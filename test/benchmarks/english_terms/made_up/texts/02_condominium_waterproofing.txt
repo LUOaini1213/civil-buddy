@@ -1,0 +1,40 @@
+closing: 11 June 2027 | 3pm
+submission: tenders@juniper.example
+period: 16 weeks
+validity: 120 days
+tender_deposit: $5,000
+performance_security: 10%
+liquidated_damages: $1,500 | per calendar day
+defects_liability: 12 months
+insurance: contractors' all risks | public liability | work injury compensation
+payment: 21 days
+award_criteria: absent
+briefing: 27 May 2027 | 2.30pm | guardhouse
+conditions: Terms and Conditions
+###
+THE MANAGEMENT CORPORATION STRATA TITLE PLAN NO. 9999
+JUNIPER HEIGHTS CONDOMINIUM
+TENDER FOR WATERPROOFING WORKS TO ROOF AND BASEMENT CAR PARK
+TENDER INFORMATION
+| 1 | Site briefing | 27 May 2027 (Thursday), 2.30pm. Please assemble at the guardhouse. |
+| 2 | Tender closing | 11 June 2027 (Friday), 3pm |
+| 3 | Tender submission | Softcopy by email to tenders@juniper.example with password protection |
+| 4 | Tender deposit | $5,000 by cheque payable to "MCST 9999" (refundable to unsuccessful tenderers) |
+| 5 | Tender validity | 120 days from the closing date |
+| 6 | Contract duration | 16 weeks including Sundays and public holidays |
+| 7 | Defects liability period | 12 months |
+| 8 | Performance bond | 10% of contract sum |
+| 9 | Liquidated damages | $1,500 per calendar day |
+| 10 | Period of honouring certificates | 21 days |
+| 11 | Retention | 5% of value of work done, limit 2.5% of contract sum |
+====
+TERMS AND CONDITIONS
+1. The following Terms and Conditions shall form part of the contract between the MCST and the Contractor.
+2. The Contractor shall commence work within fourteen (14) days from the date of the letter of award.
+3. The Contractor shall effect the following insurances before commencement of work:
+i) Contractors' All Risks policy for the full contract value
+ii) Public Liability policy of $2 million
+iii) Work Injury Compensation policy
+4. The Contractor shall provide a joint warranty with the applicator for 10 years for the waterproofing.
+5. The Managing Agent will certify the progress claim within 14 days and the MCST will pay within 21 days of the certificate.
+6. The Council reserves the right not to accept the lowest or any tender.

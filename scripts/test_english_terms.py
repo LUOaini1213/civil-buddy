@@ -670,6 +670,11 @@ class AfterTheSecondRun(unittest.TestCase):
                 ("conditions", "The tender documents comprise the Instructions, the REDAS Design and Build Conditions of Contract and the Form of Tender.", "REDAS Design and Build Conditions of Contract"),
                 ("conditions", "The vendor signs our Master Services Agreement, which governs the contract.", "Master Services Agreement"),
                 ("conditions", "Tenders are subject to the following documents:\n(i) Instructions to Tenderers\n(ii) Conditions of Contract", "Conditions of Contract"),
+                ("insurance", "The Caterer shall carry Group Personal Accident insurance for its staff.", "Group Personal Accident insurance"),
+                ("payment", "Invoices are payable within 30 days.", "30 days"),
+                ("defects_liability", "The vendor corrects bugs at no charge for 6 months after launch.", "6 months"),
+                ("award_criteria", "The Company will assess the Contractor's work every quarter: response time (40%), price discipline (40%) and tidiness (20%)."),
+                ("award_criteria", "QUARTERLY ASSESSMENT\n| KPI | Weight |\n| Price discipline | 60% |\n| Tidiness | 40% |"),
                 ("award_criteria", "The Tenderer shall submit the following drawings as part of the evaluation process:\n1. Floor plans\n2. Detailed plans\n3. Perspective views"),
                 ("award_criteria", "The Trust may award only selected parts of a proposal, subject to commercial value and approval.")):
             self.check(term, (text, *values))
@@ -969,6 +974,27 @@ class MadeUpTenders(unittest.TestCase):
             good, bad = total["right"] + total['right "not found"'], total["wrong"]
             self.assertGreaterEqual(good, floor["right_min"], out.getvalue())
             self.assertLessEqual(bad, floor["wrong_max"], out.getvalue())
+
+
+class WholeTexts(unittest.TestCase):
+    """Whole made-up tenders as plain text, each with its key in the first lines ("term: piece | piece || another value", or "absent").
+    They were written to find what the rules lose and the rules were mended with them: development, not a result."""
+
+    def test_all_terms_of_all_texts(self):
+        lost, seen = [], 0
+        for path in sorted((BENCH / "made_up" / "texts").glob("*.txt")):
+            head, body = path.read_text(encoding="utf-8").split("\n###\n")
+            key = dict(line.split(": ", 1) for line in head.splitlines())
+            self.assertEqual(set(sc.TERMS), set(key), path.name)
+            got = terms(*body.split("\n====\n"))
+            for term, said in key.items():
+                entry = {"absent": True} if said == "absent" else {"required": [{"has": [p.strip() for p in value.split("|")], "pages": []} for value in said.split(" || ")]}
+                grade, why = sc.grade(term, entry, [{"value": v["value"], "pages": []} for v in got[term]["values"]])
+                seen += 1
+                if grade not in ("right", 'right "not found"'):
+                    lost.append((path.name, term, grade, why, shown(got, term)))
+        self.assertEqual([], lost)
+        self.assertGreaterEqual(seen, 429)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,34 @@
+closing: 16 August 2027 | 4.00pm
+submission: tenderbox@mangrovehub.example
+period: 3 years
+validity: 120 days
+tender_deposit: absent
+performance_security: 10%
+liquidated_damages: $200 | per hour
+defects_liability: absent
+insurance: Public Liability | $2,000,000 | Work Injury Compensation
+payment: 30 days
+award_criteria: price | 40% | technical | 40% | sustainability | 20%
+briefing: 2 August 2027 | 9.30am
+conditions: Conditions of Contract
+###
+MANGROVE HUB LTD
+ITT NO. MH-2027-08  INTEGRATED FACILITIES MANAGEMENT SERVICES
+SCHEDULE 1 - TENDER PARTICULARS
+Tender briefing and site walk: 2 August 2027 at 9.30am at the Hub's Lobby A.
+Tender closing time: 4.00pm on 16 August 2027.
+Submission by e-mail only: tenderbox@mangrovehub.example
+SCHEDULE 2 - INSTRUCTIONS
+1. A Tenderer may withdraw its tender before the closing time. After that, the tender binds the Tenderer for 120 days.
+2. Tenders are evaluated on Price (40%), Technical (40%) and Sustainability (20%).
+3. The successful Tenderer shall be bound by the Conditions of Contract in Schedule 4.
+====
+SCHEDULE 4 - CONDITIONS OF CONTRACT
+1. Term. The Contract starts on the Commencement Date and, unless ended earlier, continues for three (3) years.
+2. Mobilisation. The Contractor shall complete the installation of the helpdesk system by 31 December 2027.
+3. Performance guarantee. Within 14 days of the Letter of Award the Contractor shall furnish an unconditional on-demand banker's guarantee for 10% of the annual fee. It shall remain valid for the Term plus 6 months.
+4. Fees. The Hub shall pay each undisputed invoice within 30 days of receipt. If the Hub pays late, interest at 2% per annum accrues after 60 days.
+5. Service credits. Where a lift is out of order for more than 4 hours, liquidated damages of $200 per hour apply. For late reports, 0.1% of the monthly fee per day.
+6. Insurance. The Contractor shall maintain Public Liability insurance of $2,000,000 and Work Injury Compensation insurance.
+7. Exit. On expiry the Contractor shall assist the hand-over to a new contractor for up to 3 months.
+8. Audit. Accounts are to be kept for 5 years after the end of the Term.

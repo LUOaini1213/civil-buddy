@@ -1,0 +1,27 @@
+closing: 15 October 2027 | 3.00 pm
+submission: procurement@heathergirls.example
+period: 2 years
+validity: 3 months
+tender_deposit: absent
+performance_security: security deposit is not required
+liquidated_damages: absent
+defects_liability: absent
+insurance: public liability
+payment: 30 days
+award_criteria: absent
+briefing: absent
+conditions: absent
+###
+QUOTATION NOTICE
+Quotations are invited for the following:
+Provision of Coaching Services for Netball (Co-Curricular Activity) for 2 years from 2 January 2028 to 31 December 2029
+Closing date: 15 October 2027 (Fri), 3.00 pm
+1. Interested vendors are requested to complete the attached quotation form and return it by email to procurement@heathergirls.example.
+2. The quotation must be valid for a minimum of 3 months.
+3. All coaches must be registered with the National Registry of Coaches and hold a valid Standard First Aid certificate.
+4. The vendor must have at least 3 years of experience in coaching school teams.
+5. The vendor shall provide a relief coach within 24 hours if the coach is absent.
+6. A security deposit is not required.
+7. The vendor shall be covered by public liability insurance.
+8. Payment will be made within 30 days after receipt of the invoice via GIRO.
+9. The school reserves the right to terminate the service with 1 month's notice.
