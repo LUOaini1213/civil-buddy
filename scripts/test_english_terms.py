@@ -650,7 +650,19 @@ class AfterTheSecondRun(unittest.TestCase):
                 ("award_criteria", "The price has a weight of 60 and the quality a weight of 45."),
                 ("briefing", "| Site briefing | 27 May 2027, 2.30pm. Please assemble at the guardhouse. |", "27 May 2027, 2.30pm; Please assemble at the guardhouse"),
                 ("briefing", "Online information session: 20 August 2027, 3 pm", "20 August 2027, 3 pm"),
-                ("briefing", "Interested firms may view the premises on 9 February 2027 at 3pm.", "9 February 2027 at 3pm")):
+                ("briefing", "Interested firms may view the premises on 9 February 2027 at 3pm.", "9 February 2027 at 3pm"),
+                ("briefing", "Show Round : 23 February 2028 @ 10.30am, assemble at Block 9", "23 February 2028 @ 10.30am, assemble at Block 9"),
+                ("closing", "The tender should be dropped into the box at the General Office not later than 1.00 pm on 14 July 2027.", "1.00 pm on 14 July 2027"),
+                ("validity", "After the closing time the tender binds the Tenderer for 120 days.", "120 days"),
+                ("period", "3.5 Contract: 1 January 2028 to 31 December 2028", "1 January 2028 to 31 December 2028"),
+                ("performance_security", "The Contractor shall pay the Association a sum equal to one (1) month's contract price as security deposit within seven (7) days of award.", "one (1) month's contract price"),
+                ("insurance", "The Contractor shall insure all his workmen and take out public liability insurance for not less than $500,000.", "all his workmen; public liability insurance; $500,000"),
+                ("payment", "8. Payment: 90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP",
+                 "90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP"),
+                ("conditions", "The General Terms and Conditions at Annex 1 apply to the appointment.", "General Terms and Conditions"),
+                ("conditions", "PART III CONDITIONS OF CONTRACT\nThe following conditions shall apply to this contract:\n1. Period", "CONDITIONS OF CONTRACT"),
+                ("award_criteria", "The Tenderer shall submit the following drawings as part of the evaluation process:\n1. Floor plans\n2. Detailed plans\n3. Perspective views"),
+                ("award_criteria", "The Trust may award only selected parts of a proposal, subject to commercial value and approval.")):
             self.check(term, (text, *values))
         got = terms("The weight of the technical proposal is 70 and that of the financial proposal is 30.\n| Technical criteria | Points |\n| Method | 60 |\n| Key staff | 40 |")
         self.assertEqual(["technical proposal; 70; financial proposal; 30"], shown(got, "award_criteria"))          # the points within one part are not the whole
