@@ -607,6 +607,27 @@ class AfterTheSecondRun(unittest.TestCase):
                    ("Date and time of site briefing : 3 May 2027 (Monday), 10.00 a.m.\nVenue : Fern Hall, 7 Fern Walk", "3 May 2027 (Monday), 10.00 a.m.; Venue : Fern Hall, 7 Fern Walk"),
                    ("SAFETY\n| Date | 3 May 2027 |\n| Time | 10 am |",))
 
+    def test_the_conditions_an_agreement_takes_in_whatever_their_name(self):
+        self.check("conditions",
+                   ("The successful tenderer shall sign an agreement incorporating the Conditions of Contract printed in Part 3.", "Conditions of Contract"),
+                   ("The winner enters into an agreement in the form of the Conditions of Contract attached to this tender.", "Conditions of Contract"),
+                   ("By handing in a tender the tenderer agrees to be bound by the Conditions of Contract in Annex B.", "Conditions of Contract"),
+                   ("See the General Contract Conditions in Annex 2, which will form part of the Contract.", "General Contract Conditions"),
+                   ("The Fern Trust Terms of Contract shall apply.", "Terms of Contract"),
+                   ("The tenderer accepts the FERN Standard Contract Terms.", "FERN Standard Contract Terms"),
+                   ("We accept all the terms of the General Conditions of Contract and the Special Conditions of Contract as part of our tender.", "General Conditions of Contract", "Special Conditions of Contract"),
+                   ("If your offer is accepted, the Terms and Conditions in Part C shall govern the contract between you and the Museum.", "Terms and Conditions"),
+                   (("Contents\nPart 5: Standard Contract Terms", "See the Standard Contract Terms in Part 5, which will form part of the Contract.", "The agreement incorporates by reference the FERN Terms and Conditions of Trade."),
+                    "Standard Contract Terms", "FERN Terms and Conditions of Trade"))
+        self.check("conditions", *((text,) for text in (
+            "The Terms and Conditions of this website apply to the order of tickets.",
+            "The Terms and Conditions of Tender shall govern the submission of tenders under this contract.",
+            "7. TERMS & CONDITIONS\na. The vendor must have a track record.\nb. A Purchase Order is issued upon award.",
+            "The Standard Conditions of Request for Proposal apply to this RFP.",
+            "The weather conditions apply to the contract programme.",
+            "The insurance policy is subject to its terms and conditions.",
+            "The definitions of the Conditions of Contract are listed here.")))
+
 
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""

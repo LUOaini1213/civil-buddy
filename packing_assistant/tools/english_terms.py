@@ -1749,7 +1749,11 @@ class Finder:
                  r"(?:the\s+)?(?:Government\s+)?General\s+Conditions\s+of\s+Contract(?:\s+20\d\d)?\s+for\s+(?-i:[A-Z])[\w\s&]*?Works?(?:\s*\([^)]{0,40}\))?(?:\s+20\d\d)?|General\s+Conditions\s+of\s+Contract\s+(?:20\d\d|\([^)]{0,40}\))")
     _OWN = _rx(r"(?-i:(?:General|Standard|Special|Particular|Supplementary)\s+)?(?:Terms\s+and\s+)?Conditions\s+of\s+(?:the\s+)?(?:Contract|Purchase|Services?|Engagement|Sale)(?:\s+for\s+(?:the\s+)?(?-i:[A-Z]\w+(?:\s+(?:and\s+|of\s+)?[A-Z]\w+){0,6}))?|"
                r"(?-i:(?:General|Standard|Special|Particular|Supplementary)\s+)?(?:Terms\s+and\s+)?Conditions\s+for\s+(?:the\s+)?(?-i:[A-Z]\w+(?:\s+(?:and\s+|of\s+)?[A-Z]\w+){0,6})|"
-               r"General\s+Conditions(?:\s+(?:contained\s+in|in|of)\s+the\s+(?-i:[A-Z][\w-]*(?:\s+(?:for\s+|of\s+|and\s+)?[A-Z][\w-]*){0,6})(?:\s+20\d\d)?)?|(?-i:Standard\s+Terms)(?:\s+and\s+Conditions)?")
+               r"General\s+Conditions(?:\s+(?:contained\s+in|in|of)\s+the\s+(?-i:[A-Z][\w-]*(?:\s+(?:for\s+|of\s+|and\s+)?[A-Z][\w-]*){0,6})(?:\s+20\d\d)?)?|(?-i:Standard\s+Terms)(?:\s+and\s+Conditions)?|"
+               r"(?-i:(?:(?:General|Standard|Special|Particular|Supplementary|Model)\s+)?(?:(?:Contract|Agreement)\s+(?:Terms(?:\s+(?:and|&)\s+Conditions)?|Conditions)|Terms\s+(?:(?:and|&)\s+Conditions\s+)?of\s+(?:the\s+)?(?:Contract|Agreement|Appointment|Engagement|Trade|Supply))\b)")
+    #: "the Terms and Conditions set out in Part C shall govern the contract": the bare words are a name only when they are said to govern the contract
+    _BARE = re.compile(r"\bTerms\s+(?:and|&)\s+Conditions\b(?!\s+of\s+(?:[Tt]ender|[Bb]id|[Qq]uot|[Pp]articip|[Ee]mploy|[Uu]se|this\s+(?:web)?site))")
+    _BOUND = r"\b(?:contract|agreement|purchase\s+orders?|engagement|appointment|order)\b"
     _RULES = _rx(r"\b(?:govern\w*|appl(?:y|ies)|subject\s+to|shall\s+be|are\b|is\s+(?:on|made|based|let)|made\s+on|based\s+on|incorporat\w*|in\s+accordance\s+with|under)\b")
 
     def conditions(self) -> List[Found]:
@@ -1775,15 +1779,23 @@ class Finder:
             for m in self._OWN.finditer(s.text):
                 around = s.text[max(0, m.start() - 110):m.start()]
                 after = s.text[m.end():m.end() + 230]
-                binds = re.search(r"\bcontract\b[^.;]{0,60}\b(?:governed\s+by|subject\s+to|(?:is|are)\s+(?:on|made|based|let)|made\s+on|in\s+accordance\s+with|incorporat\w*|under)\b[^.;]{0,60}$", around, re.I) or \
+                binds = re.search(r"\b(?:contract|agreement)\b[^.;]{0,60}\b(?:governed\s+by|subject\s+to|(?:is|are)\s+(?:on|made|based|let)|made\s+on|in\s+accordance\s+with|incorporat\w*|in\s+the\s+form\s+of|embod\w*|under)\b[^.;]{0,60}$", around, re.I) or \
+                    re.search(r"\b(?:accepts?|agrees?\s+(?:to|with)|compl(?:y|ies)\s+with|abides?\s+by|bound\s+by)\s+(?:(?:the|all|be\s+bound\s+by|its|our|your|terms\s+(?:of|and\s+conditions\s+of)|and)\s+)*(?:[A-Z]{2,8}\s+)?(?:(?-i:[A-Z])[\w\s,]{0,90}?(?:,|\band)\s+(?:the\s+)?(?:[A-Z]{2,8}\s+)?)?$", around, re.I) or \
                     re.search(r"^[^.;]{0,170}\b(?:shall\s+)?(?:govern|appl(?:y|ies)|form\s+(?:part|the))\b(?:[^.;]{0,40}\b(?:contract|agreement|purchase|order|services?|engagement|appointment|tender|works|project|acquisition)\b|\W*$)", after, re.I) or \
                     re.search(r"^\s+(?:that|which)\s+(?:are|is|shall\s+be)\s+applicable\s+to\s+(?:the|a|any)\s+(?:successful|contract)", after, re.I) or \
                     re.search(r"\b(?:shall\s+be\s+governed\s+by|subject\s+to|be\s+bound\s+by|on\s+the\s+(?:terms|basis)\s+of)\s+(?:the\s+)?$", around, re.I)
                 if not binds:
                     continue
                 name = re.sub(r"^(?:The|These|Our|Its)\s+", "", m.group(0).strip(), flags=re.I)
+                owner = re.search(r"\b(?!(?:RFP|RFQ|ITT|ITQ|GST)\b)[A-Z]{2,8}\s+$", s.text[:m.start()]) if s.text != s.text.upper() else None
+                name = (owner.group(0) if owner else "") + name             # "the FERN Conditions of Contract": whose they are belongs to the title
                 out.append(self._found(s, [name], ("own", _fold(name))))
-                break
+        if not out:
+            for s in self.sentences:
+                m = self._BARE.search(s.text)
+                if m and (re.search(rf"^[^.;]{{0,130}}\b(?:govern|apply\s+to|applies\s+to|form\s+(?:a\s+)?part\s+of)\b[^.;]{{0,50}}{self._BOUND}", s.text[m.end():], re.I) or re.search(
+                        rf"{self._BOUND}[^.;]{{0,60}}\b(?:governed\s+by|subject\s+to|incorporat\w*|made\s+on)\s+(?:the\s+|our\s+|its\s+)?$", s.text[:m.start()], re.I)):
+                    out.append(self._found(s, [m.group(0)], ("own", _fold(m.group(0)))))
         if out:
             return [f for f in out if not any(g is not f and f.key[1] in g.key[1] and f.key != g.key for g in out)]
         for at, s in enumerate(self.sentences[:-1]):
