@@ -1,5 +1,5 @@
 {
- "note": "Files score.py scores without --final: development only. The real ones are not in the repository; their text belongs to their owners. The three with final_run_done were sealed until the final run of 2026-12-25 and are known since: a later score on them is no result.",
+ "note": "Files score.py scores without --final: development only. The real ones are not in the repository; their text belongs to their owners. Those with final_run_done were sealed until one of the final runs of 2026-12-25 and are known since: a later score on them is no result.",
  "files": [
   {
    "id": "SCCC-2026-001",
@@ -44,6 +44,62 @@
    "link": "https://www.singaporeartmuseum.sg/about",
    "pages": 84,
    "sha256": "58be7d52fc5996ebdf38d147cf20e89202401f329bfe06a561332747d06cd2e2",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "NAFA-MCO-00006",
+   "owner": "Nanyang Academy of Fine Arts",
+   "link": "https://www.nafa.edu.sg/docs/default-source/corp-docs/contact-us/tenders/nafa-mco-00006.pdf",
+   "pages": 37,
+   "sha256": "23039c6f2d7b5dfff16c30c29e9b96563b82818b32087d0ab9c0886a2f396529",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "SOTA-2026-007",
+   "owner": "Singapore Arts School Ltd",
+   "link": "https://www.sota.edu.sg/wp-content/uploads/2026/08/SASOP2026007T.pdf",
+   "pages": 86,
+   "sha256": "54b9791a2669ebbc1a9fd3e6c3f7e79a0372432d3739adac9f6026744f821de7",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "SRCS-ITT-2026-004",
+   "owner": "Singapore Red Cross Society",
+   "link": "https://www.redcross.sg/wp-content/uploads/2026/08/Invitation_to_quote_-_Landscaping_for_Red_Cross_Campsite_-_SRCS-ITT-2026-004.pdf",
+   "pages": 20,
+   "sha256": "699d9901b5d90fe278e59fb63a593a555c40b4c5452b0ed712de6a031d96981a",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "APEC-RFP-2026",
+   "owner": "APEC Secretariat, Singapore",
+   "link": "https://www.apec.org/docs/default-source/projects/tendersrfps/2026/psu_rfp_actwg03-anticorruption-institutions_7-dec-2026.pdf",
+   "pages": 23,
+   "sha256": "b9c3f9a71d58e5b3d3c4afc1dc4269832e88d164fbb5862b8ce56b26b99da60b",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "ASEF-2026-CLEANING",
+   "owner": "Asia-Europe Foundation",
+   "link": "https://asef.org/wp-content/uploads/2026/01/Open-Call-Office-cleaning-services.pdf",
+   "pages": 3,
+   "sha256": "dbde230241ddb0dc4320e289ad92df95ed15d0cfaa1a5eec9dad96aaefbbd32d",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "CPAS-2026-PR70",
+   "owner": "Cerebral Palsy Alliance Singapore",
+   "link": "https://cpas.org.sg/wp-content/uploads/2026/12/3.-PR-Scope-of-Work-for-CPAS-70th-Anniversary_SectionA_InstructionToTenderers.pdf",
+   "pages": 8,
+   "sha256": "f72f071c4f228e190de8f34272c61f590c7f898e1d69d8eff17faec9ca4240b4",
+   "final_run_done": "2026-12-25"
+  },
+  {
+   "id": "SCA-2026-NETTING",
+   "owner": "Singapore Cricket Association",
+   "link": "https://singaporecricket.org/wp-content/uploads/2026/10/Ball-Stoping-Supply-and-Fabrication-and-Installation-of-22m-Netting-Posts.pdf",
+   "pages": 4,
+   "sha256": "ca976829e126756d1b8ce91dda894e034b876de9641b6d5131f843a17992313c",
    "final_run_done": "2026-12-25"
   },
   {
