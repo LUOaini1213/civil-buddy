@@ -1,0 +1,33 @@
+closing: 27 November 2029 | 3 p.m.
+submission: 2nd Floor Reception | 11 Whimbrel Street
+period: 22 weeks
+validity: 90 days
+tender_deposit: S$1,000
+performance_security: absent
+liquidated_damages: $600 | per day
+defects_liability: 12 months
+insurance: CAR | WICA | Public Liability
+payment: 28 days
+award_criteria: absent
+briefing: 13 November 2029 | 2.30 p.m. || 15 November 2029 | 10 a.m.
+conditions: SIA
+###
+WHIMBREL STREET CLAN ASSOCIATION
+Tender for Facade Repair and Repainting of the Association Building
+NOTES TO TENDERERS
+(1) Two site showings are arranged: 13 November 2029, 2.30 p.m. and 15 November 2029, 10 a.m. Meet at the main door.
+(2) Your tender goes to: Whimbrel Street Clan Association, 2nd Floor Reception, 11 Whimbrel Street, Singapore 200011.
+(3) Last day and time: 27 November 2029, 3 p.m.
+(4) Enclose a cheque of S$1,000 as tender deposit. We return it within 30 days after the award.
+(5) Tenders stay in force for 90 days.
+(6) The Association may award the tender to any tenderer and need not explain its choice.
+PARTICULARS OF CONTRACT
+Contract conditions: SIA Lump Sum Contract (9th Edition)
+Date of commencement: within 3 weeks from the award
+Construction time: 22 weeks
+LAD: $600 per day
+DLP: 12 months from the completion certificate
+Retention money: 10%, up to 5% of the contract sum
+Payment of certificates: within 28 days
+Insurances: CAR policy, WICA policy, Public Liability policy
+Scaffold: to be inspected every 7 days

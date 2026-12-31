@@ -234,8 +234,8 @@ The reader was changed again, by class, with tests in invented words. **There is
 - **Development scores, not results.** Rules only: all 13 real files at their full score (112 right and 57 right "not found" of 169 terms), groups A to E too, F misses one term. The rules were made while looking at these files.
 - **A check for wrong values that does not need the right ones:** each real file was read again without the pages its key names for a term, so that whatever is still shown is wrong or a page the key left out.
   Of 169 terms 4 still showed a value (before the changes 6, among them the two wrong periods): three times the conditions in a list of the tender documents, once a longer warranty for one item.
-- **43 whole made-up tenders** as plain text (`made_up/texts/`), 559 terms, two of them general provisions or work rules that state no term at all. They were written to find what the rules lose, and the rules were mended with them.
-  The last nine tenders had 94 of 117 terms right when they were read for the first time, with one wrong value. They have the same author as the rules, so a real tender may well do worse.
+- **46 whole made-up tenders** as plain text (`made_up/texts/`), 598 terms, two of them general provisions or work rules that state no term at all. They were written to find what the rules lose, and the rules were mended with them.
+  The last twelve tenders had 125 of 156 terms right when they were read for the first time, with one wrong value. They have the same author as the rules, so a real tender may well do worse.
 
 ## The local model
 
@@ -269,11 +269,11 @@ llama3.2:3b added 2 on C. gemma3:4b had worded two files each of C, D, E and F i
 | `DEFINITIONS.md` | the 13 terms, the answer key, the grades, the rules of the final run |
 | `score.py` | scores a key; `--final` scores sealed files once and refuses a second time |
 | `known_files.json` | the development files, now with those of the two final tests: only these are scored without `--final` |
-| `made_up/` | sources, built files and keys of groups A to F; `build.py` builds them (reportlab, python-docx). `texts/`: 43 whole tenders as plain text, the key in the first lines |
+| `made_up/` | sources, built files and keys of groups A to F; `build.py` builds them (reportlab, python-docx). `texts/`: 46 whole tenders as plain text, the key in the first lines |
 | `floors.json` | what `scripts/test_english_terms.py` holds the reader to |
 
 `python scripts/test_english_terms.py` needs no model and no network and takes 10 to 20 seconds; it is the `english-terms` check of
-`npm run check`, with no new package and no new job in CI. `python scripts/mutate_english_terms.py` plants 142 bugs in the reader and the scorer, one at a time, and
+`npm run check`, with no new package and no new job in CI. `python scripts/mutate_english_terms.py` plants 144 bugs in the reader and the scorer, one at a time, and
 runs the tests against each; all are noticed. It is not part of CI.
 
 ## What it cannot do

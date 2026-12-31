@@ -699,6 +699,15 @@ class AfterTheSecondRun(unittest.TestCase):
                 ("defects_liability", "The vendor corrects bugs at no charge for 6 months after launch.", "6 months"),
                 ("award_criteria", "The Company will assess the Contractor's work every quarter: response time (40%), price discipline (40%) and tidiness (20%)."),
                 ("award_criteria", "QUARTERLY ASSESSMENT\n| KPI | Weight |\n| Price discipline | 60% |\n| Tidiness | 40% |"),
+                ("liquidated_damages", "The Contractor pays S$500 for each day on which linen is not returned on time, a genuine pre-estimate of the loss.", "S$500 for each day"),
+                ("briefing", "Tenderers have to attend a site briefing. Details are as follows:\nDate : 25 July 2029\nTime : 3.00pm\nVenue : Activity Room", "Date : 25 July 2029; Time : 3.00pm; Venue : Activity Room"),
+                ("conditions", "The Contractor is deemed to have accepted these Conditions of Contract.", "Conditions of Contract"),
+                ("closing", "(3) Last day and time: 27 November 2029, 3 p.m.", "27 November 2029, 3 p.m."),
+                ("closing", "Last day for questions: 27 November 2029, 3 p.m."),
+                ("closing", "Email a proposal of up to 10 pages to hello@skua.example by 1 October 2029, 23:59.", "1 October 2029, 23:59"),
+                ("submission", "Your tender goes to: Whimbrel Association, 2nd Floor, 11 Whimbrel Street, Singapore 200011.", "Whimbrel Association, 2nd Floor, 11 Whimbrel Street, Singapore 200011."),
+                ("period", "Construction time: 22 weeks", "22 weeks"),
+                ("validity", "Tenders stay in force for 90 days.", "90 days"),
                 ("award_criteria", "The Tenderer shall submit the following drawings as part of the evaluation process:\n1. Floor plans\n2. Detailed plans\n3. Perspective views"),
                 ("award_criteria", "The Trust may award only selected parts of a proposal, subject to commercial value and approval.")):
             self.check(term, (text, *values))
@@ -741,6 +750,18 @@ class Model(unittest.TestCase):
             self.assertEqual("not found", got["period"]["state"], text)
         text = "Everything has to be over in twelve (12) weeks."
         self.assertEqual(["twelve (12) weeks"], shown(terms(text, "x", ask=self.ask({"found": True, "value": "twelve (12) weeks", "words": text})), "period"))
+
+    def test_the_model_cannot_offer_what_the_rules_keep_out(self):
+        for term, text, value in (("period", "The fees of the firm are fixed for 2 years as it starts.", "2 years"),
+                                  ("liquidated_damages", "If a payment by the Owner is late, the amount due is increased by 1% per month.", "1% per month"),
+                                  ("payment", "Claims under the policy are to be settled within 14 days.", "14 days")):
+            got = terms(text, "x", ask=self.ask({"found": True, "value": value, "words": text}))
+            self.assertEqual("not found", got[term]["state"], text)
+
+    def test_the_model_cannot_offer_an_address_for_goods_as_the_way_in(self):
+        for text, state in (("Materials are delivered to Gate 3, 18 Company Road, by lorry.", "not found"), ("We would like the envelope to be dropped at Gate 3, 18 Company Road, by the driver.", "found")):
+            got = terms(text, "x", ask=self.ask({"found": True, "value": "Gate 3, 18 Company Road", "words": text}))
+            self.assertEqual(state, got["submission"]["state"], text)
 
     def test_the_cap_is_not_taken_for_the_rate(self):
         got = terms("The Owner keeps back for lateness 3% of the fee per week, at the most 10% of the fee.", "x", ask=self.ask({"found": True, "value": "10% of the fee", "words": "at the most 10% of the fee"}))
@@ -1026,7 +1047,7 @@ class WholeTexts(unittest.TestCase):
                 if grade not in ("right", 'right "not found"'):
                     lost.append((path.name, term, grade, why, shown(got, term)))
         self.assertEqual([], lost)
-        self.assertGreaterEqual(seen, 559)
+        self.assertGreaterEqual(seen, 598)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,35 @@
+closing: 1 October 2029 | 23:59
+submission: hello@skuacollective.example
+period: May 2030
+validity: absent
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: Kick-off | 20% | Fieldwork | 40% | Report | 40%
+award_criteria: Quality of the approach | 50 points | Team | 25 points | Value for money | 25 points
+briefing: absent
+conditions: absent
+###
+SKUA COLLECTIVE
+Terms of Reference: Consultant for an Impact Study
+Location: Singapore and Batam (some travel)
+Start: as soon as possible, latest 15 November 2029
+End: the study is to be delivered in full by May 2030
+BACKGROUND
+Skua Collective has supported 40 fishing villages since 2012. Phase 2 of the programme ran from January 2024 to June 2029.
+TASKS
+The consultant will review records, visit 12 villages, hold interviews and write a report of not more than 50 pages.
+DELIVERABLES AND FEES
+| Deliverable | Date | Share of fee |
+| Kick-off note | 30 November 2029 | 20% |
+| Fieldwork completed | 28 February 2030 | 40% |
+| Report accepted | 15 May 2030 | 40% |
+HOW TO APPLY
+Email a proposal of up to 10 pages and a budget to hello@skuacollective.example by 1 October 2029, 23:59. Mention "Impact Study" in the subject line.
+HOW WE CHOOSE
+Quality of the approach: 50 points
+Team: 25 points
+Value for money: 25 points
+We aim to tell all applicants the result within three weeks.
