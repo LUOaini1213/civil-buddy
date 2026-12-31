@@ -2039,6 +2039,27 @@ class NoText(ValueError):
     """The file was opened and holds no text to read."""
 
 
+def _has_font(resources: Any, depth: int = 0, seen: Optional[set] = None) -> bool:
+    """Whether a page, or a form drawn on it, brings a font. Without one it can show no text: a drawing sheet with a
+    million strokes need not be walked (three such sheets took most of the reading time of a 25-page tender)."""
+    seen = set() if seen is None else seen
+    held = resources.get_object() if resources is not None else None
+    if not held or depth > 6:
+        return depth > 6
+    fonts, drawn = held.get("/Font"), held.get("/XObject")
+    if fonts is not None and len(fonts.get_object()):
+        return True
+    for ref in (drawn.get_object().values() if drawn is not None else ()):
+        number = getattr(ref, "idnum", None)
+        if number is not None and number in seen:
+            continue
+        seen.add(number)
+        thing = ref.get_object()
+        if thing.get("/Subtype") == "/Form" and ("/Resources" not in thing or _has_font(thing.get("/Resources"), depth + 1, seen)):
+            return True
+    return False
+
+
 def _pdf_document(path: Path) -> Document:
     from pypdf import PdfReader
 
@@ -2049,6 +2070,9 @@ def _pdf_document(path: Path) -> Document:
     parts: List[Any] = []
     for page in PdfReader(str(path)).pages:
         try:
+            if "/Resources" in page and not _has_font(page["/Resources"]):
+                parts.append("")
+                continue
             parts.append(pdf_grid.read_page(page))
         except Exception:   # noqa: BLE001 - a page that cannot be walked gives its plain text, as in document_texts
             try:

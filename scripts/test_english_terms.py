@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -850,6 +851,57 @@ class ChineseStaysAsItIs(unittest.TestCase):
         self.assertLess(draft.index("## English tender terms: A.pdf"), draft.index("## 1 "))
         self.assertIn("| Tender validity | 120 days | 3 |", draft)
         self.assertIn("no model was used", draft)
+
+
+class DrawingSheets(unittest.TestCase):
+    """A page that brings no font can show no text: it is not walked. A page or a form with a font always is."""
+
+    def file(self, folder, *kinds):
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        out = PdfWriter()
+        name = NameObject
+        font = DictionaryObject({name("/F1"): DictionaryObject({name("/Type"): name("/Font"), name("/Subtype"): name("/Type1"), name("/BaseFont"): name("/Helvetica")})})
+        for kind, words in kinds:
+            page = out.add_blank_page(595, 842)
+            body = DecodedStreamObject()
+            show = f"BT /F1 11 Tf 60 700 Td ({words}) Tj ET".encode()
+            resources = DictionaryObject()
+            if kind == "sheet":
+                body.set_data(b"0 0 m 10 10 l S\n" * 50)
+            elif kind == "page":
+                body.set_data(show)
+                resources[name("/Font")] = font
+            else:                                                   # the words stand in a form that brings its own font
+                form = DecodedStreamObject()
+                form.set_data(show)
+                form.update({name("/Type"): name("/XObject"), name("/Subtype"): name("/Form"), name("/Resources"): DictionaryObject({name("/Font"): font})})
+                inner = DecodedStreamObject()
+                inner.set_data(b"/In Do")
+                inner.update({name("/Type"): name("/XObject"), name("/Subtype"): name("/Form"),
+                              name("/Resources"): DictionaryObject({name("/XObject"): DictionaryObject({name("/In"): out._add_object(form)})})})
+                body.set_data(b"/Out Do")
+                resources[name("/XObject")] = DictionaryObject({name("/Out"): out._add_object(inner)})
+            page[name("/Resources")] = resources
+            page[name("/Contents")] = out._add_object(body)
+        path = Path(folder) / "sheets.pdf"
+        with path.open("wb") as handle:
+            out.write(handle)
+        return path
+
+    def test_a_sheet_without_a_font_is_not_walked_and_the_pages_keep_their_numbers(self):
+        from packing_assistant.tools import pdf_grid
+
+        walked = []
+        plain = pdf_grid.read_page
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.file(folder, ("page", "Tenders close on 3 March 2027 at 4 pm."), ("sheet", ""), ("form", "The tender is valid for 90 days from the closing date."))
+            with mock.patch.object(pdf_grid, "read_page", side_effect=lambda page: walked.append(1) or plain(page)):
+                got = et.read_file(path, "off")["terms"]
+        self.assertEqual(2, len(walked))
+        self.assertEqual([("3 March 2027 at 4 pm", [1])], [(v["value"], v["pages"]) for v in got["closing"]["values"]])
+        self.assertEqual([("90 days", [3])], [(v["value"], v["pages"]) for v in got["validity"]["values"]])
 
 
 class Scorer(unittest.TestCase):
