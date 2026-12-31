@@ -245,6 +245,14 @@ MONEY = re.compile(rf"(?<![A-Za-z]){_CURRENCY}\s*\d+(?:,\d+)*(?:\.\d+)?(?:/-)?(?
 _PER = re.compile(r"(?:(?:per|for\s+(?:each|every)|each|every|a|/)\s*(?:(?:and\s+every|calendar|working|consecutive|full|subsequent|one)\s+)*(?:day|week|month|hour)\b"
                   r"|per\s+annum|daily|weekly)", re.I)
 
+_ORDINAL = r"(?:first|second|third|fourth|1st|2nd|3rd|4th)(?:\s*\(\s*(?:1st|2nd|3rd|4th|first|second|third|fourth|[1-4])\s*\))?"
+#: a point in time that names no day: "the second (2nd) quarter of 2027", "Q2 2027", "1H 2027", "end of June 2027", "end 2027"
+SEASON = re.compile(rf"(?<![\w.])(?:(?P<part>{_ORDINAL}\s+(?:calendar\s+)?(?P<unit>quarter|half)|(?P<u1>[QH])\s?(?P<n1>[1-4])|(?P<n2>[1-4])\s?(?P<u2>[QH]))\s*(?:of\s+|in\s+|[,/'-]\s*)?(?:the\s+year\s+)?(?:FY\s?)?(?P<y1>20\d\d)"
+                    rf"|(?:(?:the\s+)?(?:end|middle|beginning|start|last\s+(?:working\s+)?day|(?:first|second)\s+half)\s+of\s+|(?:end|mid|early|late)[\s-]+)?(?P<month>{_MONTH})\s*,?\s*(?P<y2>20\d\d)"
+                    r"|(?:(?:the\s+)?end\s+of(?:\s+the)?(?:\s+year)?\s+|(?:year[\s-])?end[\s-]+|mid[\s-]+)(?P<y3>20\d\d))(?![\d/-]*\d)", re.I)
+#: "1 + 2 years", "one year + one year"
+SUMMED = re.compile(rf"(?<![\d.$,+])\b{_N}(?:[\s-]*(?:years?|months?))?(?:\s*\+\s*{_N}(?:[\s-]*(?:years?|months?))?)+(?<=[srh])\b", re.I)
+
 _NUMBERS = {**{w: i for i, w in enumerate(_ONES, 1)}, **{w: 10 * i for i, w in enumerate(_TENS, 2)}}
 
 
@@ -283,6 +291,42 @@ def _length_key(m: "re.Match[str]") -> Tuple[str, float]:
     number = _number(m.group("n2")) if m.group("n2") else _number(m.group("n"))
     unit = m.group("u").lower()
     return ("month", number * 12) if unit == "year" else ("day", number * 7) if unit == "week" else (unit, number)
+
+
+def _season_key(m: "re.Match[str]") -> Tuple[Any, ...]:
+    text = m.group(0).lower()
+    if m.group("y1"):
+        number = m.group("n1") or m.group("n2") or str(["first", "second", "third", "fourth"].index(re.match(r"[a-z]+", m.group("part"), re.I).group(0).lower()) + 1 if m.group("part")[0].isalpha() else m.group("part")[0])
+        return "season", int(m.group("y1")), (m.group("unit") or m.group("u1") or m.group("u2"))[0].lower(), int(number)
+    where = re.match(r"\W*(?:the\s+)?(end|mid|begin|start|early|late|last|first|second)", text)
+    part = {"last": "end", "start": "begin"}.get(where.group(1), where.group(1)) if where else ""
+    return ("season", int(m.group("y2")), "m", _MONTHS[m.group("month").lower().rstrip(".")], part) if m.group("y2") else ("season", int(m.group("y3")), "y", 0, part or "end")
+
+
+def seasons(text: str) -> List[Tuple[int, int, Tuple[Any, ...]]]:
+    """Every quarter, half-year or month of a stretch of text that is not part of a full date."""
+    days = [(m.start(), m.end()) for m in DATE.finditer(text)]
+    return [(m.start(), m.end(), _season_key(m)) for m in SEASON.finditer(text) if not any(a < m.end() and m.start() < b for a, b in days) and not re.search(r"\d\s*(?:st|nd|rd|th)?\s*$", text[:m.start()])]
+
+
+def lengths(text: str) -> List[Tuple[int, int, Tuple[str, float]]]:
+    """Every length of time. "1 + 2 years" is one length, and a sum in brackets says again what stands before it: "three-year retainer (1 + 2 years)"."""
+    sums = []
+    for m in SUMMED.finditer(text):
+        pieces = re.findall(rf"({_N})[\s-]*(year|month)?", m.group(0), re.I)
+        unit = next((u for _n, u in reversed(pieces) if u), "")
+        if unit and all(_number(n) for n, _u in pieces) and not re.match(r"\W*(?:option|extension|renew)", text[m.end():], re.I):
+            sums.append((m.start(), m.end(), ("month", sum(_number(n) * (12 if (u or unit).lower() == "year" else 1) for n, u in pieces))))
+    out = [(m.start(), m.end(), _length_key(m)) for m in DURATION.finditer(text) if not any(a < m.end() and m.start() < b for a, b, _k in sums)]
+    for start, end, key in sums:
+        said = next((v for v in out if v[2] == key and v[1] <= start and re.fullmatch(r"\s*(?:[\w-]+\s+){0,3}\(\s*", text[v[1]:start])), None)
+        if said:
+            close = re.match(r"\s*\)", text[end:])
+            out[out.index(said)] = (said[0], end + (close.end() if close else 0), key)
+        else:
+            out.append((start, end, key))
+    # "4 to 6 weeks": the shorter one belongs to it
+    return sorted((start - len(low.group(0)) if (low := re.search(r"(?<![\d.,$/-])\b\d{1,3}\s*(?:to|-|–|or)\s*$", text[:start])) else start, end, key) for start, end, key in out)
 
 
 def _amount_key(text: str) -> Tuple[str, float]:
@@ -461,7 +505,7 @@ _EXPERIENCE = _rx(r"\b(?:track\s+record|experience|turnover|past|previous|(?<!\b
 
 def _phrase(text: str, start: int, end: int, limit: int = 110) -> str:
     """The value with the words that finish it: from ``start`` past ``end`` to the end of the clause."""
-    stop = re.search(r"[.;|](?:\s|$)|；|,\s|\s\(|:\s|\s+by\s+(?:electronic|bank|cheque|giro|telegraphic|interbank)", text[end:end + limit], re.I)
+    stop = re.search(r"[.;|](?:\s|$)|；|,\s|\s\(|\)|:\s|\s+by\s+(?:electronic|bank|cheque|giro|telegraphic|interbank)", text[end:end + limit], re.I)
     tail = text[end:end + limit] if stop is None else text[end:end + stop.start()]
     if stop is None and len(text) > end + limit:
         tail = tail.rsplit(" ", 1)[0]
@@ -687,13 +731,40 @@ class Finder:
 
     # . . 3 period
 
-    _PERIOD = _rx(r"contract(?:ual)?\s+(?:period|term|duration|time)|(?:period|term|duration)\s+of\s+(?:the\s+|this\s+)?(?:contract|agreement|performance|completion|services?|works?)|period\s+of\s+performance|"
-                  r"time\s+(?:for|of|within\s+which)[^.|]{0,40}complet\w*|complet\w+\s+(?:date|period|time)|(?:stipulated|construction|delivery|completion|works|initial|rental|hire|lease|service)\s+period|(?:initial|base|licen[cs]e|lease)\s+term|"
-                  r"(?:contract|agreement|appointment|engagement|services?|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?|(?:shall\s+|will\s+)?remains?\s+in\s+force)\s+for|(?:shall\s+|will\s+)?lasts?\b)|(?:years?|months?)[\s-]+(?:term\s+)?(?:contract|agreement|appointment)\b|(?:contract|agreement|services?)\b[^.;|]{0,30}\bcommenc\w*[^.;|]{0,60}\b(?:expir|end|terminat)\w*|commenc\w+[^.|]{0,80}\bfor\s+a\s+(?:period|term)|lead\s+time|"
-                  r"(?:complet\w+|deliver\w*|finish\w*|supplied|install\w*|set\s+up|carried\s+out|operational|readiness|hand\w*\s*over)\b[^.|]{0,200}?\b(?:by|within|in|not\s+later\s+than|no\s+later\s+than|on\s+or\s+before)\b")
+    #: what a contract is called after its length: "a two-year contract", "24-month retainer"
+    _TERM_NOUN = r"(?:(?:fixed|firm|renewable|initial|service|services|maintenance|supply|consultancy|framework|retainer|term|rolling)[\s-]+){0,2}(?:contract|agreement|appointment|retainer|engagement|framework|licen[cs]e|lease|tenancy|concession|term)\b"
+    _PERIOD = _rx(r"contract(?:ual)?\s+(?:period|term|duration|time)|(?:period|term|duration)\s+of\s+(?:the\s+|this\s+)?(?:contract|agreement|performance|completion|services?|works?|project|appointment|engagement|hire|rental|lease|licen[cs]e|tenancy|assignment)|period\s+of\s+performance|"
+                  r"time\s+(?:for|of|within\s+which)[^.|]{0,40}complet\w*|complet\w+\s+(?:date|period|time|by\b)|(?:stipulated|construction|delivery|completion|works|initial|rental|hire|lease|services?|project|engagement|appointment|agreement|assignment)\s+(?:period|duration)|(?:initial|base|licen[cs]e|lease)\s+term|"
+                  r"(?:contract|agreement|appointment|engagement|services?|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?|(?:shall\s+|will\s+)?remains?\s+in\s+force)\s+(?:for|from)|(?:shall\s+|will\s+)?lasts?\b)|(?:years?|months?)[\s-]+" + _TERM_NOUN + r"|(?:contract|agreement|services?)\b[^.;|]{0,30}\bcommenc\w*[^.;|]{0,60}\b(?:expir|end|terminat)\w*|commenc\w+[^.|]{0,80}\bfor\s+a\s+(?:period|term)|lead\s+time|"
+                  r"(?:contract|agreement|project|services?|works?|lease|tenancy|licen[cs]e|hire)\s+(?:end|expiry|expiration|finish)\s+date|\b(?:expected|target(?:ed)?|planned|estimated|required|scheduled|final|practical|substantial|overall)\s+completion\b|\bcompletion\s*[:|]|\bcompletion\s+(?:is\s+)?(?:targeted|planned|scheduled|expected|due)\b|^\W*(?:[\w.]+\s+)?duration\s*[:|–-]|(?:come|take|enter)s?\s+(?:into\s+)?(?:force|effect)\b[^.;|]{0,80}\b(?:until|for|to)\b|"
+                  r"\b(?:provid|perform|render|suppl|operat)\w*\s+(?:the\s+|all\s+|its\s+)?(?:[\w-]+\s+){0,3}?services?\b[^.;|]{0,60}\bfor\s+(?:a\s+(?:period|term)\s+of\s+)?(?=[\w(+ )-]{1,30}\b(?:months?|years?)\b)|"
+                  r"(?:complet\w+|deliver\w*|finish\w*|supplied|install\w*|set\s+up|carried\s+out|operational|readiness|ready|hand\w*\s*over|go(?:es)?[\s-]+live)\b[^.|]{0,200}?\b(?:by|within|in|not\s+later\s+than|no\s+later\s+than|on\s+or\s+before|before)\b|"
+                  r"\b(?:complet\w+|finish\w*|carried\s+out|deliver\w*)\b[^.;|]{0,90}\b(?:from|between)\b|\b(?:engaged|appointed|retained|awarded)\b[^.;|]{0,90}\b(?:for|from|until|till)\b|^\W*(?:[\w.]+\s+)?(?:delivery|completion|installation)(?:\s+(?:time|and\s+installation))?\s*[:|]")
+    #: the title of the tender: "Provision of cleaning services for a period of two years", "invites tenders for the hire of coaches from ... to ..."
+    _OBJECT = r"(?:provision|supply|appointment|engagement|hire|hiring|rental|leas(?:e|ing)|operation|management|maintenance|servicing|design|construction|procurement|outsourcing|licen[cs]e|term\s+contract)"
+    _TITLE = _rx(rf"(?:^\W*(?:[\w./()&-]+[\s:]+){{0,5}}?(?:{_OFFER}|invitation|ITT|ITQ|RFP|RFQ|{_OBJECT})\b|\binvit\w+\b[^.;|]{{0,90}}?\b{_OFFER}\b)(?<!\bour)[^.;|]*$")
+    _NOT_TITLE = _rx(r"\b(?:shall|must|will|may|should|is|are|was|were|has|have|had|not)\b")
+    #: counted from the end of the contract: a duty that outlives it, not its length
+    _AFTER_END = _rx(r"^['’]?\s*(?:(?:immediately|calculated|counted|reckoned)\s+)?(?:after|following|from|beyond|post|upon|subsequent\s+to)\s+(?:the\s+|its\s+|such\s+|their\s+)?(?:(?:date|day|time)\s+of\s+(?:the\s+)?)?(?:(?:satisfactory|practical|substantial|final|full|early|actual|last)\s+)*"
+                     r"(?:complet\w+|expir\w+|terminat\w+|end\b|ending|conclu\w+|cessation|hand(?:ing)?[\s-]?over|payment|(?:contract|agreement|services?|works?|project)\s+(?:has\s+|have\s+|is\s+|are\s+)?(?:been\s+)?(?:end|expir|terminat|complet)\w*)")
+    _ONCE_OVER = _rx(r"\b(?:after|following|upon|from|on)\s+(?:the\s+)?(?:(?:satisfactory|practical|substantial|final|early)\s+)?(?:completion|expiry|expiration|termination|end)\b[^.;|]{0,90}\bfor\s+(?:a|an|the)?\s*(?:(?:further|minimum|additional)\s+)?(?:(?:period|term)\s+of\s+)?(?:not\s+less\s+than\s+|at\s+least\s+)?$")
+    #: the time in which it has to begin: "will commence within ninety (90) days of ..."
+    _TO_BEGIN = _rx(r"\b(?:commenc|start|begin|began|mobili[sz]|possession|deploy)\w*\b((?:(?!\b(?:complet|finish|expir|for\s+a)\w*)[^.;|]){0,90}?)\b(?:within|in|after|by|latest|(?:not|no)\s+(?:later|more)\s+than)\s+(?:(?:a\s+(?:period|maximum)\s+of|the\s+first|the\s+next|the|about|approximately|at\s+most)\s+)*$")
+    #: a duty with a time of its own: keeping records, secrets, not hiring each other's staff
+    _DUTY = _rx(r"\b(?:obligations?\s+(?:to|of|under\s+this\s+(?:clause|section|article|paragraph))|dut(?:y|ies)\s+(?:to|of)|confiden\w+|non-?disclosure|non-?solicit\w*|liable|liabilit(?:y|ies)|records?|books|accounts|archiv\w*|retain(?:s|ed)?|preserv\w*|surviv\w*|access\s+to|indemnif\w*|"
+                r"not\s+(?:\w+\s+)?(?:employ|engage|solicit|disclose|compete|entice)\w*)\b(?![^.;]*\bcontract\s+(?:period|term|duration)\s+(?:of|is|shall\s+be|:))")
+    _ALREADY = _rx(r"\b(?:at\s+least|minimum(?:\s+of)?|previous\w*|past|similar|held|completed|track\s+record|experience|proven)\b[^.;|]{0,50}$")
+    _UNTIL = re.compile(r"\W*(?:\([^)]{0,30}\)\s*)?(?:to|until|till|through|(?:and|with|for|,)\s+(?:(?:is|are|shall|will|must|to|for)\b(?:\s+|(?=,)))*(?:,[^,;.]{0,60},\s*)?(?:be\s+)?(?:fully\s+)?(?:end\w*|expir\w*|conclud\w*|finish\w*|terminat\w*|complet\w*|(?:run\w*|continu\w*|remain\w*)(?:\s+in\s+(?:force|effect))?\s+(?:to|until|till))"
+                        r"(?:\s+(?:is\s+)?(?:targeted|expected|planned|scheduled|due))?(?:\s+(?:on\s+or\s+before|on|in|by|before|for|at|latest|no\s+later\s+than|not\s+later\s+than))?|[-–])\W*(?:and\s+including\s+)?(?:the\s+)?(?:end\s+of\s+)?(?:the\s+)?", re.I)
     _NOT_PERIOD = _rx(r"\b(?:defects?|warrant\w*|maintenance\s+period|guarantee\w*|valid\w*|open\s+for|pay(?:ment|able|s)?\b|paid|invoice\w*|retention|bond|insur\w*|tests?\b|training|response|respond\w*|"
                       r"(?:shall|must|will|to|be|the)\s+(?:be\s+)?(?:rectif\w*|repair\w*)|documents?|records|remit\w*|settle\w*|reimburs\w*|notice\b(?!\s+to\s+proceed)|report\w*|submit\w*|drawings?|appeal|terminat\w*|suspen\w*|"
-                      r"shelf|manual\w*|clarif\w*|interest|deposit|letter\s+of\s+(?:acceptance|award)|claims?|fault\w*|downtime|hours|opening|briefing|closing|treatment)\b")
+                      r"shelf|manual\w*|clarif\w*|interest|deposit|letter\s+of\s+(?:acceptance|award)|claims?|fault\w*|downtime|hours|opening|briefing|closing|treatment|drafts?|mock-?ups?|samples?|prototypes?|surveys?|permits?|repl(?:y|ies)|complaints?)\b")
+    #: words of _NOT_PERIOD that say nothing against a contract period: "valid from ...", "from the date of the letter of award and ..."
+    _HARMLESS = _rx(r"\b(?:contract|agreement|licen[cs]e|appointment)\s+(?:(?:is|shall\s+be|will\s+be|remains?)\s+)?valid\b|\bletter\s+of\s+(?:acceptance|award)(?=\s*,?\s+(?:and|for|to|until|till)\b)")
+    #: counted from something that happens again and again: a duty of every day, not the contract
+    _EACH_TIME = _rx(r"^\s*(?:of|from|after|upon|following)\s+(?:the\s+|a\s+)?(?:(?:date|receipt|day)\s+of\s+(?:the\s+|a\s+)?)?(?:each|every|any\b|such|being|receiving|requests?|notif\w*|notice(?!\s+to\s+proceed)|instruct\w*|reports?|complaints?|calls?)\b")
+    #: the row of a time table in which the work is done: "Completion of works | June 2027", "Handover | 30 June 2027"
+    _DONE_ROW = _rx(r"^\W*(?:[\dA-Za-z]{1,3}[.)]\s+)?(?:(?:expected|target(?:ed)?|planned|estimated|final|practical|overall|full|project|works?|contract|date\s+(?:of|for))\s+){0,3}(?:complet(?:ion|e)|hand(?:ing)?[\s-]?over|end)\b(?:\s+(?:date|(?:of|and\s+hand(?:ing)?[\s-]?over)\b(?:\s+(?:of|all|the|whole|entire))*(?:\s+(?:works?|project|contract|services?|installation|construction|renovation|hand(?:ing)?[\s-]?over|sites?|premises|to\b[\w\s]*))*))?\W*$")
     _TOTAL = r"(?:total|overall)\s+(?:(?:contract|project|construction|completion|works?)\s+)?(?:period|duration)\s+(?:shall\s+be|will\s+be|is|:)"
     _OPTION = _rx(r"\b(?:option\w*|additional\s+(?:periods?|terms?|years?|months?)|(?<!shall\s)(?<!will\s)extend\w*|(?:shall|will)\s+extend\s+(?:it|the|this)|extension|renew\w*|further)\b")
     _WITHIN = _rx(r"\((?:inclusive|including|excluding|exclusive)\b[^)]*$")
@@ -702,60 +773,75 @@ class Finder:
         out: List[Found] = []
         options: List[str] = []
         closing = {f.key[0] for f in self.closing()}
-        for s in self.sentences:
+        for at, s in enumerate(self.sentences):
             if s.block.cells and len(s.block.cells) > 6:
                 continue
-            level = 2 if self._PERIOD.search(s.text) or re.search(self._TOTAL, s.text, re.I) else 1 if self._PERIOD.search(s.label) or (s.block.above and re.search(
+            if s.before.endswith(";") and not s.block.cells and len(s.before) + len(s.text) <= 500 and self._PERIOD.search(s.before) and not self._PERIOD.search(s.text):
+                s = Sentence(f"{s.before} {s.text}", s.block, s.label, "", s.index)         # "completed in two phases: Phase 1 by ...; Phase 2 by ..."
+            title = self._title(at, s)
+            row = bool(s.block.cells and self._DONE_ROW.search(s.label))
+            level = 2 if self._PERIOD.search(s.text) or re.search(self._TOTAL, s.text, re.I) or title or row else 1 if self._PERIOD.search(s.label) or (s.block.above and re.search(
                 r"contract\s+(?:period|term|time|duration)|^\W*(?:[\dA-Z.]+\s+)?(?:duration|completion|contract\s+time)\b", s.block.above[0], re.I)) else 0
             if not level:
                 continue
-            values: List[Tuple[int, int, Any]] = [(m.start(), m.end(), _length_key(m)) for m in DURATION.finditer(s.text)]
-            days = list(DATE.finditer(s.text))
-            ranges = [(a.start(), b.end(), ("range", _date_key(a), _date_key(b))) for a, b in zip(days, days[1:])
-                      if re.fullmatch(r"\W*(?:\([^)]{0,30}\)\s*)?(?:to|until|till|through|and\s+(?:end\w*|expir\w*|conclud\w*|finish\w*|terminat\w*|run\w*\s+(?:to|until))(?:\s+on)?|[-–])\W*(?:and\s+including\s+)?", s.text[a.end():b.start()], re.I)]
-            values += ranges + [(m.start(), m.end(), ("date", _date_key(m))) for m in days if not any(r[0] <= m.start() < r[1] for r in ranges)]
+            values: List[Tuple[int, int, Any]] = [*lengths(s.text)]
+            points = sorted([(m.start(), m.end(), ("date", _date_key(m))) for m in DATE.finditer(s.text)] + seasons(s.text))
+            ranges = [(a[0], b[1], ("range", a[2][-3:] if a[2][0] == "season" else a[2][1], b[2][-3:] if b[2][0] == "season" else b[2][1])) for a, b in zip(points, points[1:])
+                      if self._UNTIL.fullmatch(s.text[a[1]:b[0]]) or (re.search(r"\bbetween\W*$", s.text[:a[0]], re.I) and re.fullmatch(r"\W*and\W*", s.text[a[1]:b[0]], re.I))]
+            values += ranges + [v for v in points if not any(r[0] <= v[0] < r[1] for r in ranges)]
             taken: List[Found] = []
             option = None
             for start, end, key in sorted(values, key=lambda v: v[0]):
-                lead = s.text[:start]
-                near = lead[-90:]
+                lead, tail = s.text[:start], s.text[end:]
+                near = self._HARMLESS.sub(" ", lead)[-90:]
                 if key[0] == "range":
-                    if re.search(r"\b(?:between|holiday|briefing|closed)\b[^.]{0,30}$", near, re.I):
+                    if re.search(r"\b(?:holidays?|briefing|closed|closure|audit\w*|accounts?|financial\s+year|statements?)\b[^.]{0,40}$", near, re.I) and not re.search(r"\b(?:complet\w*|carr(?:y|ied)\s+out|execut\w*)\b", near, re.I):
                         continue
-                elif key[0] == "date":
+                elif key[0] in ("date", "season"):
                     if key[1] in closing or re.search(rf"\b{_OFFER}\b[^.;]{{0,80}}\b(?:delivered|submitted|received|lodged)\b", near, re.I):
                         continue
                     if taken and start - taken[-1].span[1] <= 45 and re.fullmatch(r"\W*(?:\w+\W+){0,6}", s.text[taken[-1].span[1]:start]):
                         pass                    # "three (3) years starting on 1 October 2026": said in one breath, shown as one value
-                    elif not re.search(rf"\b(?:by|before|than|completion\s+date|date\s+(?:for|of)\s+completion|completed?\s+on|\bis|to|until|through)\b[^.;|]{{0,60}}$|\|\s*$", near, re.I) or re.search(
-                            r"(?:start\w*|commenc\w*|from|begin\w*)\W+(?:\w+\W+){0,4}$", near, re.I):
+                    elif not self._ends_by(key, near, s) or re.search(r"(?:start\w*|commenc\w*|from|begin\w*)[^\w;.|]+(?:(?!complet|finish|end)\w+[^\w;.|]+){0,4}$", near, re.I):
                         continue
-                elif _EXPERIENCE.search(near) or re.match(r"\s*(?:['’]|of\s+experience|prior|before\s+the|written|notice)", s.text[end:], re.I):
+                elif _EXPERIENCE.search(near) or re.match(r"\s*(?:['’]|of\s+experience|prior|before\s+the|written|notice)", tail, re.I):
                     continue
-                plain = self._period_rank(s, lead, key) == 3
-                if self._NOT_PERIOD.search(near[-60:]) or (self._NOT_PERIOD.search(s.label) and not plain) or (not plain and s.block.above and re.search(
+                elif self._AFTER_END.search(tail) or self._ONCE_OVER.search(lead) or self._TO_BEGIN.search(lead) or self._DUTY.search(lead) or self._EACH_TIME.search(tail):
+                    continue
+                rank = self._period_rank(s, lead, key, s.text[start:end], tail, title, row)
+                plain = rank == 3
+                if (not (title and plain) and self._NOT_PERIOD.search(near[-60:])) or (self._NOT_PERIOD.search(s.label) and not plain) or (not plain and s.block.above and re.search(
                         r"warrant|defect|payment|insurance|validity|test|training|briefing|evaluation|maintenance", s.block.above[0], re.I)):
                     continue
                 if key[0] == "day" and key[1] < 5:
                     continue
-                if self._OPTION.search(near[-70:]) or self._OPTION.search(s.text[start:end]) or re.match(r"\W*(?:(?:year|month)s?\W+)?option", s.text[end:], re.I):
+                if self._OPTION.search(near[-70:]) or self._OPTION.search(s.text[start:end]) or re.match(r"\W*(?:(?:year|month)s?\W+)?option", tail, re.I):
                     option = option or _phrase(s.text, start, end, 40) + self._at(s)
                     continue
                 if self._WITHIN.search(lead):       # "(inclusive of 14 days to move in)": a part of the period, not the period
                     continue
-                if key[0] not in ("date", "range") and not self._PERIOD.search(lead) and not self._PERIOD.search(s.label) and level == 2 and not self._PERIOD.search(s.text[start:end + 90]) and not re.search(self._TOTAL, lead, re.I):
+                if key[0] in ("day", "month") and not self._PERIOD.search(lead) and not self._PERIOD.search(s.label) and level == 2 and not self._PERIOD.search(s.text[start:end + 90]) and not re.search(self._TOTAL, lead, re.I) and rank < 2:
                     continue
                 named = re.search(r"contract\s+(?:period|term|duration|time)|period\s+of\s+(?:performance|completion|contract)|time\s+(?:for|within)|completion|complet|contract\s+is\s+for|operational|readiness|initial\s+period",
                                   lead + " " + s.label, re.I)
                 found = self._found(s, [s.text[start:end]], key, bool(named) or level == 2)
-                found.rank = self._period_rank(s, lead, key)
+                found.rank = rank
                 found.span = (start, end)
                 before = taken[-1] if taken else None
-                if before is not None and start - before.span[1] <= 45 and not re.search(r"[.;|]\s", s.text[before.span[1]:start]):
+                between = s.text[before.span[1]:start] if before is not None else ""
+                if before is not None and len(between) <= 45 and not re.search(r"[.;|]\s", between) and not (key[0] in ("day", "month") and re.search(r"\b(?:first|initial)\b", between, re.I)):
                     before.span = (before.span[0], end)
                     before.parts = [re.sub(r"\s+", " ", s.text[before.span[0]:end])]
-                    before.key = (before.key, key)
+                    before.key, before.rank = (before.key, key), max(before.rank, rank)
                     continue
+                if not rank:
+                    continue
+                if key[0] in ("date", "season") and s.block.cells:      # "Contract Start Date | ..." and, in the next row, "Contract End Date | ..."
+                    first = self.sentences[at - 1] if at else None
+                    begun = DATE.search(first.text) if first is not None and first.block.table == s.block.table and re.search(r"\b(?:start|commenc)\w*", first.label, re.I) else None
+                    if begun and len(DATE.findall(first.text)) == 1:
+                        found = self._found(first, [begun.group(0), s.text[start:end]], ("range", _date_key(begun), key[1]), True, [s])
+                        found.rank, found.span = rank, (start, end)
                 taken.append(found)
             if option and taken:
                 taken[0].notes.append("option to extend: " + option)
@@ -770,10 +856,46 @@ class Finder:
             out[0].notes.append("option to extend: " + options[0])
         return out
 
-    def _period_rank(self, s: Sentence, lead: str, key: Any) -> int:
+    def _title(self, at: int, s: Sentence) -> str:
+        """The words of the title up to and with this sentence, when it is (the end of) the title of the tender: "Provision of cleaning
+        services for a period of two years", also cut into lines: "PROVISION OF CLEANING SERVICES" / "FOR A PERIOD OF TWO YEARS"."""
+        text = s.text
+        if s.block.cells is None and re.match(r"\W*(?:for\s+(?:a|the|an\s+initial)\s+(?:period|term|duration)|from\b|commencing)\b", text, re.I) and len(text) <= 110:
+            lines = []
+            for other in reversed(self.sentences[max(0, at - 4):at]):
+                if other.block.cells is not None or len(other.text) > 160 or re.search(r"[.;:]$", other.text):
+                    break
+                lines.insert(0, other.text)
+            text = " ".join([*lines, text])
+        value = next(iter(sorted([*DURATION.finditer(text), *DATE.finditer(text), *SEASON.finditer(text)], key=lambda m: m.start())), None)
+        lead = text[:value.start()] if value else text
+        if not value or len(lead) > 420 or not self._TITLE.search(lead) or not re.search(rf"\b{self._OBJECT}\b|\bservices?\b|\bworks?\b", lead, re.I) or self._NOT_TITLE.search(re.sub(r"^.*?\binvit\w+", "", lead, flags=re.I)):
+            return ""
+        opens = r"\bfor\s+(?:(?:a|the|an\s+initial)\s+)?(?:(?:contract\s+)?(?:period|term|duration)\s+(?:of\s+)?)?|\b(?:from|commencing(?:\s+(?:on|from))?|period)\s*:?\s*" + ("" if value.re is DURATION and not re.search(r"\b(?:term\s+contract|tender|quotation|provision\s+of)\b", lead, re.I) else r"|[(–:-]\s*")
+        return lead if re.search(rf"(?:{opens})$", lead, re.I) else ""
+
+    def _ends_by(self, key: Any, near: str, s: Sentence) -> bool:
+        """Whether a day, a quarter or a month standing alone is the one by which the work is done. A month needs plainer words than a day:
+        it also stands in "the study of March 2026"."""
+        if key[0] == "date":
+            return bool(re.search(r"\b(?:by|before|than|completion\s+date|date\s+(?:for|of)\s+completion|completed?\s+on|\bis|to|until|through)\b[^.;|]{0,60}$|\|\s*$", near, re.I))
+        done = r"\b(?:complet\w*|finish\w*|hand(?:ed|ing)?[\s-]?over|deliver(?:ed|y)?|install(?:ed|ation)?|operational|ready|readiness|expir\w*|ends?|end(?:ing|ed)|run\w*|continue\w*|engaged|appointed)\b"
+        if re.search(done + r"[^.;|]{0,80}(?:\b(?:by|before|than|in|within|during|on|until|till|to|is|for|the|of)|[:|])\s*(?:the\s+)?$", near, re.I) and not re.search(r"\b(?:was|were|has\s+been|had\s+been)\s+(?:\w+\s+)?(?:complet|finish|deliver|install)", near, re.I):
+            return True
+        return bool(s.block.cells and re.search(done, s.label, re.I) and re.search(r"\|\s*(?:by|before|in|on|the)?\s*(?:the\s+)?$", near, re.I))
+
+    def _period_rank(self, s: Sentence, lead: str, key: Any, value: str = "", tail: str = "", title: str = "", row: bool = False) -> int:
         """How plainly the sentence speaks of the whole contract. Only the plainest ones are values: a delivery time of one item
         is not the contract period of a document that states one."""
         text = lead + " " + s.label
+        if title and lead.endswith(title[-12:]) and not re.search(r"\b(?:warrant\w*|defects?|guarantee|valid\w*|insur\w*)\b[^.;|]{0,60}$", lead, re.I) and not re.match(r"\W*(?:[\w-]+\W+){0,2}(?:warrant|guarantee|support|experience)", tail, re.I):
+            return 3
+        if key[0] in ("day", "month") and re.match(rf"(?:{_N}(?:\s*\([^)]*\))?[\s-]*(?:years?|months?))?[\s-]*" + self._TERM_NOUN, value + tail, re.I):
+            return 0 if self._ALREADY.search(lead) or self._NOT_PERIOD.search(s.label) else 3          # "a two-year contract", but not "at least one 2-year contract"
+        if key[0] == "range" and re.search(r"\b(?:contract|agreement|appointment|engagement|services?|works?|project|hire|lease|licen[cs]e|tenancy|installation)\b[^.;|]{0,90}\b(?:commenc|start|begin|run|last|cover|come|take|valid|carried\s+out|from)\w*\b[^.;|]{0,30}$|\b(?:duration|period|term)\W*$", lead, re.I):
+            return 3
+        if row and key[0] in ("date", "season", "range"):
+            return 2
         if re.match(r"\W*(?:[\w.()]+\W+){0,3}?(?:defects?|warrant\w*|rectification|guarantee)\b", lead, re.I):
             return 0
         if re.search(r"\b(?:defects?|warrant\w*|maintenance\s+period|rectification\s+period|guarantee|insurance|bond|retention)\b", text, re.I) and not re.search(r"contract\s+(?:period|term|duration)|time\s+for\s+completion|completion\s+(?:date|period|time)", text, re.I):
@@ -787,17 +909,19 @@ class Finder:
             return 0
         named = [m for m in re.finditer(r"contract(?:ual)?\s+(?:period|term|duration|time)|(?:rental|hire|lease)\s+period|period\s+of\s+(?:performance|completion|the\s+contract)|(?:contract|agreement|appointment|engagement|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?)\s+for|(?:shall\s+|will\s+)?lasts?\b)|time\s+(?:for|of)\s+completion|"
                      r"commenc\w*[^.;|]{0,90}\bfor\s+a\s+(?:period|term)\b|\b(?:contract|agreement)\b[^.;|]{0,30}\bcommenc\w*|^\s*(?:commencement\s+and\s+)?(?:duration|term|contract\s+period)\s*$|"
-                     r"time\s+within\s+which|completion\s+(?:date|period|time)|stipulated\s+period|duration\s+of|(?:initial|base)\s+period|(?:initial|base|licen[cs]e|lease)\s+term|substantially\s+complete", text, re.I)]
+                     r"time\s+within\s+which|completion\s+(?:date|period|time)|(?:end|expiry|expiration)\s+date|(?:project|works?|services?|overall|total|engagement|appointment|agreement|assignment)\s+(?:duration|period)|stipulated\s+period|duration\s+of|(?:initial|base)\s+period|(?:initial|base|licen[cs]e|lease)\s+term|substantially\s+complete", text, re.I)]
         if re.search(self._TOTAL + r"\s*$", lead, re.I) or (key[0] == "date" and re.search(r"\bdate\s+(?:of|for)\s+completion\b[^.;]{0,60}$", lead, re.I)):
             return 3
         # the name has to belong to the value: "the Completion Date, the Supplier shall give notice within seven days" names no period
         if named and (named[-1].end() > len(lead) or not re.search(r"\b(?:shall|must|will|may)\s+(?!be\b|commence|start|begin|run|last|cover|continu|remain|expire|end\b|extend|have|complete|not\s+exceed)", lead[named[-1].end():], re.I)
                       and len(lead) - named[-1].end() <= 150):
             return 3
-        if re.search(r"\b(?:tenderer|contractor|supplier|vendor|bidder|works?|project|services?)\b[^.]{0,60}\b(?:complet\w+|finish\w*|deliver\w*)|(?:operational|readiness)", text, re.I):
+        if re.search(r"\b(?:tenderer|contractor|supplier|vendor|bidder|works?|project|services?)\b[^.]{0,60}\b(?:complet\w+|finish\w*|deliver\w*)|\b(?:operational|readiness|ready|go(?:es)?[\s-]+live)\b|\b(?:engaged|appointed|retained|awarded)\b[^.;|]{0,90}\b(?:for|from|until|till)\b[^.;|]{0,40}$", text, re.I):
             return 2
         if s.block.above and re.search(r"duration|contract\s+(?:period|time|term)|completion", s.block.above[0], re.I):
             return 2
+        if re.search(r"\b(?:provid|perform|render|suppl|operat)\w*\b[^.;|]{0,60}\bservices?\b[^.;|]{0,60}\bfor\b[^.;|]{0,20}$", lead, re.I):
+            return 0 if self._ALREADY.search(lead) or re.search(r"\bfree\b|\bhave\s+(?:been\s+)?(?:provid|perform)", lead, re.I) else 2
         return 1 if re.search(r"complet|deliver|finish|set\s+up|install", text, re.I) else 0
 
     # . . 4 validity

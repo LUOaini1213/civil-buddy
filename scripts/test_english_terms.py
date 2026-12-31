@@ -407,6 +407,73 @@ class AfterTheFinalRun(unittest.TestCase):
         self.assertGreater(checked, 350)
 
 
+class AfterTheSecondRun(unittest.TestCase):
+    """The faults the second set of sealed files showed (README of the benchmark), by class, in invented words: other owners, other trades,
+    other layouts. Under each class stand texts that look like it and are not: they have to stay "not found", or must not be taken."""
+
+    def check(self, term, *cases):
+        for text, *values in cases:
+            with self.subTest(term=term, text=text):
+                self.assertEqual(values, shown(terms(*(text if isinstance(text, tuple) else (text,))), term))
+
+    def test_completion_as_a_quarter_a_month_or_the_end_of_a_year(self):
+        self.check("period",
+                   ("All cabling is to be finished by Q3 2027.", "Q3 2027"),
+                   ("Target completion of the fitting-out: 2Q 2028", "2Q 2028"),
+                   ("The project has to be completed before the end of 2027.", "the end of 2027"),
+                   ("The tiling must be fully completed and handed over by the last day of August 2027.", "the last day of August 2027"),
+                   ("The Contractor shall complete the entire works in the second half of 2028.", "second half of 2028"),
+                   ("Works to begin in Q2 2028, with completion targeted for Q4 2028.", "Q2 2028, with completion targeted for Q4 2028"),
+                   ("PROGRAMME\n| Activity | Date |\n| Award | January 2027 |\n| Start of works | February 2027 |\n| Completion of works | June 2027 |", "June 2027"),
+                   ("The Vendor is expected to deliver the campaign between 1 March 2028 and 30 April 2028.", "1 March 2028 and 30 April 2028"),
+                   ("Duration: Jan 2027 – Dec 2028", "Jan 2027 – Dec 2028"),
+                   ("The works shall be completed in two phases: Phase 1 by 30 June 2027; Phase 2 by 31 December 2027.", "30 June 2027", "31 December 2027"))
+        self.assertEqual(et.seasons("by Q3 2027")[0][2], et.seasons("the third (3rd) quarter of 2027")[0][2])           # the same time said twice is one value
+        self.assertEqual([], et.seasons("on 14 December 2027, December 14, 2027 or in the season 2027-2028"))
+
+    def test_a_time_to_begin_and_a_duty_that_outlives_the_contract_are_no_period(self):
+        self.check("period", *((text,) for text in (
+            "The contract is to commence within sixty (60) days of the letter of award.",
+            "Work under the Contract will begin not later than 30 days after the tender is accepted.",
+            "The Contractor shall mobilise within two (2) weeks of the award.",
+            "The Contractor shall keep all accounts of the project for a period of five (5) years after its completion.",
+            "The Consultant's obligation to keep papers starts on the day the Contract is made and runs for a period of seven (7) years following completion of the Services.",
+            "The Supplier's duty of confidence begins on the date of the Agreement and continues for a period of two (2) years.",
+            "Upon expiry of the Agreement, the Vendor shall for a period of 6 months not employ any staff of the Client.",
+            "Upon completion of the works the Contractor shall maintain the plants for a period of 6 months.",
+            "Records of the services shall be made available for a period of two years after final payment.",
+            "This non-disclosure agreement shall continue for a period of 3 years.",
+            "The Supplier shall deliver spare parts within 5 days of each order during the contract.",
+            "Tenderers must have completed at least one 2-year contract of a similar kind.",
+            "The project started in January 2024 and was completed by December 2025.",
+            "The office is closed from 24 December 2027 to 2 January 2028 and no works are allowed.",
+            "Comprehensive maintenance (5 years)",
+            "Provision of a warranty for a period of 12 months")))
+        self.check("period",            # beside such a clause the true one is still found
+                   (("The Contractor's duty of care for the records commences on the date of the Contract and continues for a period of 36 months after the contract ends.", "The Services are to be completed by 14 November 2027."), "14 November 2027"),
+                   ("The Contractor shall commence the Services within 7 days from the date of the Letter of Award and continue for a period of 12 months.", "12 months"),
+                   ("The Contractor shall start work within 14 days of the award and complete it within 16 weeks.", "16 weeks"))
+
+    def test_lengths_added_up_and_two_lengths(self):
+        self.check("period",
+                   ("The Contract Period shall be 2 + 1 + 1 years.", "2 + 1 + 1 years"),
+                   ("The Museum will appoint a security agency on a two-year contract (1 + 1 years) from January 2027.", "two-year contract (1 + 1 years) from January 2027"),
+                   ("| Proposed engagement | 24-month retainer |\n| First part | The initial engagement will be for 6 months |", "24-month", "6 months"),
+                   ("The guards are engaged on an 18-month agreement, the first 3 months being a trial.", "18-month"),
+                   ("The contract period is 2 years + 1 year option.", "2 years"),
+                   ("Delivery: 4 to 6 weeks after confirmation of order", "4 to 6 weeks"))
+        self.assertEqual([("month", 36.0)], [key for _a, _b, key in et.lengths("three-year scheme (1 + 2 years)")])
+
+    def test_the_period_in_the_title_of_the_tender(self):
+        self.check("period",
+                   ("TENDER FOR\nTHE PROVISION OF PEST CONTROL SERVICES AT FERN HALL\nFOR A PERIOD OF TWO (2) YEARS", "TWO (2) YEARS"),
+                   ("Invitation to Quote: Supply and delivery of cooked meals from 1 July 2027 to 30 June 2029 (with an option to extend for one year)", "1 July 2027 to 30 June 2029"),
+                   ("The Trust invites tenders for the hire of coaches for a period of 18 months from 1 June 2027.", "18 months from 1 June 2027"),
+                   ("Appointment of a caterer for the staff canteen (1 June 2027 to 31 May 2029)", "1 June 2027 to 31 May 2029"),
+                   ("| Contract Start Date | 1 April 2027 |\n| Contract End Date | 31 March 2029 |", "1 April 2027; 31 March 2029"))
+        self.check("period", ("Tender for the supply of 40 laptops with 3 years on-site support",), ("The Contractor shall take out insurance for a period of 18 months.",))
+
+
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""
 
