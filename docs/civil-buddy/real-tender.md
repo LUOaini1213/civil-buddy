@@ -256,7 +256,7 @@ What this test cannot show:
 - **AI agents wrote the answer keys**, before the run. **No person has checked them yet.** Some grades are kind: a stricter reader would count 37 or 35 of 52 as correct.
 - They are **not LTA tenders** and not from GeBIZ. Only one of the four is for building work.
 
-**After the second test** the program was changed again: the wrong contract periods, payment in a table, award criteria without weights, addresses and second briefings. There is no independent score of that version yet.
+**After the second test** the program was changed again: the wrong contract periods, payment in a table, award criteria without weights, addresses and second briefings. That version was scored once on eight more sealed tenders (31 December 2026, 239 pages): **86 of 104 answers correct, 2 wrong, 6 missed**; of the 59 terms these files state, 42 were found in full. On the same files the version before had 79, rules only, and the new one 82: the rework helped a little, the local model adds four.
 
 Every fault with its page, and the open cases, are in the [benchmark](../../test/benchmarks/english_terms/README.md).
 

@@ -43,7 +43,7 @@ sha256. The general tender reading of this project found 0 of 13 fields in the f
 
 Run on 2026-12-25 at commit 6628ded by `score.py --final`; the record is [final_run.json](final_run.json). This was the first independent score of this
 tool: 27 of 39. The reader was changed afterwards (see below): the numbers here are those of 6628ded, not of the present version. The version after those changes was scored on other files:
-41 of 52, with 3 wrong ([the second result](#the-second-result-four-more-sealed-real-tenders-scored-once)).
+41 of 52 with 3 wrong ([the second result](#the-second-result-four-more-sealed-real-tenders-scored-once)), then, after another rework, 86 of 104 with 2 wrong ([the third result](#the-third-result-eight-more-sealed-real-tenders-scored-once)).
 
 - **Three files, chosen by hand**, after a word search for six of the terms (closing date, contract period, security, damages, insurance, award criteria) had hits for at least five
   in each. Not a random sample. The owners are a museum and two charities, not the owner of the build files. They are **not LTA tenders** and not from GeBIZ.
@@ -218,7 +218,7 @@ The grades stay as the scorer gave them. These are the cases a person should dec
 
 ## After the second test
 
-The reader was changed again, by class, with tests in invented words. **There is no independent score of this version yet.** The seven files are in `known_files.json` now.
+The reader was changed again, by class, with tests in invented words. The score of this version on new files is [the third result](#the-third-result-eight-more-sealed-real-tenders-scored-once). The seven files are in `known_files.json` now.
 
 | Class | The rule now |
 | --- | --- |
@@ -236,6 +236,64 @@ The reader was changed again, by class, with tests in invented words. **There is
   Of 169 terms 4 still showed a value (before the changes 6, among them the two wrong periods): three times the conditions in a list of the tender documents, once a longer warranty for one item.
 - **46 whole made-up tenders** as plain text (`made_up/texts/`), 598 terms, two of them general provisions or work rules that state no term at all. They were written to find what the rules lose, and the rules were mended with them.
   The last twelve tenders had 125 of 156 terms right when they were read for the first time, with one wrong value. They have the same author as the rules, so a real tender may well do worse.
+
+## The third result: eight more sealed real tenders, scored once
+
+Run on 2026-12-31 by `score.py --final` at working commit e83b0bb, the version described just above. The record is in [final_run.json](final_run.json) under `later`.
+
+**86 of 104 answers correct (83%), 2 wrong, 6 missed.** 95% interval 74% to 89%. Of the 59 terms the documents state, 42 were found in full (71%, interval 58% to 82%), 10 in part, 1 wrong, 6 missed. The other wrong
+value was given for a term that is not stated; the remaining 44 answers are right "not found".
+
+| Default setting (rules, then gemma3:4b) | pages | right | partly | wrong | right "not found" | missed | seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [Singapore Aquatics](https://www.sgaquatics.org.sg/app/uploads/2026/06/20260519-ITT-Queesntown-Published.pdf) (diving equipment, supply and installation) | 25 | 8 | 0 | 0 | 5 | 0 | 57.5 |
+| [ICEX, Spain's trade office in Singapore](https://www.icex.es/content/dam/icex/centros/singapur/perfil-contratante/2026/licitacion-contratacion-servicios-construccion-pabellon-espana-siww-2026/briefing-siww-2026.pdf) (building a fair pavilion) | 24 | 4 | 1 | 1 | 5 | 2 | 77.2 |
+| [St. Joseph's Institution](https://tenders.sji.edu.sg/tenders), Annex A (landscape services) | 49 | 5 | 2 | 1 | 5 | 0 | 46.6 |
+| [Tower Transit Singapore](https://www.towertransit.sg/tenders/tts-itt-2021-0002) (vehicle recovery at two bus depots, 2021) | 49 | 8 | 1 | 0 | 3 | 1 | 56.4 |
+| [Singapore Shooting Association](https://singaporeshooting.org/wp-content/uploads/2026/09/SSA-Part-1-Instructions-to-Tenderers_2026-01-1.pdf), Part 1 only (guards) | 14 | 2 | 1 | 0 | 9 | 1 | 63.3 |
+| [Singapore Council of Women's Organisations](https://www.scwo.org.sg/pdf/scwo-tender-doc-provision-research-services-15-jul-2026.pdf) (research) | 16 | 3 | 2 | 0 | 6 | 2 | 30.3 |
+| [Arts House Limited](https://artshousegroup.sg/images/about/tenders/2026/sifa-2027-festival-village-rfp-packet.pdf) (festival village) | 34 | 6 | 3 | 0 | 4 | 0 | 29.6 |
+| [Lifelong Learning Singapore](https://www.lifelonglearningsg.org/tender-notices), conditions of contract only (software) | 28 | 6 | 0 | 0 | 7 | 0 | 59.4 |
+| **All** | 239 | **42** | **10** | **2** | **44** | **6** | 420.3 |
+| Second, for comparison: rules only | 239 | 38 | 10 | 2 | 44 | 10 | 271.9 |
+
+### Did the rework help?
+
+A little. The reader of the second test was run on the same eight files afterwards, rules only:
+
+| Rules only, same eight files | right | partly | wrong | right "not found" | missed | correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| before (269c7ac) | 34 | 9 | 1 | 45 | 15 | 79 of 104 |
+| after (e83b0bb) | 38 | 10 | 2 | 44 | 10 | 82 of 104 |
+
+Four terms were gained (two contract periods, award criteria, conditions), one was lost to a new wrong value. On the seven files it was mended with, the same rework went from 75 to 91 of 91, rules only. **What a rule learns from one tender
+carries over to the next only in part.** The local model adds four more on these files (82 to 86), and none of its four answers was wrong.
+
+### How it was done
+
+- The files were taken in an order written down before any was opened, works first, until eight counted: complete, English, text layer, 10 to 150 pages, one per owner, no owner used before, open on the owner's own page.
+  Five were opened and did not count (2, 6, 7 and 8 pages, and one of 230). Two owners have an older works file that was taken instead of the newest; this too was decided before opening. In a set of several files only the longest with instructions or conditions
+  was read, so for two owners most terms are rightly "not found". That makes the count of correct answers kinder than the 42 of 59.
+- Four AI agents wrote the answer keys without seeing the reader; two others read all files first and then compared. Six points were changed, all before the run. **No person has checked the keys.** The keys, the rule and the open cases are kept outside the repository.
+- The number of seconds of the first file under "rules only" was three building plans without any text. They are not walked any more (44 seconds, now 4, same values). That is the only change after the run.
+
+### Every term that is not right
+
+| File | Term | Grade | What was lost |
+| --- | --- | --- | --- |
+| ICEX | payment | wrong | "following submission of the invoice" without the 30 days |
+| SJI | briefing | wrong | a day on which the old contractor leaves, taken for a site visit |
+| ICEX | period, damages | missed | "12 hours before the opening"; penalties of 4% and 10% for each hour |
+| TTS | damages | missed | 10% for every 15 minutes, in a table |
+| SSA | closing | missed | date and time in a table whose columns the text layer mixes |
+| SCWO | payment, conditions | missed | "tied to deliverables"; the owner's terms without a title |
+| ICEX, SJI | award criteria | partly | the names of the criteria beside their points |
+| AHL | payment | partly | the shares of four stages; only the 30 days are shown |
+| AHL, SCWO | briefing | partly | that it is held online |
+| AHL | period | partly | "or completion, whichever is earlier" |
+| SJI | insurance | partly | the contractor's equipment |
+| TTS, SCWO | submission | partly | a second value that does not belong there; an e-mail address |
+| SSA | conditions | partly | a second name beside the right one |
 
 ## The local model
 
