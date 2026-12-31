@@ -452,13 +452,14 @@ def _sentences(blocks: Sequence[Block]) -> List[Sentence]:
                         before = piece
             continue
         pieces = _cut(block.text)
-        label, before = "", ""
+        label, before, carried = "", "", ""
         for number, piece in enumerate(pieces):
             bare = _NUMBERED.sub("", piece).strip()
             if number <= 1 and len(bare) <= 60 and len(bare.split()) <= 7 and bare.endswith(".") and len(pieces) > number + 1 and not re.search(r"\d", bare):
                 label = bare.rstrip(".")
             run_in = re.match(r"([A-Z][A-Za-z ,'’/&()-]{3,60}?)\s*[:–]\s", bare)
-            out.append(Sentence(piece, block, run_in.group(1) if run_in else label, before, len(out)))
+            carried = run_in.group(1) if run_in else carried if before.endswith(";") else ""        # "Insurance: public liability ...; all risks": both are insurance
+            out.append(Sentence(piece, block, carried or label, before, len(out)))
             before = piece
     return out
 
@@ -633,7 +634,7 @@ class Finder:
                  r"on\s+or\s+before|\bbefore\b|\buntil\b|\bby\b|up\s?to|submission\s+(?:date|time)|submit")
     _CLOSE_NAMED = _rx(rf"clos(?:e|es|ing)\s+(?:date|time|on|at|of(?!\s+(?:business|play|day)))|(?:must|shall|will)\s+(?:be\s+)?closed?\b|{_OFFER}\s+(?:shall\s+|will\s+)?clos(?:e|es|ing)\b|closing|(?:deadline|due\s+date|last\s+(?:date|day|time)|latest\s+(?:date|time)|time\s+and\s+date)[^.|]{{0,40}}"
                        rf"(?:submi|recei|return|lodg|{_OFFER}|proposal)|{_OFFER}\s+(?:submission\s+)?(?:due|deadline|return)|submission\s+(?:deadline|date|time)|return\s+date|{_OFFER}\s+(?:is|are|must\s+be|shall\s+be)\s+due|"
-                       rf"(?:{_OFFER}|envelopes?)[^.|]{{0,160}}\b(?:received|returned|submitted|deposited|delivered|lodged|reach|uploaded|placed|handed|dropped|sent|addressed|posted|e-?mailed)\b|(?:hand\s+in|submit|deposit|deliver|lodge|upload|send|return|let\s+us\s+have|forward)[^.|]{{0,60}}{_OFFER}|date\s+and\s+time\s+(?:of|for)\s+submission|submission\s+of\s+(?:the\s+)?{_OFFER}\b[^.;]{{0,140}}\b(?:by|before|than)\b|{_OFFER}\b(?:[^.|]|\.(?=\w)){{0,120}}\bbe\s+in\s+(?:by|before)\b")
+                       rf"(?:{_OFFER}|envelopes?)[^.|]{{0,160}}\b(?:received|returned|submitted|deposited|delivered|lodged|reach|uploaded|placed|handed|dropped|sent|addressed|posted|e-?mailed)\b|(?:hand\s+in|submit|deposit|deliver|lodge|upload|send|return|let\s+us\s+have|forward)[^.|]{{0,60}}{_OFFER}|date\s+and\s+time\s+(?:of|for)\s+submission|submission\s+of\s+(?:the\s+)?{_OFFER}\b[^.;]{{0,140}}\b(?:by|before|than)\b|{_OFFER}\b(?:[^.|]|\.(?=\w)){{0,120}}\bbe\s+in\s+(?:by|before)\b|{_OFFER}\b[^.|]{{0,60}}\baccepted\s+(?:until|till|up\s+to)\b")
     _CLOSE_HARD = _rx(rf"{_OFFER}\s+(?:is|are|must\s+be|shall\s+be)\s+due|{_OFFER}\s+(?:shall\s+|will\s+)?clos(?:e|es|ing)\b|closing\s+(?:date|time)|(?:deadline|due\s+date|last\s+(?:date|day|time))[^.|]{{0,40}}(?:submi|recei|return|lodg|{_OFFER})")
     _NOT_CLOSE = _rx(r"\b(?:open(?:ing|ed)\b(?!\s+for)|briefing|show-?round|site\s+(?:visit|walk|inspection)|conference|meeting|publi(?:c|sh)\w*|issued?|award|commence\w*|start\w*|collect\w*|purchase\w*|"
                      r"complet\w*(?!\s+(?:tender|bid|offer|proposal|quotation|set|document)\w*)|deliver(?:y|ed)\s+(?:of|and|by)|valid|dated|download\w*|available|supersed\w*|cancel\w*|warrant\w*|period\s+of\s+performance|samples?|present(?:ation)?|interview\w*)\b")
@@ -683,7 +684,7 @@ class Finder:
     # . . 2 submission
 
     _PORTALS = r"sesami|ariba|tenderboard|sam\.gov|piee|planetbids|bonfire|bidnet|demandstar|merx|austender|proactis|in-tend|procontract|jaggaer|bravosolution"
-    _HAND_IN = _rx(rf"(?:submi(?:t|tted|ssions?)|deposit(?:ed)?|deliver(?:ed)?|upload(?:ed)?|hand(?:ed)?\s+in(?:to)?|return(?:ed)?|sen[dt]|lodg(?:e|ed)|plac(?:e|ed)|forward(?:ed)?|address(?!\s*\(es\))(?:ed)?|receiv(?:e|ed)|reach|drop(?:ped)?|email(?:ed)?|e-mailed)\b")
+    _HAND_IN = _rx(rf"(?:submi(?:t|tted|ssions?)|deposit(?:ed)?|deliver(?:ed)?|upload(?:ed)?|hand(?:ed)?\s+in(?:to)?|return(?:ed)?|sen[dt]|lodg(?:e|ed)|plac(?:e|ed)|forward(?:ed)?|address(?!\s*\(es\))(?:ed)?|receiv(?:e|ed)|reach|drop(?:ped)?|put\s+in(?:to)?|accepted(?=\s+(?:until|till|at|via|through)\b)|email(?:ed)?|e-mailed)\b")
     _PLACE = _rx(r"(?:the\s+)?(?-i:(?:[A-Z][\w'’&-]*\s+){0,3})(?:tender|quotation|bid|proposal)s?\s+(?:(?:submission|deposit|collection|drop(?:[\s-]?(?:in|off))?)\s+)?box(?:\s+(?:no\.?\s*)?(?:\d+|(?-i:[A-Z]))\b)?(?:\s+(?:is|are|which\s+is)\s+(?:located|situated|placed))?|"
                  r"(?:the\s+)?(?-i:(?:[A-Z][\w'’&.-]*\s+){0,4})(?:(?:online|electronic|web|vendor|supplier|tender(?:ing)?|procurement|bidding|e-?\w+)\s+){0,3}portal\b|gebiz\b|"
                  rf"\b(?:{_PORTALS})\b|"
@@ -836,11 +837,11 @@ class Finder:
     _TERM_NOUN = r"(?:(?:fixed|firm|renewable|initial|period|service|services|maintenance|supply|consultancy|framework|retainer|term|rolling)[\s-]+){0,2}(?:contract|agreement|appointment|retainer|engagement|framework|licen[cs]e|lease|tenancy|concession|term)\b"
     _PERIOD = _rx(r"contract(?:ual)?\s+(?:period|term|duration|time)|(?:period|term|duration)\s+of\s+(?:the\s+|this\s+)?(?:contract|agreement|performance|completion|services?|works?|project|appointment|engagement|hire|rental|lease|licen[cs]e|tenancy|assignment)|period\s+of\s+performance|"
                   r"time\s+(?:for|of|within\s+which)[^.|]{0,40}complet\w*|complet\w+\s+(?:date|period|time|by\b)|(?:stipulated|construction|delivery|completion|works|initial|rental|hire|lease|services?|project|engagement|appointment|agreement|assignment)\s+(?:period|duration)|(?:initial|base|licen[cs]e|lease)\s+term|"
-                  r"(?:contract|agreement|appointment|engagement|services?|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?|(?:shall\s+|will\s+)?remains?\s+in\s+force)\s+(?:for|from)|(?:shall\s+|will\s+)?lasts?\b)|(?:years?|months?)[\s-]+" + _TERM_NOUN + r"|(?:contract|agreement|services?)\b[^.;|]{0,30}\bcommenc\w*[^.;|]{0,60}\b(?:expir|end|terminat)\w*|commenc\w+[^.|]{0,80}\bfor\s+a\s+(?:period|term)|lead\s+time|\b(?:contract|agreement|licen[cs]e|lease|tenancy)\s+for\s+(?:a\s+(?:period|term)\s+of\s+)?(?=[\w(+ )-]{1,30}\b(?:months?|years?)\b)|"
-                  r"(?:contract|agreement|project|services?|works?|lease|tenancy|licen[cs]e|hire)\s+(?:end|expiry|expiration|finish)\s+date|\b(?:expected|target(?:ed)?|planned|estimated|required|scheduled|final|practical|substantial|overall)\s+completion\b|\bcompletion\s*[:|]|\b(?:expected|estimated|planned|scheduled|intended|required)\s+to\s+(?:last|run|take)\b|\bcompletion\s+(?:is\s+)?(?:targeted|planned|scheduled|expected|due)\b|^\W*(?:[\w.]+\s+)?(?:duration|contract|appointment|engagement|services?)\s*[:|–-]|(?:come|take|enter)s?\s+(?:into\s+)?(?:force|effect)\b[^.;|]{0,80}\b(?:until|for|to)\b|"
+                  r"(?:contract|agreement|appointment|engagement|services?|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?|(?:shall\s+|will\s+)?remains?\s+in\s+force)\s+(?:for|from)|(?:shall\s+|will\s+)?lasts?\b)|(?:years?|months?)[\s-]+" + _TERM_NOUN + r"|(?:contract|agreement|services?)\b[^.;|]{0,50}\b(?:commenc|start|begin)\w*[^.;|]{0,60}\b(?:expir|end|terminat)\w*|commenc\w+[^.|]{0,80}\bfor\s+a\s+(?:period|term)|lead\s+time|\b(?:contract|agreement|licen[cs]e|lease|tenancy)\s+for\s+(?:a\s+(?:period|term)\s+of\s+)?(?=[\w(+ )-]{1,30}\b(?:months?|years?)\b)|"
+                  r"(?:contract|agreement|project|services?|works?|lease|tenancy|licen[cs]e|hire)\s+(?:end|expiry|expiration|finish)\s+date|\b(?:expected|target(?:ed)?|planned|estimated|required|scheduled|final|practical|substantial|overall)\s+completion\b|\bcompletion\s*[:|]|\b(?:(?:expected|estimated|planned|scheduled|intended|required)\s+to|should|shall|must|will|may)\s+(?:not\s+)?(?:last|run|take)\b|\bcompletion\s+(?:is\s+)?(?:targeted|planned|scheduled|expected|due)\b|^\W*(?:[\w.]+\s+)?(?:duration|contract|appointment|engagement|services?)\s*[:|–-]|(?:come|take|enter)s?\s+(?:into\s+)?(?:force|effect)\b[^.;|]{0,80}\b(?:until|for|to)\b|"
                   r"\b(?:provid|perform|render|suppl|operat)\w*\s+(?:the\s+|all\s+|its\s+)?(?:[\w-]+\s+){0,3}?services?\b[^.;|]{0,60}\bfor\s+(?:a\s+(?:period|term)\s+of\s+)?(?=[\w(+ )-]{1,30}\b(?:months?|years?)\b)|"
                   r"(?:complet\w+|deliver\w*|finish\w*|supplied|install\w*|set\s+up|carried\s+out|operational|readiness|ready|hand\w*\s*over|go(?:es)?[\s-]+live)\b[^.|]{0,200}?\b(?:by|within|in|not\s+later\s+than|no\s+later\s+than|on\s+or\s+before|before)\b|"
-                  r"\b(?:complet\w+|finish\w*|carried\s+out|deliver\w*)\b[^.;|]{0,90}\b(?:from|between)\b|\b(?:engaged|appoint(?:ed)?|retained|awarded)\b[^.;|]{0,160}\b(?:for|from|until|till)\b|^\W*(?:[\w.]+\s+)?(?:delivery|completion|installation)(?:\s+(?:time|and\s+installation))?\s*[:|]")
+                  r"\b(?:complet\w+|finish\w*|carried\s+out|deliver\w*)\b[^.;|]{0,90}\b(?:from|between)\b|\b(?:works?|services?|project|job)\b[^.;|]{0,80}\bdone\s+(?:by|before|within|not\s+later)\b|\b(?:engaged|appoint(?:ed)?|retained|awarded)\b[^.;|]{0,160}\b(?:for|from|until|till)\b|^\W*(?:[\w.]+\s+)?(?:delivery|completion|installation)(?:\s+(?:time|and\s+installation))?\s*[:|]")
     #: the title of the tender: "Provision of cleaning services for a period of two years", "invites tenders for the hire of coaches from ... to ..."
     _OBJECT = r"(?:provision|supply|appointment|engagement|hire|hiring|rental|leas(?:e|ing)|operation|management|maintenance|servicing|design|construction|procurement|outsourcing|licen[cs]e|term\s+contract)"
     _TITLE = _rx(rf"(?:^\W*(?:[\w./()&-]+[\s:]+){{0,5}}?(?:{_OFFER}|invitation|ITT|ITQ|RFP|RFQ|{_OBJECT})\b|\binvit\w+\b[^.;|]{{0,90}}?\b{_OFFER}\b)(?<!\bour)[^.;|]*$")
@@ -851,9 +852,13 @@ class Finder:
     _ONCE_OVER = _rx(r"\b(?:after|following|upon|from|on)\s+(?:the\s+)?(?:(?:satisfactory|practical|substantial|final|early)\s+)?(?:completion|expiry|expiration|termination|end)\b[^.;|]{0,90}\bfor\s+(?:a|an|the)?\s*(?:(?:further|minimum|additional)\s+)?(?:(?:period|term)\s+of\s+)?(?:not\s+less\s+than\s+|at\s+least\s+)?$")
     #: the time in which it has to begin: "will commence within ninety (90) days of ..."
     _TO_BEGIN = _rx(r"\b(?:commenc|start|begin|began|mobili[sz]|possession|deploy)\w*\b((?:(?!\b(?:complet|finish|expir|for\s+a)\w*)[^.;|]){0,90}?)\b(?:within|in|after|by|latest|(?:not|no)\s+(?:later|more)\s+than)\s+(?:(?:a\s+(?:period|maximum)\s+of|the\s+first|the\s+next|the|about|approximately|at\s+most)\s+)*$")
+    _FROM_DAY = re.compile(rf"\bfor\s+(?:an?\s+)?(?:(?:initial\s+)?(?:period|term)\s+of\s+)?{_N}(?:\s*\([^)]*\))?[\s-]*(?:months?|years?)\W+(?:starting|commencing|beginning|from|effective|with\s+effect\s+from|w\.?e\.?f\.?)\s+(?:on\s+|from\s+)?(?:{re.sub(r'[?]P<[a-z0-9]+>', '?:', DATE.pattern)}|(?:the\s+)?{_MONTH}\s*20\d\d)", re.I)
+    _FIXED_PRICE = _rx(r"\b(?:prices?|rates?|fees?|costs?|premiums?)\b[^.;|]{0,40}\b(?:fixed|firm|unchanged|held|hold|valid|remain\w*)\b")
     #: a duty with a time of its own: keeping records, secrets, not hiring each other's staff
     _DUTY = _rx(r"\b(?:obligations?\s+(?:to|of|under\s+this\s+(?:clause|section|article|paragraph))|dut(?:y|ies)\s+(?:to|of)|confiden\w+|non-?disclosure|non-?solicit\w*|liable|liabilit(?:y|ies)|records?|books|accounts|archiv\w*|retain(?:s|ed)?|preserv\w*|surviv\w*|access\s+to|indemnif\w*|"
                 r"not\s+(?:\w+\s+)?(?:employ|engage|solicit|disclose|compete|entice)\w*)\b(?![^.;]*\bcontract\s+(?:period|term|duration)\s+(?:of|is|shall\s+be|:))")
+    #: what a person must already have: "drivers shall have held a licence for at least two years"
+    _QUALIFIED = _rx(r"\b(?:have|has|having|hold(?:s|ing)?|held|possess\w*|with)\b[^.;|]{0,80}\b(?:at\s+least|(?:a\s+)?minimum(?:\s+of)?|not\s+less\s+than|more\s+than)\s+$")
     _ALREADY = _rx(r"\b(?:at\s+least|minimum(?:\s+of)?|previous\w*|past|similar|held|completed|track\s+record|experience|proven)\b[^.;|]{0,50}$")
     _UNTIL = re.compile(r"\W*(?:\([^)]{0,30}\)\s*)?(?:to|until|till|through|(?:and|with|for|,)\s+(?:(?:is|are|shall|will|must|to|for)\b(?:\s+|(?=,)))*(?:,[^,;.]{0,60},\s*)?(?:be\s+)?(?:fully\s+)?(?:end\w*|expir\w*|conclud\w*|finish\w*|terminat\w*|complet\w*|(?:run\w*|continu\w*|remain\w*)(?:\s+in\s+(?:force|effect))?\s+(?:to|until|till))"
                         r"(?:\s+(?:is\s+)?(?:targeted|expected|planned|scheduled|due))?(?:\s+(?:on\s+or\s+before|on|in|by|before|for|at|latest|no\s+later\s+than|not\s+later\s+than))?|[-–])\W*(?:and\s+including\s+)?(?:the\s+)?(?:end\s+of\s+)?(?:the\s+)?", re.I)
@@ -863,7 +868,7 @@ class Finder:
     #: words of _NOT_PERIOD that say nothing against a contract period: "valid from ...", "from the date of the letter of award and ..."
     _HARMLESS = _rx(r"\b(?:contract|agreement|licen[cs]e|appointment)\s+(?:(?:is|shall\s+be|will\s+be|remains?)\s+)?valid\b|\bletter\s+of\s+(?:acceptance|award)(?=\s*,?\s+(?:and|for|to|until|till)\b)")
     #: counted from something that happens again and again: a duty of every day, not the contract
-    _EACH_TIME = _rx(r"^\s*(?:of|from|after|upon|following)\s+(?:the\s+|a\s+)?(?:(?:date|receipt|day)\s+of\s+(?:the\s+|a\s+)?)?(?:each|every|any\b|such|being|receiving|requests?|notif\w*|notice(?!\s+to\s+proceed)|instruct\w*|reports?|complaints?|calls?)\b")
+    _EACH_TIME = _rx(r"^\s*(?:of|from|after|upon|following)\s+(?:the\s+|a\s+)?(?:(?:date|receipt|day)\s+of\s+(?:the\s+|a\s+)?)?(?:each|every|any\b|an\s+(?:order|instruction|enquiry|incident)|such|being|receiving|requests?|notif\w*|notice(?!\s+to\s+proceed)|instruct\w*|reports?|complaints?|calls?)\b")
     #: the row of a time table in which the work is done: "Completion of works | June 2027", "Handover | 30 June 2027"
     _DONE_ROW = _rx(r"^\W*(?:[\dA-Za-z]{1,3}[.)]\s+)?(?:(?:expected|target(?:ed)?|planned|estimated|final|practical|overall|full|project|works?|contract|date\s+(?:of|for))\s+){0,3}(?:complet(?:ion|e)|hand(?:ing)?[\s-]?over|end)\b(?:\s+(?:date|(?:of|and\s+hand(?:ing)?[\s-]?over)\b(?:\s+(?:of|all|the|whole|entire))*(?:\s+(?:works?|project|contract|services?|installation|construction|renovation|hand(?:ing)?[\s-]?over|sites?|premises|to\b[\w\s]*))*))?\W*$")
     _TOTAL = r"(?:total|overall)\s+(?:(?:contract|project|construction|completion|works?)\s+)?(?:period|duration)\s+(?:shall\s+be|will\s+be|is|:)"
@@ -880,8 +885,11 @@ class Finder:
             if s.before.endswith(";") and not s.block.cells and len(s.before) + len(s.text) <= 500 and self._PERIOD.search(s.before) and not self._PERIOD.search(s.text):
                 s = Sentence(f"{s.before} {s.text}", s.block, s.label, "", s.index)         # "completed in two phases: Phase 1 by ...; Phase 2 by ..."
             title = self._title(at, s)
+            begins = self._FROM_DAY.search(s.text)
+            if begins and (self._FIXED_PRICE.search(s.text) or re.search(r"\b(?:was|were|has\s+been|had\s+been|have\s+been)\b", s.text[:begins.start()], re.I)):
+                begins = None
             row = bool(s.block.cells and self._DONE_ROW.search(s.label))
-            level = 2 if self._PERIOD.search(s.text) or re.search(self._TOTAL, s.text, re.I) or title or row else 1 if self._PERIOD.search(s.label) or (s.block.above and re.search(
+            level = 2 if self._PERIOD.search(s.text) or re.search(self._TOTAL, s.text, re.I) or title or row or begins else 1 if self._PERIOD.search(s.label) or (s.block.above and re.search(
                 r"contract\s+(?:period|term|time|duration)|^\W*(?:[\dA-Z.]+\s+)?(?:duration|completion|contract\s+time)\b", s.block.above[0], re.I)) else 0
             if not level:
                 continue
@@ -907,10 +915,12 @@ class Finder:
                         continue
                 elif _EXPERIENCE.search(near) or re.match(r"\s*(?:['’]|of\s+experience|prior|before\s+the|written|notice)", tail, re.I):
                     continue
-                elif self._AFTER_END.search(tail) or self._ONCE_OVER.search(lead) or self._TO_BEGIN.search(lead) or self._DUTY.search(lead) or self._EACH_TIME.search(tail) or re.search(
+                elif self._QUALIFIED.search(lead) or self._AFTER_END.search(tail) or self._ONCE_OVER.search(lead) or self._TO_BEGIN.search(lead) or self._DUTY.search(lead) or self._EACH_TIME.search(tail) or re.search(
                         r"\b(?:for|of|in|on)\s+(?:each|every)\b|\b(?:each|every)\s+[\w-]+(?:\s+[\w-]+)?\s+(?:shall|must|will|is|has|takes?)\b", lead[-120:], re.I):
                     continue
                 rank = self._period_rank(s, lead, key, s.text[start:end], tail, title, row)
+                if begins and not rank and begins.start() <= start < begins.end():
+                    rank = 2                        # "for 1 year starting 1 October 2029", whoever says it
                 plain = rank == 3
                 if (not (title and plain) and self._NOT_PERIOD.search(near[-60:])) or (self._NOT_PERIOD.search(s.label) and not plain) or (not plain and s.block.above and re.search(
                         r"warrant|defect|payment|insurance|validity|test|training|briefing|evaluation|maintenance", s.block.above[0], re.I)):
@@ -1009,16 +1019,16 @@ class Finder:
             r"contract(?:ual)?\s+(?:period|term|duration)\b[^|]*\b(?:shall|must|will|may)\s+(?!be\b|commence|start|begin|run|last|cover|continu|remain|expire|end\b|extend\s+(?:to|over|for)|have)", lead, re.I)
         if inside and not re.search(r"\b(?:period|term|duration)\s*(?:of|is|:)\s*(?:the\s+)?$", lead, re.I):    # but "within the contract period of 24 months"
             return 0
-        named = [m for m in re.finditer(r"contract(?:ual)?\s+(?:period|term|duration|time)|(?:rental|hire|lease)\s+period|period\s+of\s+(?:performance|completion|the\s+contract)|(?:contract|agreement|appointment|engagement|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?)\s+for|(?:shall\s+|will\s+)?lasts?\b)|time\s+(?:for|of)\s+completion|"
+        named = [m for m in re.finditer(r"contract(?:ual)?\s+(?:period|term|duration|time)|(?:rental|hire|lease)\s+period|period\s+of\s+(?:performance|completion|the\s+contract)|(?:contract|agreement|appointment|engagement|licen[cs]e|lease|tenancy|concession)\s+(?:(?:is|shall\s+be|will\s+be|(?:shall\s+|will\s+)?runs?|(?:shall\s+|will\s+)?continues?)\s+for|(?:shall\s+|will\s+)?lasts?\b)|time\s+(?:for|of)\s+completion|\b(?:contract|agreement|appointment|licen[cs]e|lease)\b[^.;|]{0,120}\bremains?\s+in\s+(?:force|effect)\s+for|"
                      r"commenc\w*[^.;|]{0,90}\bfor\s+a\s+(?:period|term)\b|\b(?:contract|agreement)\b[^.;|]{0,30}\bcommenc\w*|^\s*(?:commencement\s+and\s+)?(?:duration|term|contract\s+period)\s*$|"
-                     r"time\s+within\s+which|completion\s+(?:date|period|time)|(?:end|expiry|expiration)\s+date|(?:project|works?|services?|overall|total|engagement|appointment|agreement|assignment)\s+(?:duration|period)|stipulated\s+period|duration\s+of|(?:initial|base)\s+period|(?:initial|base|licen[cs]e|lease)\s+term|substantially\s+complete|\b(?:contract|agreement|licen[cs]e|lease|tenancy)\s+for\b|\b(?:contract|project|works?|assignment|services?|study|engagement|consultancy)\b[^.;|]{0,40}\b(?:expected|estimated|planned|scheduled|intended|required)\s+to\s+(?:last|run|take)\b", text, re.I)]
+                     r"time\s+within\s+which|completion\s+(?:date|period|time)|(?:end|expiry|expiration)\s+date|(?:project|works?|services?|overall|total|engagement|appointment|agreement|assignment)\s+(?:duration|period)|stipulated\s+period|duration\s+of|(?:initial|base)\s+period|(?:initial|base|licen[cs]e|lease)\s+term|substantially\s+complete|\b(?:contract|agreement|licen[cs]e|lease|tenancy)\s+for\b|\b(?:contract|project|works?|assignment|services?|study|engagement|consultancy)\b[^.;|]{0,40}\b(?:(?:expected|estimated|planned|scheduled|intended|required)\s+to|should|shall|must|will|may)\s+(?:not\s+)?(?:last|run|take)\b", text, re.I)]
         if re.search(self._TOTAL + r"\s*$", lead, re.I) or (key[0] == "date" and re.search(r"\bdate\s+(?:of|for)\s+completion\b[^.;]{0,60}$", lead, re.I)):
             return 3
         # the name has to belong to the value: "the Completion Date, the Supplier shall give notice within seven days" names no period
         if named and (named[-1].end() > len(lead) or not re.search(r"\b(?:shall|must|will|may)\s+(?!be\b|commence|start|begin|run|last|cover|continu|remain|expire|end\b|extend|have|complete|not\s+exceed)", lead[named[-1].end():], re.I)
                       and len(lead) - named[-1].end() <= 150):
             return 3
-        if re.search(r"\b(?:tenderer|contractor|supplier|vendor|bidder|works?|project|services?)\b[^.]{0,60}\b(?:complet\w+|finish\w*|deliver\w*)|\b(?:operational|readiness|ready|go(?:es)?[\s-]+live)\b|\b(?:engaged|appointed|retained|awarded)\b[^.;|]{0,90}\b(?:for|from|until|till)\b[^.;|]{0,40}$", text, re.I):
+        if re.search(r"\b(?:tenderer|contractor|supplier|vendor|bidder|works?|project|services?)\b[^.]{0,60}\b(?:complet\w+|finish\w*|deliver\w*|done\s+(?:by|before|within|not))|\b(?:operational|readiness|ready|go(?:es)?[\s-]+live)\b|\b(?:engaged|appointed|retained|awarded)\b[^.;|]{0,90}\b(?:for|from|until|till)\b[^.;|]{0,40}$", text, re.I):
             return 2
         if s.block.above and re.search(r"duration|contract\s+(?:period|time|term)|completion", s.block.above[0], re.I):
             return 2
@@ -1028,7 +1038,7 @@ class Finder:
 
     # . . 4 validity
 
-    _VALID = _rx(rf"(?:{_OFFER}|prices?|rates)\b[^.|]{{0,140}}\b(?:valid(?:ity)?|(?:remain|stay)s?\s+open|open\s+for\s+(?:acceptance|consideration)|hold\s+good|held\s+firm|firm\b|binding|irrevocable|binds|withdrawn|withdraw)|"
+    _VALID = _rx(rf"(?:{_OFFER}|prices?|rates)\b[^.|]{{0,140}}\b(?:valid(?:ity)?|(?:remain|stay)s?\s+open|open\s+for\s+(?:acceptance|consideration)|hold\s+good|(?:held|kept)\s+(?:firm|open|for)\b|firm\b|binding|irrevocable|binds|withdrawn|withdraw)|"
                  rf"valid(?:ity)?\s*(?:period)?\s*(?:of|for)?\s*(?:the\s+)?{_OFFER}|{_OFFER}\s+validity|validity\s+of\s+(?:\w+\s+){{0,2}}{_OFFER}|period\s+of\s+validity|validity\s+period|acceptance\s+period|hold\s+the\s+prices|withdraw[^.|]{{0,80}}{_OFFER}|"
                  rf"open\s+for\s+(?:acceptance|consideration)")
     _NOT_VALID = _rx(r"\b(?:guarantee|bond|insurance|polic(?:y|ies)|certificat\w*|licen[cs]e\w*|permit\w*|registration|warranty|security|bizsafe|optional\s+items?)\b")
@@ -1068,7 +1078,7 @@ class Finder:
 
     _BID_BOND = _rx(r"tender\s+(?:deposit|bond|security|guarantee)|(?:bid(?:ding)?|bidder'?s?|proposal|quotation)\s+(?:deposit|bond|security|guarantee|guaranty|surety)|earnest\s+money(?:\s+deposit)?|\bEMD\b|bid-securing|"
                     r"deposit\b[^.;]{0,70}?\b(?:with|alongside|accompan\w+)\s+(?:(?:the|its|their|your|each|every)\s+)?(?:\w+\s+)?(?:tender|bid|offer|quotation)\b(?!\s+(?:award|accept))")
-    _WIN_BOND = _rx(r"performance\s+(?:bond|security|guarantee|guaranty|deposit|and\s+payment\s+bonds?|or\s+payment\s+bonds?)|security\s+deposit|(?:surety|contract|completion)\s+bond|banker'?s?\s+guarantee|bank\s+guarantee|on-demand\s+bond|deposit\b[^.;|]{0,70}\bas\s+(?:a\s+)?security\b(?![^.;|]*\b(?:tender|bid)\b)|security\s+for\s+(?:the\s+|its\s+|his\s+)?(?:due\s+|proper\s+)?performance")
+    _WIN_BOND = _rx(r"performance\s+(?:bond|security|guarantee|guaranty|deposit|and\s+payment\s+bonds?|or\s+payment\s+bonds?)|security\s+deposit|(?:surety|contract|completion)\s+bond|banker'?s?\s+guarantee|bank\s+guarantee|on-demand\s+bond|deposit\b[^.;|]{0,70}\bas\s+(?:a\s+)?security\b(?![^.;|]*\b(?:tender|bid)\b)|deposit\b[^.;|]{0,60}\b(?:successful|winning|awarded)\s+(?:vendor|tenderer|bidder|contractor|supplier)\b|security\s+for\s+(?:the\s+|its\s+|his\s+)?(?:due\s+|proper\s+)?performance")
 
     def _sums(self, anchor: "re.Pattern[str]", other: "re.Pattern[str]") -> List[Found]:
         out = []
@@ -1112,11 +1122,16 @@ class Finder:
                 r"\b(?:for\s+)?(?:each|every|per)\s+(?:\w+\s+){0,3}(?:day|week|month|hour)s?\s+(?:of|that|by\s+which|the)\s+(?:\w+\s+){0,5}?(?:delay\w*|late|overdue|overrun)|"
                 r"\bdelay\w*\b[^.|]{0,170}\bdamages\b|\bdamages\b[^.|]{0,130}\b(?:delay\w*|late|not\s+(?:been\s+)?(?:complet\w+|finish\w+|deliver\w+)|on\s+time)\b")
 
+    #: "If the gallery is late, the Centre reduces the price by 1% per week": no name, but a price for being late - of the work, not of a payment
+    _LATE_PRICE = _rx(r"\b(?:late|delayed|delay|behind\s+(?:time|schedule))\b[^.;|]{0,110}\b(?:reduc\w*|deduct\w*|charg\w*|withh\w+|forfeit\w*)\b(?![^.;|]*\binterest\b)")
+
     def liquidated_damages(self) -> List[Found]:
         out: List[Found] = []
         cap = None
         for s in self.sentences:
             level = self._near(s, self._LATE)
+            if not level and self._LATE_PRICE.search(s.text) and not re.search(r"\b(?:interest|invoices?|(?:late|overdue)\s+payments?|payments?\s+(?:is|are)\s+late|pays?\s+late)\b", s.text, re.I):
+                level = 2
             if not level and s.block.cells and any(self._LATE.search(h) for h in s.block.above):
                 level = 1
             if not level:
@@ -1161,7 +1176,7 @@ class Finder:
 
     _DEFECTS = _rx(r"defects?\s+(?:liability|correction|notification|rectification)\s*(?:period)?|\bDLP\b|(?<!preventive )(?<!comprehensive )(?<!routine )\bmaintenance\s+period|defects\s+date|(?:rectification|correction)\s+period|"
                    r"period\s+of\s+(?:maintenance|defects)")
-    _WARRANTY = _rx(r"warrant(?:y|ies|s|ed)?\b(?:\s+period)?|free\s+(?:from|of)\s+(?:any\s+|all\s+)?defects?|(?:correct|rectif|remed|repair|mak(?:e|ing)\s+good)\w*\s+(?:\w+\s+){0,3}defects?|guarantee\s+period|free\s+of\s+charge\s+for|(?:repair|replace|make\s+good|correct)\w*[^.|]{0,80}(?:free|without\s+(?:charge|cost)|at\s+no\s+(?:extra\s+|additional\s+|further\s+)?(?:cost|charge))")
+    _WARRANTY = _rx(r"warrant(?:y|ies|s|ed)?\b(?:\s+period)?|free\s+(?:from|of)\s+(?:any\s+|all\s+)?defects?|(?:correct|rectif|remed|repair|mak(?:es?|ing)\s+good)\w*\s+(?:\w+\s+){0,3}(?:defects?|faults?)|guarantee\s+period|free\s+of\s+charge\s+for|(?:repair|replace|make\s+good|correct)\w*[^.|]{0,80}(?:free|without\s+(?:charge|cost)|at\s+no\s+(?:extra\s+|additional\s+|further\s+)?(?:cost|charge))")
 
     def _span_after(self, anchor: "re.Pattern[str]", reject: "re.Pattern[str]", wide: int = 170, least: int = 0) -> List[Found]:
         out = []
@@ -1271,8 +1286,8 @@ class Finder:
 
     _PAY = _rx(r"\b(?:pay(?:ment|ments|s|able)?|paid|invoices?|settled?|remit(?:s|ted|tance)?)\b")
     _PAYS = _rx(r"(?:schedule\s+of\s+payments?|payments?\s+(?:for|of|shall|will|is|are|terms|period|due)|(?:period|time)\s+(?:for|of)\s+payment|(?:council|owner|employer|client|university|government|museum|centre|institute|authority|board|company|purchaser|buyer|corporation|mcst|city|we)\s+(?:shall\s+|will\s+)?(?:make\s+\w*\s*payments?|pays?)\b|"
-                r"invoices?\b[^.|]{0,60}\b(?:are|is|shall|will)[^.|]{0,40}\b(?:paid|settled|payable|due\s+(?:with)?in)\b|(?:shall|will)\s+(?:remit|settle)\b|(?:shall|will)\s+pay\s+(?:the\s+)?(?:\w+\s+)?(?:contractor|supplier|vendor|consultant|tenderer|provider|operator|agency|company)\b|(?<!contractor\s)(?<!supplier\s)(?<!vendor\s)(?<!tenderer\s)(?<!consultant\s)(?:shall|will)\s+make\s+(?:\w+\s+){0,2}payments?\b|(?:shall|will|be|are|is)\s+paid|\bpaid\s+within\b|progress\s+payments?|payments?\s+(?:is|are)\s+made|within\s+which\s+payments?|(?<!who\s)\bpays\s+(?:the|each|every|its|a|monthly|quarterly|within)\b|\bpayments?\b[^.;|]{0,90}\b(?:shall|will)\s+be\s+(?:made|effected|released|processed|due)\b|\b(?:settle|pay)s?\s+(?:(?:any|all|each|every|the|outstanding|approved|undisputed|valid)\s+){0,3}(?:payments?|invoices?|bills?)\b|each\s+payment|credit\s+terms?|\bnet\s+\d+|^\W*(?:(?:S/?\s?No\.?\s*|Item\s+|Clause\s+)?[\d.]+[.)]?\s+)?(?:terms\s+of\s+payment|payment(?:\s+terms?)?)\b[^.|]{0,40}?\d)")
-    _NOT_PAY = _rx(r"\b(?:tenderer|contractor|bidder|supplier|vendor|operator|licensee|tenant|he)\s+(?:(?:shall|must|will)\s+(?:pay|settle)|pays)\b|\b(?:premium|penalt\w*|liquidated|damages|deposit|(?:document|tender|administrat\w+|admin|processing|application)\s+fees?|interest|refund\w*|guarantee|guarantor|bond|wages|subcontract\w*|levy|goods\s+and\s+services\s+tax)\b|"
+                r"invoices?\b[^.|]{0,60}\b(?:are|is|shall|will)[^.|]{0,40}\b(?:paid|settled|payable|due\s+(?:with)?in)\b|\b(?:fees?|sums?|amounts?|price|charges?)\b[^.;|]{0,60}\bpayable\s+(?:within|\d)|(?:shall|will)\s+(?:remit|settle)\b|(?:shall|will)\s+pay\s+(?:the\s+)?(?:\w+\s+)?(?:contractor|supplier|vendor|consultant|tenderer|provider|operator|agency|company)\b|(?<!contractor\s)(?<!supplier\s)(?<!vendor\s)(?<!tenderer\s)(?<!consultant\s)(?:shall|will)\s+make\s+(?:\w+\s+){0,2}payments?\b|(?:shall|will|be|are|is)\s+paid|\bpaid\s+within\b|progress\s+payments?|payments?\s+(?:is|are)\s+made|within\s+which\s+payments?|(?<!who\s)\bpays\s+(?:the|each|every|its|a|monthly|quarterly|within|in|\d+)\b|\bpayments?\b[^.;|]{0,90}\b(?:shall|will)\s+be\s+(?:made|effected|released|processed|due)\b|\b(?:settle|pay)s?\s+(?:(?:any|all|each|every|the|outstanding|approved|undisputed|valid)\s+){0,3}(?:payments?|invoices?|bills?)\b|each\s+payment|credit\s+terms?|\bnet\s+\d+|^\W*(?:(?:S/?\s?No\.?\s*|Item\s+|Clause\s+)?[\d.]+[.)]?\s+)?(?:terms\s+of\s+payment|payment(?:\s+terms?)?)\b[^.|]{0,40}?\d)")
+    _NOT_PAY = _rx(r"\b(?:tenderer|contractor|bidder|supplier|vendor|operator|licensee|tenant|he)\s+(?:(?:shall|must|will)\s+(?:pay|settle)|pays)\b|\b(?:premium|penalt\w*|liquidated|damages|deposit|(?:document|tender|administrat\w+|admin|processing|application|licen[cs]e)\s+fees?|interest|refund\w*|guarantee|guarantor|bond|wages|subcontract\w*|levy|goods\s+and\s+services\s+tax)\b|"
                    r"\bpaid\s+by\s+the\s+(?:successful\s+)?(?:contractor|tenderer|bidder|supplier|vendor|consultant)\b|^\W*(?:[\w.()]+\s+){0,2}?(?:gst|vat|tax(?:es)?|stamp\s+dut(?:y|ies))\b(?!\s+(?:invoice|registered))[^.;]{0,50}\b(?:paid|payable|pay|borne)\b")
     #: what a sentence about paying says in passing: "exclusive of Goods and Services Tax", "less any liquidated damages due"
     _ASIDE = _rx(r"\b(?:exclusive\s+of|inclusive\s+of|excluding|excludes?|including|includes?|plus|less|minus|net\s+of|before|together\s+with|subject\s+to|without)\s+(?:(?:the|any|all|such|a|deductions?|deducting|set-?off|of|for|prevailing|applicable|relevant|payable)\s+)*"
@@ -1478,7 +1493,7 @@ class Finder:
     _CRITERIA_OPEN = _rx(rf"\b{_CHOOSING}\b[^.;:]{{0,90}}\b(?:criteria|factors?|following|considerations?|on|against|by)\b[^.;:]{{0,60}}:|\b(?:criteria|factors?|following|considerations?)\b[^.;:]{{0,90}}\b{_CHOOSING}\b[^.;:]{{0,60}}:|"
                          rf"\b{_CHOOSING}\b[^.;:]{{0,60}}\b(?:criteria|factors?)\b[^:]{{0,120}}:\s*(?=$|\()")
     #: evaluated, but not to choose a tenderer: the winner's work, the right to take part, papers to hand in
-    _NOT_CHOICE = _rx(r"\b(?:staff|workers|guards|cleaners|performance\s+of\s+the|monthly|quarterly|KPIs?|take\s+part|participat\w*|eligib\w*|pre-?qualif\w*|variations?|works\s+(?:is|are|shall)|must\s+(?:meet|satisfy|have)|(?:shall|must|to)\s+(?:submit|provide|furnish|present|include))\b|\bdocuments?\b[^.:]{0,40}\b(?:handed|submitted|provided|required|furnished)\b")
+    _NOT_CHOICE = _rx(r"\b(?:staff|workers?|guards?|cleaners?)(?:['’]s?)?\s+(?:\w+\s+){0,3}(?:is|are|shall|will|performance|conduct)\b|\b(?:performance\s+of\s+the|monthly|quarterly|KPIs?|take\s+part|participat\w*|eligib\w*|pre-?qualif\w*|variations?|works\s+(?:is|are|shall)|must\s+(?:meet|satisfy|have)|(?:shall|must|to)\s+(?:submit|provide|furnish|present|include))\b|\bdocuments?\b[^.:]{0,40}\b(?:handed|submitted|provided|required|furnished)\b")
 
     def _criteria_listed(self) -> Optional[Found]:
         """Criteria without weights, one to a line, to a heading or to a row, under a sentence or a heading that speaks of evaluation."""
@@ -1557,9 +1572,9 @@ class Finder:
 
     def _criteria_said(self) -> Optional[Found]:
         """Criteria without weights in one sentence: "Selection will be based on cost, track record and delivery time"."""
-        verb = r"(?:(?:on|against|by|in\s+terms\s+of|(?:take|taking)\s+into\s+(?:account|consideration)|consider\w*|having\s+regard\s+to|look\w*\s+at|includ\w*|are)\b|[:|])"
+        verb = r"(?:(?:on|against|by|in\s+terms\s+of|tak(?:es?|ing)\s+into\s+(?:account|consideration)|consider\w*|having\s+regard\s+to|look\w*\s+at|includ\w*|are)\b|[:|])"
         about = rf"(?:(?:{_OFFER}|tenderers?|bidders?|vendors?)[^.;]{{0,60}}\b{self._CHOOSING}|{self._CHOOSING}\s+(?:the\s+|all\s+)?(?:{_OFFER}|tenderers?|bidders?|vendors?)|\b(?:choos|select|appoint)\w*\s+(?:the\s+|a\s+|an\s+)?(?:[\w-]+\s+)?(?:suppliers?|contractors?|firms?|compan(?:y|ies)|operators?|consultants?|agenc(?:y|ies)|caterers?|providers?)\b|\baward\w*\b[^.;]{{0,90}}|" \
-                rf"^\W*(?:[a-z0-9.]{{1,4}}[.)]\W+)?(?:the\s+)?(?:evaluation|selection|assessment|choice)\b|\b(?:criteria|factors?)\b[^.;:]{{0,60}}\b{self._CHOOSING}\b|\b{self._CHOOSING}\s+(?:criteria|factors)\b)"
+                rf"^\W*(?:[a-z0-9.]{{1,4}}[.)]?\W+)?(?:the\s+)?(?:\w+['’]s\s+)?(?:evaluation|selection|assessment|choice)\b|\b(?:criteria|factors?)\b[^.;:]{{0,60}}\b{self._CHOOSING}\b|\b{self._CHOOSING}\s+(?:criteria|factors)\b)"
         for s in self.sentences:
             if self._NOT_CHOICE.search(s.text) or (s.block.cells and len(s.block.text) > 400 and s.text == s.block.text):
                 continue
@@ -1629,6 +1644,10 @@ class Finder:
         figures = [_amount_key(m.group(0))[1] if "cent" in m.group(0).lower() or "%" in m.group(0) else float(re.findall(r"\d+", m.group(0))[-1]) for m in marks]
         if not (sum(figures) == 100 if bare else 95 <= sum(figures) <= 105):
             return []
+        told = re.search(r"\b(?:for|of|to)\s+([^.;:%]{5,160}?)\s+(?:(?:shall|will)\s+be|is|are)\b[^.;:]*\brespectively\b", text, re.I)
+        if told:                                        # "the weights for price and quality are 70% and 30% respectively"
+            named = [re.sub(r"^\W*(?:(?:the|a|an)\s+)?", "", x).strip() for x in re.split(r",|\band\b", told.group(1)) if x.strip()]
+            return [(name, m.group(0)) for name, m in zip(named, marks)] if len(named) == len(marks) and told.end(1) < marks[0].start() else []
         apart = r"[,;:.()]|\bwith\b|\bgiven\b|\blooks?\s+at\b|\bat\b|\bby\b|\bon\b|\bunder\b|\bfor\b|\bfollows\b|\bbasis\s+of\b"
         tail = r"(?:\s*(?:weight\w*|account\w*|compris\w*|carr(?:y|ies)|constitut\w*|contribut\w*|represent\w*|makes?\s+up|counts?|receives?|will|shall|be|has|have|is|are|worth|given|with|for|at|of|scores?|max(?:imum|\.)?|up\s+to|[:=(\-–]))+\s*$"
         ends = [0] + [m.end() for m in marks]
@@ -1636,7 +1655,9 @@ class Finder:
         for number, m in enumerate(marks):
             lead = re.sub(tail, "", text[ends[number]:m.start()], flags=re.I)
             lead = re.sub(r"^\W*of\s+(?:the\s+)?(?:\w+\s+){0,2}?(?:score|marks|total|points|assessment|evaluation|criteria)\b", "", lead, flags=re.I)
-            name = re.split(apart, lead, flags=re.I)[-1]
+            name = re.split(r"[,;:.()]", lead)[-1].strip()
+            if not number or not 0 < len(name.split()) <= 8 or re.search(r"^(?:and\s+|while\s+)?(?:with|for|of)\b|\b(?:is|are|be|will|shall|by|on|under|at|looks?|evaluat\w*|assess\w*|scor\w*|system|method|basis)\b", name, re.I):
+                name = re.split(apart, lead, flags=re.I)[-1]        # "Experience with museums 30%" keeps its "with"
             before.append(re.sub(r"^\W*(?:and\s+)?(?:(?:finally|lastly)\W+)?(?:(?:(?:the|a)\s+)?weight\w*\s+(?:of|for)\s+|that\s+(?:of|for)\s+)?(?:(?:the|a|an)\s+)?", "", name, flags=re.I).strip())
             follow = text[m.end():marks[number + 1].start() if number + 1 < len(marks) else len(text)]
             follow = re.sub(r"^\s*\)?\s*", "", follow)
@@ -1830,9 +1851,10 @@ class Finder:
             for m in self._OWN.finditer(s.text):
                 around = s.text[max(0, m.start() - 110):m.start()]
                 after = s.text[m.end():m.end() + 230]
-                binds = re.search(r"\b(?:contract|agreement)\b[^.;]{0,60}\b(?:governed\s+by|subject\s+to|(?:is|are)\s+(?:on|made|based|let)|made\s+on|in\s+accordance\s+with|incorporat\w*|in\s+the\s+form\s+of|embod\w*|under)\b[^.;]{0,60}$", around, re.I) or \
+                binds = re.search(r"\b(?:contract|agreement)\b[^.;]{0,60}\b(?:governed\s+by|subject\s+to|(?:is|are)\s+(?:on|made|based|let)|made\s+on|in\s+accordance\s+with|incorporat\w*|in\s+the\s+form\s+of|embod\w*|under|on(?=\s+(?:the\s+)?$))\b[^.;]{0,60}$", around, re.I) or \
                     re.search(r"\b(?:accepts?|agrees?\s+(?:to|with)|compl(?:y|ies)\s+with|abides?\s+by|bound\s+by)\s+(?:(?:the|all|be\s+bound\s+by|its|our|your|terms\s+(?:of|and\s+conditions\s+of)|and)\s+)*(?:[A-Z]{2,8}\s+)?(?:(?-i:[A-Z])[\w\s,]{0,90}?(?:,|\band)\s+(?:the\s+)?(?:[A-Z]{2,8}\s+)?)?$", around, re.I) or \
                     re.search(r"^[^.;]{0,170}\b(?:shall\s+)?(?:governs?|appl(?:y|ies)|form\s+(?:part|the))\b(?:[^.;]{0,40}\b(?:contract|agreement|purchase|order|services?|engagement|appointment|tender|works|project|acquisition)\b|\W*$)", after, re.I) or \
+                    re.search(r"^[^.;]{0,60}\b(?:prevails?|take\s+precedence)\s+over\b", after, re.I) or \
                     re.search(r"^\s+(?:that|which)\s+(?:are|is|shall\s+be)\s+applicable\s+to\s+(?:the|a|any)\s+(?:successful|contract)", after, re.I) or \
                     re.search(r"\b(?:shall\s+be\s+governed\s+by|subject\s+to|be\s+bound\s+by|on\s+the\s+(?:terms|basis)\s+of)\s+(?:the\s+)?$", around, re.I)
                 if not binds:

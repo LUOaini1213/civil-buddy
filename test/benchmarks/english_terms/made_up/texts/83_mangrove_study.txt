@@ -1,0 +1,36 @@
+closing: 28 February 2029 | 6.00 PM
+submission: grants@oystercatcher.example
+period: 18 months
+validity: absent
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: 30% | 40% | 30%
+award_criteria: Relevance | 30% | Feasibility | 30% | Team | 20% | Budget | 20%
+briefing: 7 February 2029 | 11.00 AM
+conditions: absent
+###
+OYSTERCATCHER FUND FOR THE SEA
+Call for Proposals: Evaluation of Mangrove Planting
+Purpose
+The Fund seeks a research team to evaluate mangrove planting that took place between January 2020 and December 2027.
+Length of study
+The study should take no longer than 18 months.
+Budget
+The total budget should not exceed S$250,000 inclusive of GST.
+Info session
+We are holding an info session on 7 February 2029, 11.00 AM, on Zoom.
+Deadline
+Applications are accepted until 28 February 2029, 6.00 PM (Singapore time) at grants@oystercatcher.example
+Selection
+| What we look at | Weight |
+| Relevance to the Fund's aims | 30% |
+| Feasibility of the method | 30% |
+| Team | 20% |
+| Budget | 20% |
+Payment
+30% when the agreement is signed, 40% when the interim report is accepted, 30% when the final report is accepted.
+Good to know
+The team keeps its field data for at least 10 years. Papers may appear 6 months after the final report.

@@ -994,7 +994,7 @@ class WholeTexts(unittest.TestCase):
                 if grade not in ("right", 'right "not found"'):
                     lost.append((path.name, term, grade, why, shown(got, term)))
         self.assertEqual([], lost)
-        self.assertGreaterEqual(seen, 429)
+        self.assertGreaterEqual(seen, 559)
 
 
 if __name__ == "__main__":

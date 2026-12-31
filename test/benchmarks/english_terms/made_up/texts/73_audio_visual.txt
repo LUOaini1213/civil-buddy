@@ -1,0 +1,44 @@
+closing: 19 January 2029 | 4.00 pm
+submission: GeBIZ
+period: three (3) years
+validity: 6 months
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: 0.5% | each day
+defects_liability: 12 months
+insurance: Public Liability | Work Injury Compensation
+payment: 30 days
+award_criteria: Price | 70% | Quality | 30%
+briefing: 4 January 2029 | 2.30 pm
+conditions: Conditions of Contract
+###
+BITTERN STATUTORY BOARD
+INVITATION TO TENDER FOR SUPPLY, INSTALLATION AND MAINTENANCE OF AUDIO VISUAL SYSTEMS
+COVER LETTER
+1 You are invited to tender for the above. A Tender Briefing will be conducted at Bittern House, Level 9, on 4 January 2029, 2.30 pm.
+2 Tender offers shall be submitted through the Government Electronic Business Centre (GeBIZ) by the Closing Date, 19 January 2029, 4.00 pm. Hardcopy tenders will not be accepted.
+3 For clarification, email av@bittern.example at least 5 working days before the Closing Date.
+SECTION A INSTRUCTIONS TO TENDERERS
+4 VALIDITY
+4.1 Tenderers shall keep their Tender Offers valid for a period of six (6) months from the Closing Date.
+5 EVALUATION
+5.1 The weightage for Price and Quality shall be 70% and 30% respectively.
+====
+SECTION B CONDITIONS OF CONTRACT
+1 CONTRACT PERIOD
+1.1 This Contract shall take effect from the date of the Letter of Acceptance and shall remain in force for three (3) years after the date of acceptance of the System.
+2 DELIVERY
+2.1 The Contractor shall complete the delivery, installation and commissioning of the System by 30 June 2029.
+3 SECURITY DEPOSIT
+3.1 A Security Deposit amounting to 5% of the Contract Value shall be furnished in cash, or in the form of a banker's guarantee or an insurance bond, within 14 days from the date of the Letter of Acceptance.
+4 WARRANTY
+4.1 The Contractor shall provide a comprehensive on-site warranty for twelve (12) months from the acceptance of the System.
+5 LIQUIDATED DAMAGES
+5.1 Should the Contractor fail to complete by the date in Clause 2.1, the Board shall have the right to deduct as liquidated damages 0.5% of the Contract Value for each day of delay, up to a maximum of 10%.
+6 INSURANCE
+6.1 The Contractor shall keep in force Public Liability and Work Injury Compensation insurance.
+7 PAYMENT
+7.1 The Contractor shall submit electronic invoices. Payment terms are 30 days from the receipt of invoice.
+8 GENERAL
+8.1 These Conditions of Contract shall prevail over any terms in the Contractor's offer.
+8.2 The Contractor shall attend monthly service review meetings.
