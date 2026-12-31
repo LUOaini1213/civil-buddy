@@ -246,7 +246,7 @@ _PER = re.compile(r"(?:(?:per|for\s+(?:each|every)|each|every|a|/)\s*(?:(?:and\s
                   r"|per\s+annum|daily|weekly)", re.I)
 
 _ORDINAL = r"(?:first|second|third|fourth|1st|2nd|3rd|4th)(?:\s*\(\s*(?:1st|2nd|3rd|4th|first|second|third|fourth|[1-4])\s*\))?"
-#: a point in time that names no day: "the second (2nd) quarter of 2027", "Q2 2027", "1H 2027", "end of June 2027", "end 2027"
+#: a point in time that names no day: "the third (3rd) quarter of 2028", "Q3 2028", "1H 2027", "end of June 2027", "end 2027"
 SEASON = re.compile(rf"(?<![\w.])(?:(?P<part>{_ORDINAL}\s+(?:calendar\s+)?(?P<unit>quarter|half)|(?P<u1>[QH])\s?(?P<n1>[1-4])|(?P<n2>[1-4])\s?(?P<u2>[QH]))\s*(?:of\s+|in\s+|[,/'-]\s*)?(?:the\s+year\s+)?(?:FY\s?)?(?P<y1>20\d\d)"
                     rf"|(?:(?:the\s+)?(?:end|middle|beginning|start|last\s+(?:working\s+)?day|(?:first|second)\s+half)\s+of\s+|(?:end|mid|early|late)[\s-]+)?(?P<month>{_MONTH})\s*,?\s*(?P<y2>20\d\d)"
                     r"|(?:(?:the\s+)?end\s+of(?:\s+the)?(?:\s+year)?\s+|(?:year[\s-])?end[\s-]+|mid[\s-]+)(?P<y3>20\d\d))(?![\d/-]*\d)", re.I)
@@ -310,7 +310,7 @@ def seasons(text: str) -> List[Tuple[int, int, Tuple[Any, ...]]]:
 
 
 def lengths(text: str) -> List[Tuple[int, int, Tuple[str, float]]]:
-    """Every length of time. "1 + 2 years" is one length, and a sum in brackets says again what stands before it: "three-year retainer (1 + 2 years)"."""
+    """Every length of time. "1 + 2 years" is one length, and a sum in brackets says again what stands before it: "two-year scheme (1 + 1 years)"."""
     sums = []
     for m in SUMMED.finditer(text):
         pieces = re.findall(rf"({_N})[\s-]*(year|month)?", m.group(0), re.I)
@@ -850,7 +850,7 @@ class Finder:
     _AFTER_END = _rx(r"^['’]?\s*(?:(?:immediately|calculated|counted|reckoned)\s+)?(?:after|following|from|beyond|post|upon|subsequent\s+to)\s+(?:the\s+|its\s+|such\s+|their\s+)?(?:(?:date|day|time)\s+of\s+(?:the\s+)?)?(?:(?:satisfactory|practical|substantial|final|full|early|actual|last)\s+)*"
                      r"(?:complet\w+|expir\w+|terminat\w+|end\b|ending|conclu\w+|cessation|hand(?:ing)?[\s-]?over|payment|(?:contract|agreement|services?|works?|project)\s+(?:has\s+|have\s+|is\s+|are\s+)?(?:been\s+)?(?:end|expir|terminat|complet)\w*)")
     _ONCE_OVER = _rx(r"\b(?:after|following|upon|from|on)\s+(?:the\s+)?(?:(?:satisfactory|practical|substantial|final|early)\s+)?(?:completion|expiry|expiration|termination|end)\b[^.;|]{0,90}\bfor\s+(?:a|an|the)?\s*(?:(?:further|minimum|additional)\s+)?(?:(?:period|term)\s+of\s+)?(?:not\s+less\s+than\s+|at\s+least\s+)?$")
-    #: the time in which it has to begin: "will commence within ninety (90) days of ..."
+    #: the time in which it has to begin: "work begins within sixty days of ..."
     _TO_BEGIN = _rx(r"\b(?:commenc|start|begin|began|mobili[sz]|possession|deploy)\w*\b((?:(?!\b(?:complet|finish|expir|for\s+a)\w*)[^.;|]){0,90}?)\b(?:within|in|after|by|latest|(?:not|no)\s+(?:later|more)\s+than)\s+(?:(?:a\s+(?:period|maximum)\s+of|the\s+first|the\s+next|the|about|approximately|at\s+most)\s+)*$")
     _FROM_DAY = re.compile(rf"\bfor\s+(?:an?\s+)?(?:(?:initial\s+)?(?:period|term)\s+of\s+)?{_N}(?:\s*\([^)]*\))?[\s-]*(?:months?|years?)\W+(?:starting|commencing|beginning|from|effective|with\s+effect\s+from|w\.?e\.?f\.?)\s+(?:on\s+|from\s+)?(?:{re.sub(r'[?]P<[a-z0-9]+>', '?:', DATE.pattern)}|(?:the\s+)?{_MONTH}\s*20\d\d)", re.I)
     _FIXED_PRICE = _rx(r"\b(?:prices?|rates?|fees?|costs?|premiums?)\b[^.;|]{0,40}\b(?:fixed|firm|unchanged|held|hold|valid|remain\w*)\b")

@@ -466,7 +466,7 @@ class AfterTheSecondRun(unittest.TestCase):
                    ("The guards are engaged on an 18-month agreement, the first 3 months being a trial.", "18-month"),
                    ("The contract period is 2 years + 1 year option.", "2 years"),
                    ("Delivery: 4 to 6 weeks after confirmation of order", "4 to 6 weeks"))
-        self.assertEqual([("month", 36.0)], [key for _a, _b, key in et.lengths("three-year scheme (1 + 2 years)")])
+        self.assertEqual([("month", 24.0)], [key for _a, _b, key in et.lengths("two-year scheme (1 + 1 years)")])
 
     def test_the_period_in_the_title_of_the_tender(self):
         self.check("period",
@@ -744,7 +744,7 @@ class Model(unittest.TestCase):
         self.assertEqual("not found", got["performance_security"]["state"])
 
     def test_the_model_cannot_offer_the_time_to_begin_or_a_later_duty_as_the_period(self):
-        for text, value in (("We take it that the job will commence within ninety (90) days of your call.", "ninety (90) days"),
+        for text, value in (("We take it that the job will commence within sixty (60) days of your call.", "sixty (60) days"),
                             ("Our papers are open to you for a period of three (3) years following the end of the job.", "three (3) years")):
             got = terms(text, "x", ask=self.ask({"found": True, "value": value, "words": text}))
             self.assertEqual("not found", got["period"]["state"], text)
