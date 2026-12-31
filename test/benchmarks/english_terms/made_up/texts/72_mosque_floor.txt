@@ -1,0 +1,35 @@
+closing: 24 November 2028 | 3.00 p.m.
+submission: Quotation Box | 77 Curlew Road
+period: end of March 2029
+validity: 60 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: 12 months
+insurance: Contractor's All Risks | Third Party Liability | Work Injury Compensation
+payment: Mock-up | 10% | 50% | 30% | 10%
+award_criteria: Price | Design | Experience
+briefing: 10 November 2028 | 11.00 a.m. || 13 November 2028 | 4.00 p.m.
+conditions: SIA
+###
+CURLEW ROAD MOSQUE MANAGEMENT BOARD
+INVITATION TO QUOTE
+REPLACEMENT OF PRAYER HALL CARPET AND FLOOR FINISHES
+1. Quotations are invited from contractors for the above works.
+2. The works shall be carried out in stages so that daily prayers are not disturbed, and shall be finished by the end of March 2029 at the latest.
+3. Site show-rounds are fixed for 10 November 2028 at 11.00 a.m. and 13 November 2028 at 4.00 p.m. Contractors need to come only once.
+4. Quotations in a sealed envelope are to be put into the Quotation Box at the Mosque Office, Level 1, 77 Curlew Road, Singapore 420077. The box closes at 3.00 p.m. on 24 November 2028; quotations put in after this time are not accepted.
+5. Quotations are to be kept open for 60 days.
+6. Selection criteria: (1) Price (2) Design and samples (3) Experience with places of worship.
+====
+CONTRACT MATTERS
+A. The contract is let on the SIA Building Contract 2016, adapted for minor works.
+B. Payment
+| Milestone | % of contract sum |
+| Mock-up accepted | 10% |
+| Material on site | 50% |
+| Work completed | 30% |
+| End of maintenance period | 10% |
+C. Maintenance period: 12 months from completion.
+D. Before work begins the Contractor shows evidence of Contractor's All Risks, Third Party Liability and Work Injury Compensation cover.
+E. Work may start at 9.30 a.m. and has to stop by 6.00 p.m.

@@ -1,0 +1,33 @@
+closing: 11 April 2029 | 4.00pm
+submission: TenderBoard
+period: 30 November 2029
+validity: 120 days
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: S$2,000 | per day
+defects_liability: 12 months
+insurance: Contractor's All Risk | Public Liability | S$3,000,000 | Work Injury Compensation
+payment: 35 days
+award_criteria: Price | 60 points | Technical | 40 points
+briefing: 22 March 2029 | 10.30am
+conditions: PSSCOC
+###
+TERN ISLAND CLUB LIMITED
+TENDER FOR UPGRADING OF SWIMMING POOL FILTRATION PLANT
+S/N Description Details
+| 1 | Tender No. | TIC/T/29/002 |
+| 2 | Site Showround (Compulsory) | 22 March 2029, 10.30am；Venue: Pool Deck |
+| 3 | Closing Date | 11 April 2029, 4.00pm |
+| 4 | Submission | Through TenderBoard (www.tenderboard.example) only |
+| 5 | Works Completion Date | 30 November 2029 |
+| 6 | Tender Validity Period | 120 days after closing |
+| 7 | Performance Bond | 5% of Contract Sum by way of banker's guarantee |
+| 8 | Liquidated Damages | S$2,000 per day |
+| 9 | Defects Liability Period | 12 months |
+| 10 | Form of Contract | PSSCOC for Construction Works, 2020 edition |
+| 11 | Interim payment | Monthly progress claim; payment within 35 days of invoice |
+| 12 | Insurance | Contractor's All Risk, Public Liability (min. S$3,000,000), Work Injury Compensation |
+EVALUATION
+Maximum points: Price 60 points, Technical 40 points
+Tenderers who fail to attend the showround will not be considered.
+The Club accepts no liability for the cost of preparing a tender.

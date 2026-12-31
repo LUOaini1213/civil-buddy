@@ -1,0 +1,45 @@
+closing: 6 October 2028 | 5.00pm
+submission: purchasing@plovercare.example
+period: 1 January 2029 | 31 December 2030
+validity: 3 months
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: $150 | per day
+defects_liability: absent
+insurance: Public liability | $1 million | WICA
+payment: 45 days
+award_criteria: Price | 40% | Relevant track record | 30% | Service plan | 30%
+briefing: 20 September 2028 | 10am
+conditions: Terms and Conditions
+###
+PLOVER CARE SERVICES LTD
+UEN 200000000K
+REQUEST FOR PROPOSAL FOR PROVISION OF TRANSPORT SERVICES FOR CLIENTS OF THREE CENTRES
+REF: PCS-RFP-2028-17
+Plover Care Services Ltd (“PCS”) is an Institution of a Public Character. We run three day activity centres.
+1. Schedule of events
+1.1 Publication of RFP: 11 September 2028
+1.2 Site briefing: 20 September 2028, 10am, Centre @ Plover Street. Please confirm attendance with Ms Devi by 18 September 2028.
+1.3 Closing date for proposals: 6 October 2028, 5.00pm
+1.4 Clarification with shortlisted vendors: week of 16 October 2028
+2. Contract term
+2.1 The contract is intended to start on 1 January 2029 and end on 31 December 2030. PCS may extend it by one year.
+3. Submission
+3.1 Proposals in PDF format to be emailed to purchasing@plovercare.example. File size limit 15MB.
+3.2 Proposals to stay valid for three (3) months after the closing date.
+====
+4. Requirements
+4.1 Vehicles shall not be older than 7 years and shall be fitted with a wheelchair lift.
+4.2 Drivers shall have held a Class 4 licence for at least 2 years.
+4.3 Average trip time shall not exceed 60 minutes.
+5. Evaluation
+| Criteria | Weightage |
+| Price | 40% |
+| Relevant track record | 30% |
+| Service plan and vehicles | 30% |
+6. Terms and Conditions
+6.1 These Terms and Conditions apply to the contract between PCS and the vendor.
+6.2 Invoices are to be sent by the 5th of the month. PCS pays 45 days after receipt.
+6.3 Liquidated damages: $150 per day per vehicle not provided.
+6.4 Insurance: Public liability of not less than $1 million; WICA insurance for all drivers; motor insurance for each vehicle.
+6.5 Personal data of clients is destroyed within 30 days after the contract ends.

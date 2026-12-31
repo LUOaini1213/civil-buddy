@@ -1,0 +1,56 @@
+closing: 7 July 2027 | 12:00 noon
+submission: 1 Observatory Walk | Tender Box
+period: December 2027
+validity: 90 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: $1,000 | each day
+defects_liability: 12 months
+insurance: work injury compensation | public liability | S$3,000,000
+payment: 30% | 60% | 10% || 45 days
+award_criteria: design | price | track record
+briefing: 21 June 2027 | 2.00pm || 22 June 2027 | 10.00am
+conditions: Conditions of Contract
+###
+THE OBSERVATORY MUSEUM LTD
+1  INVITATION  TO  TENDER
+Provision  of  Design  and  Build  Services  for  the  Star  Hall  Exhibition
+The  Observatory  Museum  Ltd  (the  “Museum”)  invites  tenders  for  the  design  and  build  of  the  Star  Hall  exhibition.
+| Item | Details |
+| Tender Briefing | 21June2027, 2.00pm；Auditorium, Level 2 |
+| Site Recce | 22June2027, 10.00am；Meet at Loading Bay B |
+| Tender Closing Date and Time | 7July2027, 12:00 noon |
+| Tender Submission | Hardcopy (2 sets) and one USB drive to Tender Box at Security Office, 1 Observatory Walk, Singapore 118000 |
+| Project Completion | By end December 2027 |
+2  TENDER  VALIDITY
+The Tenderer agrees to keep the Tender open for acceptance for ninety (90) calendar days from the Tender Closing Date.
+3  TENDER EVALUATION
+3.1  The Museum will evaluate the Tenders in accordance with the following criteria:
+(a)  Design concept and visitor experience;
+(b)  Price;
+(c)  Track record and project team; and
+(d)  Project schedule.
+3.2  Shortlisted Tenderers will be invited to present to the panel in the week of 19 July 2027.
+====
+ANNEX B
+CONDITIONS OF CONTRACT
+1. DEFINITIONS
+“Contract Period” means the period from the date of the Letter of Award to the end of the Defects Liability Period.
+“Defects Liability Period” means the period of twelve (12) months from the date of the Completion Certificate.
+2. APPLICATION
+These Conditions of Contract apply to the Contract to the exclusion of the Contractor’s own terms.
+3. PAYMENT
+| Milestone | Percentage of Contract Price |
+| Approval of final design | 30% |
+| Practical completion | 60% |
+| End of Defects Liability Period | 10% |
+Each invoice is payable within forty-five (45) days of its receipt.
+4. DELAY
+4.1  Time is of the essence. If the Contractor fails to complete the Works by the Completion Date, the Contractor shall pay the Museum S$1,000 for each day of delay as liquidated damages and not as a penalty.
+4.2  The Contractor shall notify the Museum of any delay within three (3) days.
+5. INSURANCE
+5.1  The Contractor shall at its own cost maintain: (i) work injury compensation insurance as required by law; and (ii) public liability insurance with a limit of not less than S$3,000,000 for any one occurrence.
+6. RECORDS
+6.1  The Contractor shall maintain proper records for at least seven (7) years from the completion of the Contract.
+7. NON-SOLICITATION
+7.1  During the Contract and for twelve (12) months thereafter, the Contractor shall not solicit any employee of the Museum.

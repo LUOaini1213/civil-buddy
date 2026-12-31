@@ -1,0 +1,35 @@
+closing: 26 February 2027 | 6pm
+submission: gm@bayviewclub.example
+period: 24 months
+validity: 90 days
+tender_deposit: absent
+performance_security: two (2) months
+liquidated_damages: absent
+defects_liability: absent
+insurance: public liability | fire
+payment: absent
+award_criteria: absent
+briefing: 9 February 2027 | 3pm
+conditions: absent
+###
+BAYVIEW RECREATION CLUB
+INVITATION TO TENDER FOR THE OPERATION OF THE POOLSIDE CAFE
+The Club invites experienced F&B operators to tender for the operation of its poolside cafe (approx. 85 sqm).
+1. Licence period
+The licence is for 24 months from 1 May 2027. It may be renewed for another 24 months at a fee to be agreed.
+2. Monthly licence fee
+Tenderers are to state the monthly licence fee offered. The fee is payable in advance on the first day of each month.
+3. Security deposit
+The Operator shall place with the Club a security deposit equal to two (2) months' licence fee upon signing the licence agreement. The deposit is returned without interest within 30 days after the end of the licence.
+4. Opening hours
+The cafe is to be open daily from 8am to 9pm.
+5. Viewing
+Interested parties may view the premises on 9 February 2027 at 3pm. Please report to the front desk.
+6. Closing date
+Tenders must reach the General Manager by 6pm on 26 February 2027, by email to gm@bayviewclub.example.
+====
+7. The Operator shall take up public liability insurance and fire insurance.
+8. Tenders shall be valid for 90 days.
+9. The Operator shall complete renovation within 30 days of handover of the premises. During this fitting-out period no licence fee is charged.
+10. The Club may terminate the licence with 3 months' notice.
+11. The Operator shall keep CCTV recordings for 30 days.

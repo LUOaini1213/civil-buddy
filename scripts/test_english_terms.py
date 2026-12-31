@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -407,6 +408,314 @@ class AfterTheFinalRun(unittest.TestCase):
         self.assertGreater(checked, 350)
 
 
+class AfterTheSecondRun(unittest.TestCase):
+    """The faults the second set of sealed files showed (README of the benchmark), by class, in invented words: other owners, other trades,
+    other layouts. Under each class stand texts that look like it and are not: they have to stay "not found", or must not be taken."""
+
+    def check(self, term, *cases):
+        for text, *values in cases:
+            with self.subTest(term=term, text=text):
+                self.assertEqual(values, shown(terms(*(text if isinstance(text, tuple) else (text,))), term))
+
+    def test_completion_as_a_quarter_a_month_or_the_end_of_a_year(self):
+        self.check("period",
+                   ("All cabling is to be finished by Q3 2027.", "Q3 2027"),
+                   ("Target completion of the fitting-out: 2Q 2028", "2Q 2028"),
+                   ("The project has to be completed before the end of 2027.", "the end of 2027"),
+                   ("The tiling must be fully completed and handed over by the last day of August 2027.", "the last day of August 2027"),
+                   ("The Contractor shall complete the entire works in the second half of 2028.", "second half of 2028"),
+                   ("Works to begin in Q2 2028, with completion targeted for Q4 2028.", "Q2 2028, with completion targeted for Q4 2028"),
+                   ("PROGRAMME\n| Activity | Date |\n| Award | January 2027 |\n| Start of works | February 2027 |\n| Completion of works | June 2027 |", "June 2027"),
+                   ("| Award | 5 January 2027 |\n| Start of works | 1 February 2027 |\n| Handover | 30 June 2027 |", "1 February 2027; 30 June 2027"),
+                   ("The Vendor is expected to deliver the campaign between 1 March 2028 and 30 April 2028.", "1 March 2028 and 30 April 2028"),
+                   ("Duration: Jan 2027 – Dec 2028", "Jan 2027 – Dec 2028"),
+                   ("The works shall be completed in two phases: Phase 1 by 30 June 2027; Phase 2 by 31 December 2027.", "30 June 2027", "31 December 2027"),
+                   ("The works are to be completed for Block A by 30 June 2027; Block B follows by 31 December 2027.", "30 June 2027", "31 December 2027"))
+        self.assertEqual(et.seasons("by Q3 2027")[0][2], et.seasons("the third (3rd) quarter of 2027")[0][2])           # the same time said twice is one value
+        self.assertEqual([], et.seasons("on the 14th day of December 2027, 14 December 2027, December 14, 2027 or in the season 2027-2028"))
+
+    def test_a_time_to_begin_and_a_duty_that_outlives_the_contract_are_no_period(self):
+        self.check("period", *((text,) for text in (
+            "The contract is to commence within sixty (60) days of the letter of award.",
+            "Work under the Contract will begin not later than 30 days after the tender is accepted.",
+            "The Contractor shall mobilise within two (2) weeks of the award.",
+            "The Contract Period shall commence within sixty (60) days of the order to begin.",
+            "After the end of the contract the licence continues for a period of 6 months.",
+            "The Contractor shall keep all accounts of the project for a period of five (5) years after its completion.",
+            "The Consultant's obligation to keep papers starts on the day the Contract is made and runs for a period of seven (7) years following completion of the Services.",
+            "The Supplier's duty of confidence begins on the date of the Agreement and continues for a period of two (2) years.",
+            "Upon expiry of the Agreement, the Vendor shall for a period of 6 months not employ any staff of the Client.",
+            "Upon completion of the works the Contractor shall maintain the plants for a period of 6 months.",
+            "Records of the services shall be made available for a period of two years after final payment.",
+            "This non-disclosure agreement shall continue for a period of 3 years.",
+            "The Supplier shall deliver spare parts within 5 days of each order during the contract.",
+            "Tenderers must have completed at least one 2-year contract of a similar kind.",
+            "The project started in January 2024 and was completed by December 2025.",
+            "The office is closed from 24 December 2027 to 2 January 2028 and no works are allowed.",
+            "Comprehensive maintenance (5 years)",
+            "Provision of a warranty for a period of 12 months")))
+        self.check("period",            # beside such a clause the true one is still found
+                   (("The Contractor's duty of care for the records commences on the date of the Contract and continues for a period of 36 months after the contract ends.", "The Services are to be completed by 14 November 2027."), "14 November 2027"),
+                   ("The Contractor shall commence the Services within 7 days from the date of the Letter of Award and continue for a period of 12 months.", "12 months"),
+                   ("The Contractor shall start work within 14 days of the award and complete it within 16 weeks.", "16 weeks"))
+
+    def test_lengths_added_up_and_two_lengths(self):
+        self.check("period",
+                   ("The Contract Period shall be 2 + 1 + 1 years.", "2 + 1 + 1 years"),
+                   ("The Museum will appoint a security agency on a two-year contract (1 + 1 years) from January 2027.", "two-year contract (1 + 1 years) from January 2027"),
+                   ("| Proposed engagement | 24-month retainer |\n| First part | The initial engagement will be for 6 months |", "24-month", "6 months"),
+                   ("The guards are engaged on an 18-month agreement, the first 3 months being a trial.", "18-month"),
+                   ("The contract period is 2 years + 1 year option.", "2 years"),
+                   ("Delivery: 4 to 6 weeks after confirmation of order", "4 to 6 weeks"))
+        self.assertEqual([("month", 24.0)], [key for _a, _b, key in et.lengths("two-year scheme (1 + 1 years)")])
+
+    def test_the_period_in_the_title_of_the_tender(self):
+        self.check("period",
+                   ("TENDER FOR\nTHE PROVISION OF PEST CONTROL SERVICES AT FERN HALL\nFOR A PERIOD OF TWO (2) YEARS", "TWO (2) YEARS"),
+                   ("Invitation to Quote: Supply and delivery of cooked meals from 1 July 2027 to 30 June 2029 (with an option to extend for one year)", "1 July 2027 to 30 June 2029"),
+                   ("The Trust invites tenders for the hire of coaches for a period of 18 months from 1 June 2027.", "18 months from 1 June 2027"),
+                   ("Appointment of a caterer for the staff canteen (1 June 2027 to 31 May 2029)", "1 June 2027 to 31 May 2029"),
+                   ("| Contract Start Date | 1 April 2027 |\n| Contract End Date | 31 March 2029 |", "1 April 2027; 31 March 2029"))
+        self.check("period", ("Tender for the supply of 40 laptops with 3 years on-site support",), ("The Contractor shall take out insurance for a period of 18 months.",))
+
+    def test_payment_by_stages_in_a_table_or_a_list(self):
+        self.check("payment",
+                   ("9. PAYMENT SCHEDULE\n| Stage | Work done | Share of the price |\n| 1 | Delivery of the lift car | 30% |\n| 2 | Installation | 50% |\n| 3 | Testing and handing over | 20% |",
+                    "Delivery of the lift car; 30%; Installation; 50%; Testing and handing over; 20%"),
+                   ("| Deliverable | Due | Fee |\n| Opening workshop | 5 May 2027 | 15% |\n| Interim findings | 5 July 2027 | 35% |\n| Final study | 5 September 2027 | 50% |", "Opening workshop; 15%; Interim findings; 35%; Final study; 50%"),
+                   ("Fees are paid by milestone:\n| No. | Milestone | Percentage of Contract Sum |\n| 1 | Upon signing of the contract | 10 |\n| 2 | Upon approval of the design | 40 |\n| 3 | Upon opening of the bridge | 50 |",
+                    "Upon signing of the contract; 10; Upon approval of the design; 40; Upon opening of the bridge; 50"),
+                   ("Progress payments\nStage\nPercentage\nRoof covering removed\n25%\nNew roof laid\n60%\nSite cleared\n15%", "Roof covering removed; 25%; New roof laid; 60%; Site cleared; 15%"),
+                   ("Terms of payment\nUpon confirmation of the order: 40%\nUpon delivery: 50%\nUpon acceptance: 10%", "Upon confirmation of the order: 40%; Upon delivery: 50%; Upon acceptance: 10%"),
+                   ("Instalments:\n1st payment (30%): on award\n2nd payment (70%): on delivery of the furniture", "1st payment (30%): on award; 2nd payment (70%): on delivery of the furniture"),
+                   (("8. PAYMENT\n| Stage | Share |\n| Design approved | 25% |\n| Panels delivered | 25% |", "| Panels mounted | 40% |\n| Snags cleared | 10% |"),
+                    "Design approved; 25%; Panels delivered; 25%; Panels mounted; 40%; Snags cleared; 10%"))
+        got = terms("PAYMENT\n| Stage | Share |\n| Mast erected and all the guy ropes, anchors, lamps, cables, junction boxes, ladders, platforms, signs, fences and gates belonging to it made ready for the first inspection by the engineer | 60% |\n| Hand-over | 40% |")
+        self.assertTrue(shown(got, "payment")[0].startswith("Mast erected") and shown(got, "payment")[0].endswith("; 60%; Hand-over; 40%"))
+        self.assertLess(len(shown(got, "payment")[0]), 200)
+        self.check("payment", *((text,) for text in (
+            "| Item | Discount |\n| Paint | 10% |\n| Labour | 90% |",
+            "The price breakdown is as follows:\n| Trade | Share of cost |\n| Structure | 60% |\n| Finishes | 40% |",
+            "4. FEES\n| Member of the team | Share of the fee |\n| Architect | 40% |\n| Engineer | 60% |",
+            "CANCELLATION\n| Notice given | Payable |\n| 30 days before | 40% |\n| 7 days before | 60% |",
+            "Milestones\n| Milestone | Weightage |\n| Design | 40% |\n| Build | 60% |",
+            "PAYMENT\n| Stage | Share |\n| Order | 40% |\n| Delivery | 30% |")))                 # the shares do not make up the whole: something was not read
+
+    def test_a_tax_or_a_deduction_said_in_passing_does_not_hide_the_payment(self):
+        self.check("payment",
+                   ("The Contract Price excludes Goods and Services Tax and will be paid to the Supplier 28 days after delivery.", "28 days after delivery"),
+                   ("Payment, less any liquidated damages due, is made within 30 days from the date of the certificate.", "30 days from the date of the certificate"),
+                   ("Invoices, together with the goods and services tax payable, shall be settled within 60 days of receipt.", "60 days of receipt"),
+                   ("The fee will be paid within 21 days on completion of each phase.", "21 days on completion of each phase"),
+                   ("Any GST payable shall be paid by the Contractor within 30 days of the assessment.",),
+                   ("GST on each order is paid within 30 days of the assessment.",),
+                   ("The Contractor shall pay liquidated damages within 14 days of demand.",),
+                   ("The Contractor shall settle all bills of his sub-contractors within 14 days.",))
+
+    def test_payment_upon_an_event_when_no_days_are_given(self):
+        self.check("payment",
+                   ("Payment shall be made upon completion of the repairs and receipt of the invoice.", "upon completion of the repairs and receipt of the invoice"),
+                   ("The Trust shall pay the Consultant promptly after accepting each study.", "promptly after accepting each study"),
+                   ("PAYMENT\nThe Consultant shall be paid in four equal quarterly instalments.", "in four equal quarterly instalments"),
+                   ("Payment shall be made monthly in arrears. Each invoice is settled within 45 days.", "45 days"),            # the number of days says more than the event
+                   ("No payment shall be made after completion of the contract for goods nobody ordered.",),
+                   ("The Contractor shall not be paid upon completion unless the site is clean.",),
+                   ("The allowance is paid to volunteers upon completion of the event.",),
+                   ("The tender deposit is to be paid upon submission of the tender.",))
+
+    def test_criteria_as_headings_ticks_rows_or_one_sentence(self):
+        self.check("award_criteria",
+                   ("Selection will be based on cost, track record and delivery time.", "cost, track record and delivery time"),
+                   ("Offers are assessed on the following criteria:\n• Price\n• Skill\nOther matters to note\n• Parking fees\n• Meals", "Price; Skill"),
+                   ("| d. | The assessment is based on price, references and after-sales service |", "price, references and after-sales service"),
+                   ("In evaluating the offers, the Trust will take into account the price, the programme and the experience of the team.", "price, the programme and the experience of the team"),
+                   ("The Trust will consider, among others, the price and the track record of the firm when evaluating the tenders.", "the price and the track record of the firm"),
+                   ("Factors considered in the evaluation include price, safety record and financial standing.", "price, safety record and financial standing"),
+                   ("| Evaluation criteria | Price, quality of materials and delivery time |", "Price, quality of materials and delivery time"),
+                   ("SELECTION CRITERIA\n(i) Cost of the nursing\n(ii) Relevant experience of the nurses\n(iii) Quality management", "Cost of the nursing; Relevant experience of the nurses; Quality management"),
+                   ("Quotations shall be compared on the following criteria:\nü  a) Match with the drawings\nü  b) Quoted price\nc) Skill of the site team\n| Grade | Limit |\n| L3 | S$4 million |\nd) Safety record",
+                    "Match with the drawings; Quoted price; Skill of the site team; Safety record"),
+                   ("7. SELECTION CRITERIA\nOffers are judged against the points of this clause:\n(a) THE CREW:\n• Proven work in similar museums.\n• Ability to lead the job.\n(b) GRASP OF THE BRIEF:\n• A clear view of the risks.\n(c) PRICE:\nThe total sum and what it is made of.\n8. NOTICES",
+                    "THE CREW; GRASP OF THE BRIEF; PRICE"),
+                   ("8. SELECTION CRITERIA\n8.1 Proposed method\nBidders are assessed on:\n• clarity of the plan\n8.2 Experience\nBidders are assessed on:\n• jobs of the last five years\n8.3 Fee proposal\n9. NOTICES", "Proposed method; Experience; Fee proposal"),
+                   ("Evaluation Criteria\n| No. | Criteria |\n| 1 | Price |\n| 2 | Track record |\n| 3 | Service |", "Price; Track record; Service"),
+                   ("Offers are assessed on the following:\na. Price;\nb. Lead time; and\nc. Warranty.\n9. INVOICES", "Price; Lead time; Warranty"))
+        got = terms("6. The panel evaluates proposals to award to the best value for money.", "SCHEDULE 4 - EVALUATION CRITERIA\n(a) Proposed method\n(b) Skill of the team\n(c) Total price")
+        self.assertEqual((["Proposed method; Skill of the team; Total price"], ["basis of award: best value for money (page 1)"]), (shown(got, "award_criteria"), got["award_criteria"]["values"][0]["notes"]))
+        self.check("award_criteria", ("We accept the offer with the best value for money, looking at price, make and delivery time.", "best value for money"))
+
+    def test_other_lists_are_no_award_criteria(self):
+        self.check("award_criteria", *((text,) for text in (
+            "CONTENTS\n1. Instructions to Tenderers\n2. Evaluation Criteria\n3. Price Schedule\n4. Drawings",
+            "CONTENTS\n1. Instructions\n2. Evaluation Criteria\n3. forms to fill in\n4. Price Schedule\n5. Drawings\n6. Programme",
+            "The documents of this tender are:\n(a) Annex A: Scope\n(b) Annex B: Evaluation Criteria\n(c) Annex C: Price Schedule\n(d) Annex D: Forms",
+            "• Schedule 2: Evaluation Criteria\n• Schedule 3: Price Form\n• Schedule 4: Drawings",
+            "EVALUATION CRITERIA\n1. Tenders will be evaluated on the information handed in.\n2. The Owner may interview the tenderers.\n3. The price will be compared with the estimate.",
+            "EVALUATION CRITERIA\n6.1 The price will be compared with the estimate.\n6.2 The Owner may ask for samples.",
+            "EVALUATION CRITERIA\n6.1 Price comparison\n6.2 The Owner may ask for samples.\n6.3 Nothing is paid for a tender.",
+            "The following documents are to be handed in for evaluation:\n(a) Company profile\n(b) Price schedule\n(c) Accounts",
+            "Tenderers must meet the following criteria to take part:\n(a) A valid licence\n(b) No outstanding fees\n(c) No debarment",
+            "The price shall include:\n(a) Labour\n(b) Material\n(c) Price of permits",
+            "The guard's performance is evaluated on punctuality, dress, and cost of damage.",
+            "The Owner will evaluate variations on the basis of the rates in the schedule, cost of labour and profit.",
+            "The price is based on labour, material and transport.")))
+        self.check("award_criteria", ("Tenders are scored:\n| Criterion | Weight |\n| Price | 60% |\n| Safety | 40% |\n| Total | 100% |", "Price; 60%; Safety; 40%"))
+
+    def test_the_address_below_beside_or_within_the_sentence(self):
+        self.check("submission",
+                   ("Tenders are to be delivered by hand in a plain cover to: The Fern Institute\n12 Fern Road\nSingapore 100000\nThe cover must bear the tender number.", "The Fern Institute; 12 Fern Road; Singapore 100000"),
+                   ("Quotations shall be sent by courier to the following address on working days between 9 am and 5 pm:\nHill Museum\n3 Hill Street #02-01\nAttention: Mr Lim\nQuotation Box No. 2", "Hill Museum; 3 Hill Street #02-01; Quotation Box No. 2"),
+                   ("SUBMISSION ADDRESS\nProcurement Department\nFern Hospital\n88 Mill Lane, Level 3\nMenu of the week", "Procurement Department; Fern Hospital; 88 Mill Lane, Level 3"),
+                   ("3.1 Tenders shall be submitted by hand to:\nFERN HOUSING LTD\nBLK 20 JALAN MERAH #01-05\n3.2 Late tenders are rejected.", "FERN HOUSING LTD; BLK 20 JALAN MERAH #01-05"),
+                   ("The tender must be submitted via email to the following addresses:\nann@fern.example\nben@fern.example\nTel: 6123 4567", "ann@fern.example; ben@fern.example"),
+                   ("Tenders must be delivered to Fern Hall, 7 Fern Walk, Singapore 100000 by 3 pm on 4 May 2027.", "Fern Hall, 7 Fern Walk, Singapore 100000"),
+                   ("Tender offers shall be posted to P.O. Box 220, Port Alder, before 4 May 2027.", "P.O. Box 220, Port Alder"),
+                   ("The bids should reach the Purchasing Section, Fern Council, 14-16 High Street, Fernton, on or before 4 May 2027.", "Purchasing Section, Fern Council, 14-16 High Street, Fernton"),
+                   ("Softcopy of the tender shall be emailed to bids@fern.example and the hardcopy delivered to 12 Fern Road, Singapore 100000.", "12 Fern Road, Singapore 100000", "bids@fern.example"))
+
+    def test_where_the_box_stands(self):
+        self.check("submission",
+                   ("Please drop your sealed tender into our Quotation Drop Box A at Level 1, next to the lift lobby at 9 Mill Road, before 4 May 2027, 3 pm.", "Quotation Drop Box A at Level 1, next to the lift lobby at 9 Mill Road"),
+                   ("Tenders are deposited in the Tender Deposit Box 3, Basement 1, opposite the post room, 9 Mill Road by 4 May 2027.", "the Tender Deposit Box 3, Basement 1, opposite the post room, 9 Mill Road"),
+                   ("The tender is placed in Tender Box 4.\nGround floor, behind the lifts", "Tender Box 4; Ground floor, behind the lifts"),
+                   ("Submit to : Tender Box B\nLevel 4, beside the Reception\nClosing date : 4 May 2027, 3 pm", "Tender Box B; Level 4, beside the Reception"),
+                   ("Tender submissions are to be deposited at the Security Counter (Level 1) of 9 Mill Road.", "the Security Counter (Level 1) of 9 Mill Road"),
+                   (("Tenders shall be delivered to:\nFern Hall\n7 Fern Walk", "Tenders shall be placed in the Tender Box No. 1, Fern Hall, 7 Fern Walk."), "the Tender Box No. 1, Fern Hall, 7 Fern Walk"))
+
+    def test_an_address_of_something_else_is_not_the_way_in(self):
+        self.check("submission", *((text,) for text in (
+            "All enquiries are to be sent to:\nFern Institute\n12 Fern Road\nSingapore 100000",
+            "The Contractor shall deliver the goods to:\nFern Store\n12 Fern Road\nSingapore 100000",
+            "Tenders are to be submitted with the following:\n2 copies of the price schedule\n1 thumb drive",
+            "The Fern Institute invites tenders for the painting of its hall at 12 Fern Road, Singapore 100000.",
+            "We submit our tender to carry out the works at 12 Fern Road, Singapore 100000.",
+            "Tenderers shall submit the tender for the hall at 12 Fern Road, Singapore 100000.",
+            "Tenderers are invited to submit quotations to supply lunch boxes to Fern School, 12 Fern Road, Singapore 100000.",
+            "The tenderer shall deliver the samples to 12 Fern Road, Singapore 100000.",
+            "ORDER FORM\nDeliver to: Fern Store, 12 Fern Road, Singapore 100000",
+            "To: Fern Institute, 12 Fern Road, Singapore 100000\nDear Sirs,\nWe hereby submit our tender for the works.",
+            "The tender is submitted with reference to:\nDrawing 12 Upper Hall\nDrawing 13 Lower Hall")))
+
+    def test_two_events_are_two_values(self):
+        self.check("briefing",
+                   ("4. An online briefing will be held on 3 May 2027 at 10 am via Zoom.\n5. A site walk is compulsory and takes place on 4 May 2027 at 2 pm at the loading bay of Fern Hall.",
+                    "3 May 2027 at 10 am via Zoom", "4 May 2027 at 2 pm at the loading bay of Fern Hall"),
+                   ("A pre-tender meeting takes place on 3 May 2027 at 10 am. Another meeting is planned for 10 May 2027 at 11 am in the canteen.", "3 May 2027 at 10 am", "10 May 2027 at 11 am in the canteen"),
+                   ("The tender briefing is on 3 May 2027 at 10 am.\nThe site-viewing session is on 4 May 2027, 1430 hours, at Block 5.", "3 May 2027 at 10 am", "4 May 2027, 1430 hours, at Block 5"),
+                   ("| Tender briefing | 3 May 2027, 10 am, Room 4 |\n| Site showround | 4 May 2027, 2 pm, Gate 2 |", "3 May 2027, 10 am, Room 4", "4 May 2027, 2 pm, Gate 2"),
+                   ("Site familiarisation: 4 May 2027, 9.30 am, meeting point at Gate 2", "4 May 2027, 9.30 am, meeting point at Gate 2"))
+        self.check("briefing", *((f"The tender briefing is held on 3 May 2027 at 10 am. {other}", "3 May 2027 at 10 am") for other in (
+            "The tender closes on 20 May 2027 at 4 pm.",
+            "The second stage of the tender opens on 5 May 2027 at 9 am.",
+            "Another date to note is the closing date of the tender, 20 May 2027 at 4 pm.",
+            "Register for the second session by 1 May 2027, 5 pm.",
+            "The second slot for tenders to be submitted is 20 May 2027 at 4 pm.",
+            "Interviews with the shortlisted firms take place on 1 June 2027 at 9 am.")))
+
+    def test_two_sessions_are_not_told_as_a_conflict(self):
+        note = terms("The tender briefing is on 3 May 2027 at 10 am.\nThe site walk is on 4 May 2027 at 2 pm.")["briefing"]["note"]
+        self.assertIn("several events", note)
+        self.assertNotIn("does not choose", note)
+
+    def test_date_time_and_place_of_the_briefing_under_a_heading(self):
+        self.check("briefing",
+                   ("SITE BRIEFING\nDate: 3 May 2027\nTime: 10 am\nVenue: Fern Hall", "Date: 3 May 2027; Time: 10 am; Venue: Fern Hall"),
+                   ("SITE VISIT\n| Date | 3 May 2027 |\n| Time | 10 am |\n| Meeting point | Gate 2 |\n| Contact | Mr Lim |", "3 May 2027; 10 am; Gate 2"),
+                   ("Date and time of site briefing : 3 May 2027 (Monday), 10.00 a.m.\nVenue : Fern Hall, 7 Fern Walk", "3 May 2027 (Monday), 10.00 a.m.; Venue : Fern Hall, 7 Fern Walk"),
+                   ("SAFETY\n| Date | 3 May 2027 |\n| Time | 10 am |",))
+
+    def test_the_conditions_an_agreement_takes_in_whatever_their_name(self):
+        self.check("conditions",
+                   ("The successful tenderer shall sign an agreement incorporating the Conditions of Contract printed in Part 3.", "Conditions of Contract"),
+                   ("The winner enters into an agreement in the form of the Conditions of Contract attached to this tender.", "Conditions of Contract"),
+                   ("By handing in a tender the tenderer agrees to be bound by the Conditions of Contract in Annex B.", "Conditions of Contract"),
+                   ("See the General Contract Conditions in Annex 2, which will form part of the Contract.", "General Contract Conditions"),
+                   ("The Fern Trust Terms of Contract shall apply.", "Terms of Contract"),
+                   ("The tenderer accepts the FERN Standard Contract Terms.", "FERN Standard Contract Terms"),
+                   ("We accept all the terms of the General Conditions of Contract and the Special Conditions of Contract as part of our tender.", "General Conditions of Contract", "Special Conditions of Contract"),
+                   ("If your offer is accepted, the Terms and Conditions in Part C shall govern the contract between you and the Museum.", "Terms and Conditions"),
+                   (("Contents\nPart 5: Standard Contract Terms", "See the Standard Contract Terms in Part 5, which will form part of the Contract.", "The agreement incorporates by reference the FERN Terms and Conditions of Trade."),
+                    "Standard Contract Terms", "FERN Terms and Conditions of Trade"))
+        self.check("conditions", *((text,) for text in (
+            "The Terms and Conditions of this website apply to the order of tickets.",
+            "The Terms and Conditions are printed on the back of the ticket.",
+            "The Terms and Conditions of Tender shall govern the submission of tenders under this contract.",
+            "7. TERMS & CONDITIONS\na. The vendor must have a track record.\nb. A Purchase Order is issued upon award.",
+            "The Standard Conditions of Request for Proposal apply to this RFP.",
+            "The weather conditions apply to the contract programme.",
+            "The insurance policy is subject to its terms and conditions.",
+            "The definitions of the Conditions of Contract are listed here.")))
+
+    def test_wordings_met_in_whole_made_up_tenders(self):
+        """Found by writing complete tenders of other owners and reading them: each line was missed or misread before."""
+        for term, text, *values in (
+                ("closing", "Please let us have your quotation in a sealed envelope addressed to the Bursar by 31 March 2027, 5.00pm.", "31 March 2027, 5.00pm"),
+                ("closing", "Shortlisted tenderers will be invited to present to the panel in the week of 19 July 2027."),
+                ("period", "The study is expected to last eight (8) months from contract signature.", "eight (8) months"),
+                ("period", "We wish to appoint a security agency to guard our premises from 1 May 2027 to 30 April 2030.", "1 May 2027 to 30 April 2030"),
+                ("period", "The College intends to set up a period contract for two (2) years for the supply of stools.", "two (2) years"),
+                ("period", "The painting of each flat is estimated to take no more than 8 working days."),
+                ("performance_security", "The agency shall place a deposit of S$10,000 with the Society as security for its performance.", "S$10,000"),
+                ("payment", "The Society pays the agency's monthly fee by the 14th day of the following month.", "by the 14th day of the following month"),
+                ("payment", "Northmoor pays valid invoices within 30 days.", "30 days"),
+                ("payment", "The Agent will certify the claim within 14 days and the Owner will pay within 21 days of the certificate.", "21 days of the certificate"),
+                ("payment", "Payment: 40% upon confirmation of the order, 50% upon completion, 10% twelve months later.", "40% upon confirmation of the order, 50% upon completion, 10% twelve months later"),
+                ("liquidated_damages", "If the gallery is late, the Centre reduces the price by 1% per week.", "1% per week"),
+                ("liquidated_damages", "If an invoice is paid late, the Owner is charged 1% per month."),
+                ("period", "Kindly quote for weekly gardening for 1 year starting 1 October 2029.", "1 year starting 1 October 2029"),
+                ("period", "The hall was let for two years from 1 January 2021."),
+                ("period", "The fees are fixed for 2 years from 1 April 2029."),
+                ("defects_liability", "All defects appearing within 12 months of handover shall be made good free of charge.", "12 months"),
+                ("defects_liability", "The vendor gives a warranty period of 12 months.\nOptional: yearly servicing for 3 years after the warranty period.", "12 months"),
+                ("defects_liability", "Any defect found within 14 days is repaired at once."),
+                ("award_criteria", "The weight of the technical proposal is 70 and that of the financial proposal is 30.", "technical proposal; 70; financial proposal; 30"),
+                ("award_criteria", "Offers are scored out of 100 points:\n• Fit: 40 points\n• Cost: 35 points\n• Support: 25 points", "Fit; 40 points; Cost; 35 points; Support; 25 points"),
+                ("award_criteria", "The weightage for Price and Quality shall be 70% and 30% respectively.", "Price; 70%; Quality; 30%"),
+                ("award_criteria", "The price has a weight of 60 and the quality a weight of 45."),
+                ("briefing", "| Site briefing | 27 May 2027, 2.30pm. Please assemble at the guardhouse. |", "27 May 2027, 2.30pm; Please assemble at the guardhouse"),
+                ("briefing", "Online information session: 20 August 2027, 3 pm", "20 August 2027, 3 pm"),
+                ("briefing", "Interested firms may view the premises on 9 February 2027 at 3pm.", "9 February 2027 at 3pm"),
+                ("briefing", "Show Round : 23 February 2028 @ 10.30am, assemble at Block 9", "23 February 2028 @ 10.30am, assemble at Block 9"),
+                ("closing", "The tender should be dropped into the box at the General Office not later than 1.00 pm on 14 July 2027.", "1.00 pm on 14 July 2027"),
+                ("validity", "After the closing time the tender binds the Tenderer for 120 days.", "120 days"),
+                ("period", "3.5 Contract: 1 January 2028 to 31 December 2028", "1 January 2028 to 31 December 2028"),
+                ("performance_security", "The Contractor shall pay the Association a sum equal to one (1) month's contract price as security deposit within seven (7) days of award.", "one (1) month's contract price"),
+                ("insurance", "The Contractor shall insure all his workmen and take out public liability insurance for not less than $500,000.", "insure all his workmen; public liability insurance; $500,000"),
+                ("payment", "8. Payment: 90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP",
+                 "90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP"),
+                ("conditions", "The General Terms and Conditions at Annex 1 apply to the appointment.", "General Terms and Conditions"),
+                ("conditions", "PART III CONDITIONS OF CONTRACT\nThe following conditions shall apply to this contract:\n1. Period", "CONDITIONS OF CONTRACT"),
+                ("briefing", "A tender briefing will be held as follows:\nDate: 11 January 2028\nTime: 1030 hours\nAnother session will be held on 12 January 2028 at 1430 hours in the hall.", "Date: 11 January 2028; Time: 1030 hours", "12 January 2028 at 1430 hours in the hall"),
+                ("briefing", "| Vendor conference | 10 May 2028, 2:00pm |", "10 May 2028, 2:00pm"),
+                ("validity", "Our tender remains open for your acceptance for 90 days.", "90 days"),
+                ("submission", "HOW TO RESPOND\nSend one PDF to rfp@heron.example.", "rfp@heron.example"),
+                ("submission", "QUESTIONS\nSend one PDF to rfp@heron.example."),
+                ("payment", "Charges are invoiced every quarter and paid within 30 days of the invoice date.", "30 days of the invoice date"),
+                ("conditions", "The tender documents comprise the Instructions, the REDAS Design and Build Conditions of Contract and the Form of Tender.", "REDAS Design and Build Conditions of Contract"),
+                ("conditions", "The contract is based on the JCT Intermediate Building Contract for the refurbishment of the tall dwellings.", "JCT Intermediate Building Contract for the refurbishment of the tall"),
+                ("conditions", "The vendor signs our Master Services Agreement, which governs the contract.", "Master Services Agreement"),
+                ("conditions", "Tenders are subject to the following documents:\n(i) Instructions to Tenderers\n(ii) Conditions of Contract", "Conditions of Contract"),
+                ("insurance", "The Caterer shall carry Group Personal Accident insurance for its staff.", "Group Personal Accident insurance"),
+                ("payment", "Invoices are payable within 30 days.", "30 days"),
+                ("defects_liability", "The vendor corrects bugs at no charge for 6 months after launch.", "6 months"),
+                ("award_criteria", "The Company will assess the Contractor's work every quarter: response time (40%), price discipline (40%) and tidiness (20%)."),
+                ("award_criteria", "QUARTERLY ASSESSMENT\n| KPI | Weight |\n| Price discipline | 60% |\n| Tidiness | 40% |"),
+                ("liquidated_damages", "The Contractor pays S$500 for each day on which linen is not returned on time, a genuine pre-estimate of the loss.", "S$500 for each day"),
+                ("briefing", "Tenderers have to attend a site briefing. Details are as follows:\nDate : 25 July 2029\nTime : 3.00pm\nVenue : Activity Room", "Date : 25 July 2029; Time : 3.00pm; Venue : Activity Room"),
+                ("conditions", "The Contractor is deemed to have accepted these Conditions of Contract.", "Conditions of Contract"),
+                ("closing", "(3) Last day and time: 27 November 2029, 3 p.m.", "27 November 2029, 3 p.m."),
+                ("closing", "Last day for questions: 27 November 2029, 3 p.m."),
+                ("closing", "Email a proposal of up to 10 pages to hello@skua.example by 1 October 2029, 23:59.", "1 October 2029, 23:59"),
+                ("submission", "Your tender goes to: Whimbrel Association, 2nd Floor, 11 Whimbrel Street, Singapore 200011.", "Whimbrel Association, 2nd Floor, 11 Whimbrel Street, Singapore 200011."),
+                ("period", "Construction time: 22 weeks", "22 weeks"),
+                ("validity", "Tenders stay in force for 90 days.", "90 days"),
+                ("award_criteria", "The Tenderer shall submit the following drawings as part of the evaluation process:\n1. Floor plans\n2. Detailed plans\n3. Perspective views"),
+                ("award_criteria", "The Trust may award only selected parts of a proposal, subject to commercial value and approval.")):
+            self.check(term, (text, *values))
+        got = terms("The weight of the technical proposal is 70 and that of the financial proposal is 30.\n| Technical criteria | Points |\n| Method | 60 |\n| Key staff | 40 |")
+        self.assertEqual(["technical proposal; 70; financial proposal; 30"], shown(got, "award_criteria"))          # the points within one part are not the whole
+
+
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""
 
@@ -434,6 +743,26 @@ class Model(unittest.TestCase):
         got = terms("The deposit for the key is S$80.", "The winner gives security of some kind.", ask=self.ask({"found": True, "value": "S$80", "words": "The deposit for the key is S$80."}))
         self.assertEqual("not found", got["tender_deposit"]["state"])
         self.assertEqual("not found", got["performance_security"]["state"])
+
+    def test_the_model_cannot_offer_the_time_to_begin_or_a_later_duty_as_the_period(self):
+        for text, value in (("We take it that the job will commence within sixty (60) days of your call.", "sixty (60) days"),
+                            ("Our papers are open to you for a period of three (3) years following the end of the job.", "three (3) years")):
+            got = terms(text, "x", ask=self.ask({"found": True, "value": value, "words": text}))
+            self.assertEqual("not found", got["period"]["state"], text)
+        text = "Everything has to be over in twelve (12) weeks."
+        self.assertEqual(["twelve (12) weeks"], shown(terms(text, "x", ask=self.ask({"found": True, "value": "twelve (12) weeks", "words": text})), "period"))
+
+    def test_the_model_cannot_offer_what_the_rules_keep_out(self):
+        for term, text, value in (("period", "The fees of the firm are fixed for 2 years as it starts.", "2 years"),
+                                  ("liquidated_damages", "If a payment by the Owner is late, the amount due is increased by 1% per month.", "1% per month"),
+                                  ("payment", "Claims under the policy are to be settled within 14 days.", "14 days")):
+            got = terms(text, "x", ask=self.ask({"found": True, "value": value, "words": text}))
+            self.assertEqual("not found", got[term]["state"], text)
+
+    def test_the_model_cannot_offer_an_address_for_goods_as_the_way_in(self):
+        for text, state in (("Materials are delivered to Gate 3, 18 Company Road, by lorry.", "not found"), ("We would like the envelope to be dropped at Gate 3, 18 Company Road, by the driver.", "found")):
+            got = terms(text, "x", ask=self.ask({"found": True, "value": "Gate 3, 18 Company Road", "words": text}))
+            self.assertEqual(state, got["submission"]["state"], text)
 
     def test_the_cap_is_not_taken_for_the_rate(self):
         got = terms("The Owner keeps back for lateness 3% of the fee per week, at the most 10% of the fee.", "x", ask=self.ask({"found": True, "value": "10% of the fee", "words": "at the most 10% of the fee"}))
@@ -522,6 +851,57 @@ class ChineseStaysAsItIs(unittest.TestCase):
         self.assertLess(draft.index("## English tender terms: A.pdf"), draft.index("## 1 "))
         self.assertIn("| Tender validity | 120 days | 3 |", draft)
         self.assertIn("no model was used", draft)
+
+
+class DrawingSheets(unittest.TestCase):
+    """A page that brings no font can show no text: it is not walked. A page or a form with a font always is."""
+
+    def file(self, folder, *kinds):
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        out = PdfWriter()
+        name = NameObject
+        font = DictionaryObject({name("/F1"): DictionaryObject({name("/Type"): name("/Font"), name("/Subtype"): name("/Type1"), name("/BaseFont"): name("/Helvetica")})})
+        for kind, words in kinds:
+            page = out.add_blank_page(595, 842)
+            body = DecodedStreamObject()
+            show = f"BT /F1 11 Tf 60 700 Td ({words}) Tj ET".encode()
+            resources = DictionaryObject()
+            if kind == "sheet":
+                body.set_data(b"0 0 m 10 10 l S\n" * 50)
+            elif kind == "page":
+                body.set_data(show)
+                resources[name("/Font")] = font
+            else:                                                   # the words stand in a form that brings its own font
+                form = DecodedStreamObject()
+                form.set_data(show)
+                form.update({name("/Type"): name("/XObject"), name("/Subtype"): name("/Form"), name("/Resources"): DictionaryObject({name("/Font"): font})})
+                inner = DecodedStreamObject()
+                inner.set_data(b"/In Do")
+                inner.update({name("/Type"): name("/XObject"), name("/Subtype"): name("/Form"),
+                              name("/Resources"): DictionaryObject({name("/XObject"): DictionaryObject({name("/In"): out._add_object(form)})})})
+                body.set_data(b"/Out Do")
+                resources[name("/XObject")] = DictionaryObject({name("/Out"): out._add_object(inner)})
+            page[name("/Resources")] = resources
+            page[name("/Contents")] = out._add_object(body)
+        path = Path(folder) / "sheets.pdf"
+        with path.open("wb") as handle:
+            out.write(handle)
+        return path
+
+    def test_a_sheet_without_a_font_is_not_walked_and_the_pages_keep_their_numbers(self):
+        from packing_assistant.tools import pdf_grid
+
+        walked = []
+        plain = pdf_grid.read_page
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.file(folder, ("page", "Tenders close on 3 March 2027 at 4 pm."), ("sheet", ""), ("form", "The tender is valid for 90 days from the closing date."))
+            with mock.patch.object(pdf_grid, "read_page", side_effect=lambda page: walked.append(1) or plain(page)):
+                got = et.read_file(path, "off")["terms"]
+        self.assertEqual(2, len(walked))
+        self.assertEqual([("3 March 2027 at 4 pm", [1])], [(v["value"], v["pages"]) for v in got["closing"]["values"]])
+        self.assertEqual([("90 days", [3])], [(v["value"], v["pages"]) for v in got["validity"]["values"]])
 
 
 class Scorer(unittest.TestCase):
@@ -623,6 +1003,25 @@ class FinalRunHappensOnce(unittest.TestCase):
         self.assertEqual(2, self.go(commit=self.git("rev-parse", "HEAD"))[0])
         self.assertEqual(1, self.reads)
 
+    def test_a_run_on_other_files_is_added_and_the_first_record_stays(self):
+        _, first, _ = self.go()
+        (self.files / "t.pdf").write_bytes(b"sealed too")
+        digest = hashlib.sha256(b"sealed too").hexdigest()
+        other = {**self.key, "files": [{**self.key["files"][0], "id": "F2", "sha256": digest}]}
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the first score")
+        code, second, _ = self.go(key=other, seal=digest, commit=self.git("rev-parse", "HEAD"))
+        self.assertEqual((0, 2), (code, self.reads))
+        for ledger in sc.ledgers(self.repo, self.here):
+            self.assertEqual({**first, "later": [second]}, json.loads(ledger.read_text(encoding="utf-8")))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the second score")
+        head = self.git("rev-parse", "HEAD")
+        self.assertIn("scored once already", self.go(key=other, seal=digest, commit=head)[2])
+        (self.files / "t.pdf").write_bytes(b"sealed")
+        self.assertIn("scored once already", self.go(commit=head)[2])
+        self.assertEqual(2, self.reads)
+
     def test_a_run_that_breaks_off_is_used_up(self):
         with self.assertRaises(KeyboardInterrupt):
             self.go(breaks=True)
@@ -680,6 +1079,27 @@ class MadeUpTenders(unittest.TestCase):
             good, bad = total["right"] + total['right "not found"'], total["wrong"]
             self.assertGreaterEqual(good, floor["right_min"], out.getvalue())
             self.assertLessEqual(bad, floor["wrong_max"], out.getvalue())
+
+
+class WholeTexts(unittest.TestCase):
+    """Whole made-up tenders as plain text, each with its key in the first lines ("term: piece | piece || another value", or "absent").
+    They were written to find what the rules lose and the rules were mended with them: development, not a result."""
+
+    def test_all_terms_of_all_texts(self):
+        lost, seen = [], 0
+        for path in sorted((BENCH / "made_up" / "texts").glob("*.txt")):
+            head, body = path.read_text(encoding="utf-8").split("\n###\n")
+            key = dict(line.split(": ", 1) for line in head.splitlines())
+            self.assertEqual(set(sc.TERMS), set(key), path.name)
+            got = terms(*body.split("\n====\n"))
+            for term, said in key.items():
+                entry = {"absent": True} if said == "absent" else {"required": [{"has": [p.strip() for p in value.split("|")], "pages": []} for value in said.split(" || ")]}
+                grade, why = sc.grade(term, entry, [{"value": v["value"], "pages": []} for v in got[term]["values"]])
+                seen += 1
+                if grade not in ("right", 'right "not found"'):
+                    lost.append((path.name, term, grade, why, shown(got, term)))
+        self.assertEqual([], lost)
+        self.assertGreaterEqual(seen, 598)
 
 
 if __name__ == "__main__":

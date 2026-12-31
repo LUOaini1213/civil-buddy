@@ -1,0 +1,40 @@
+closing: 20 October 2027 | 11.59 p.m.
+submission: tender@riverarts.example
+period: 1 January 2028 | 31 December 2028
+validity: 31 March 2028
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: 45 days
+award_criteria: creative approach | 35% | price | 30% | team | 20% | track record | 15%
+briefing: 4 October 2027 | 2.30 p.m.
+conditions: General Terms and Conditions
+###
+River Arts Festival Limited (UEN 201900000X)
+Request for Proposal
+Creative Agency for the Festival 2028
+1. BACKGROUND
+1.1 The Festival is an annual event of the city. The 2027 edition took place from 3 June 2027 to 19 June 2027 and drew 80,000 visitors.
+2. SCOPE
+2.1 The Agency shall develop the visual identity and produce all print and digital material.
+3. TIMELINE
+3.1 RFP briefing: 4 October 2027, 2.30 p.m. (Microsoft Teams; to register, write to tender@riverarts.example by 1 October 2027)
+3.2 Closing: 20 October 2027, 11.59 p.m.
+3.3 Pitch presentations: 1 to 5 November 2027
+3.4 Appointment: end November 2027
+3.5 Contract: 1 January 2028 to 31 December 2028
+4. EVALUATION
+4.1 Proposals will be evaluated by a panel using these weightings:
+Creative approach (35%)
+Price (30%)
+Team (20%)
+Track record (15%)
+5. SUBMISSION
+5.1 The proposal and the price form are to be e-mailed as separate attachments to tender@riverarts.example.
+5.2 The proposal must remain valid until 31 March 2028.
+6. TERMS
+6.1 The General Terms and Conditions at Annex 1 apply to the appointment. A copy is attached.
+6.2 Payment is made within 45 days after the Festival accepts the deliverable and receives the invoice.
+6.3 No fee is paid for taking part in this RFP.

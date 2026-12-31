@@ -1,0 +1,31 @@
+closing: 31 March 2027 | 5.00pm
+submission: 12 Lotus Street
+period: 1 May 2027 | 30 April 2030
+validity: 90 days
+tender_deposit: absent
+performance_security: S$10,000
+liquidated_damages: absent
+defects_liability: absent
+insurance: public liability | work injury compensation
+payment: 14th
+award_criteria: price | experience | references
+briefing: 17 March 2027 | 11.00am
+conditions: absent
+###
+LOTUS STREET TEMPLE SOCIETY
+Dear Sirs
+QUOTATION FOR SECURITY GUARD SERVICES
+We wish to appoint a security agency to guard our premises at 12 Lotus Street from 1 May 2027 to 30 April 2030.
+Please let us have your quotation in a sealed envelope addressed to The Honorary Secretary, Lotus Street Temple Society, 12 Lotus Street, Singapore 220012 by 31 March 2027, 5.00pm.
+You are welcome to a site visit on 17 March 2027 at 11.00am.
+Our requirements are:
+a. Two guards on 12-hour shifts, 7 days a week.
+b. CCTV footage kept for 30 days.
+c. Replacement of an absent guard within 2 hours.
+Terms:
+i. The agency shall place a deposit of S$10,000 with the Society as security for its performance.
+ii. The Society pays the monthly fee by the 14th day of the following month.
+iii. The agency shall insure against public liability and work injury compensation claims.
+iv. Either party may end the agreement by giving 2 months' notice.
+v. Your quotation shall hold good for 90 days.
+We will award the job after considering price, experience and references.

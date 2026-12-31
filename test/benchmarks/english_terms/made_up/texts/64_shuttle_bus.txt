@@ -1,0 +1,33 @@
+closing: 18 July 2028 | 4:30 PM
+submission: https://etender.petrel.example
+period: 3 years | 1 October 2028
+validity: 6 months
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: $100 | per hour
+defects_liability: absent
+insurance: public liability | $1,000,000 | work injury
+payment: 30 days
+award_criteria: Price | 60 | Quality | 40
+briefing: 4 July 2028 | 9:30 AM || 5 July 2028 | 9:30 AM
+conditions: Conditions of Contract
+###
+PETREL INSTITUTE OF EDUCATION
+1. INVITATION
+1.1 Petrel Institute of Education (“PIE”) invites Tenderers to submit offers for the Provision of Campus Shuttle Bus Services for a contract period of three (3) years with effect from 1 October 2028.
+1.2 Tender briefings are arranged on the following dates; Tenderers need to attend one of them only:
+| Session | Date and Time | Venue |
+| 1 | 4 July 2028, 9:30 AM | Lecture Room 2 |
+| 2 | 5 July 2028, 9:30 AM | Lecture Room 2 |
+1.3 Tender submissions close at 4:30 PM on 18 July 2028. Offers have to be submitted electronically at https://etender.petrel.example. PIE is not responsible for any failure of the Tenderer's internet connection.
+2. EVALUATION
+2.1 Offers which pass the critical criteria are given a Price score (maximum 60) and a Quality score (maximum 40).
+====
+3. SPECIAL CONDITIONS
+3.1 Period of Validity: Six (6) months from the closing date.
+3.2 Security Deposit: 5% of the annual contract value, to be furnished within two (2) weeks of the award.
+3.3 The Contractor shall maintain at all times public liability insurance of at least $1,000,000 and insurance under the Work Injury Compensation Act.
+3.4 Where a bus arrives more than 15 minutes late, liquidated damages of $100 per hour of delay are deducted from the monthly payment.
+3.5 PIE pays monthly, within 30 days of receiving the invoice.
+3.6 Buses shall be not more than 5 years old.
+3.7 The contract is made up of the Letter of Award, these Special Conditions, the Conditions of Contract and the Tenderer's offer.

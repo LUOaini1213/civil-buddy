@@ -1,0 +1,42 @@
+closing: 9 September 2027 | 5:00 pm
+submission: partnerships@harbourhope.example
+period: 1 January 2028 | 31 December 2029
+validity: absent
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: professional indemnity | public liability
+payment: monthly
+award_criteria: relevant experience | cost | methodology
+briefing: 20 August 2027 | 3:00 pm | Zoom
+conditions: absent
+###
+Harbour Hope Foundation
+Request for Proposal: Appointment of an Audit and Payroll Services Provider
+About us
+Harbour Hope Foundation is a registered charity that serves seafarers and their families. In 2026 we supported 4,300 families.
+Timeline
+| RFP published | 10 August 2027 |
+| Online information session (Zoom) | 20 August 2027, 3:00 pm |
+| Last day for questions | 27 August 2027 |
+| Proposal submission deadline | 9 September 2027, 5:00 pm |
+| Interviews | 20 - 24 September 2027 |
+| Notification of award | 15 October 2027 |
+| Commencement of services | 1 January 2028 |
+Period of engagement
+The appointed provider will be engaged from 1 January 2028 to 31 December 2029, renewable for a further two years subject to performance.
+====
+How we will assess proposals
+We will assess proposals on:
+• relevant experience with charities
+• cost of the services
+• methodology and staffing
+• references
+How to submit
+Please email your proposal in PDF to partnerships@harbourhope.example with the subject "RFP - Audit and Payroll".
+Other terms
+The provider shall hold professional indemnity insurance and public liability insurance of at least S$2 million each.
+Fees will be paid monthly in arrears upon receipt of the invoice.
+The provider shall keep personal data confidential during the engagement and for 5 years thereafter.
+Harbour Hope may end the engagement with 60 days' notice.

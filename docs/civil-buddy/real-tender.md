@@ -199,7 +199,9 @@ civil exec "全面检查投标响应：招标文件.pdf 投标函.docx 投标文
 ## 4 English tenders: 13 terms
 
 （英文招标文件的 13 个条款。三份没见过的真实文件只测过一次：39 个条款里完整找对 18、部分对 8、错 0、正确的 not found 9、漏 4，
-漏掉的里面有一份的截止时间。文件是手工挑的，标准答案是 AI 写的，跑完后项目负责人逐条核过，另有三个 AI 不看答案重读了一遍，没有一项不同，也不是 LTA 的招标文件。）
+漏掉的里面有一份的截止时间。文件是手工挑的，标准答案是 AI 写的，跑完后项目负责人逐条核过，另有三个 AI 不看答案重读了一遍，没有一项不同，也不是 LTA 的招标文件。
+第二次换了四份新文件，用改过之后的版本，也只测一次：52 个条款里完整找对 22、部分对 4、错 3、正确的 not found 19、漏 4，合计对 41 个。错的三个里有两个是合同期。
+这次文件按事先写好的规则挑，原定 8 份，两份网站拒绝下载、三份不足 10 页，只剩 4 份；答案是 AI 写的，还没有人核过。这次测完程序又改过，改后的版本还没有独立测过。）
 
 `civil terms tender.pdf` (or a .docx) looks for: closing date and time, place of submission, contract period, tender validity, tender deposit, performance
 bond, liquidated damages, defects liability period, insurance, payment, award criteria, site briefing, conditions of contract.
@@ -209,7 +211,7 @@ bond, liquidated damages, defects liability period, insurance, payment, award cr
 - Rules do the reading. Only for terms the rules did not find, a small model on the same computer is asked (Ollama; `--model off` turns it off). Its
   answer is shown only if the words stand on the page. Nothing leaves the computer.
 
-**The test: three real tenders, scored once** on 2026-12-25, with the program fixed before (commit 6628ded).
+**The first test: three real tenders, scored once** on 2026-12-25, with the program fixed before (commit 6628ded).
 
 | Tender | Pages | Right | Partly right | Wrong | Right "not found" | Missed |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -229,10 +231,36 @@ What this test cannot show:
 - Some grades are kind. A stricter reader would count 24 or 21 of 39 as correct; the reasons are in the
   [benchmark](../../test/benchmarks/english_terms/README.md).
 
-**Since then** the faults this test showed have been fixed. The present version finds all 30 stated terms in these three files, but it was changed while looking at them, so
-that number is **not independent** and is not a result. There is no independent score of the present version.
+**Since then** the faults this test showed have been fixed. The program now finds all 30 stated terms in these three files, but it was changed while looking at them, so
+that number is **not independent** and is not a result. The independent score after those changes is the second test.
 
-How to use it: open the page before you use a value, and look for yourself where it says "not found". It reads a text layer only, so not a scan.
+**The second test: four other real tenders, scored once** on the same day with the version after those changes. The files were chosen by a rule written down before the search: the newest complete
+English invitation to tender on the owner's own page, one per owner, 10 to 150 pages.
+
+| Tender | Pages | Right | Partly right | Wrong | Right "not found" | Missed |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Nanyang Academy of Fine Arts](https://www.nafa.edu.sg/docs/default-source/corp-docs/contact-us/tenders/nafa-mco-00006.pdf), NAFA-MCO-00006 | 37 | 8 | 1 | 0 | 4 | 0 |
+| [School of the Arts](https://www.sota.edu.sg/wp-content/uploads/2026/08/SASOP2026007T.pdf), SAS/OP/2026/007/T | 86 | 5 | 2 | 1 | 3 | 2 |
+| [Singapore Red Cross](https://www.redcross.sg/wp-content/uploads/2026/08/Invitation_to_quote_-_Landscaping_for_Red_Cross_Campsite_-_SRCS-ITT-2026-004.pdf), SRCS-ITT-2026-004 | 20 | 7 | 0 | 0 | 5 | 1 |
+| [APEC Secretariat](https://www.apec.org/docs/default-source/projects/tendersrfps/2026/psu_rfp_actwg03-anticorruption-institutions_7-dec-2026.pdf), ACTWG03 | 23 | 2 | 1 | 2 | 7 | 1 |
+| **All 52 terms** | 166 | **22** | **4** | **3** | **19** | **4** |
+| Rules only, without the local model | 166 | 21 | 3 | 3 | 19 | 6 |
+
+41 of 52 answers were correct (first test: 27 of 39). Of the 33 terms that the files do state, 22 were found in full (first test: 18 of 30). **Three values were wrong**, two of them the contract period: a
+time that belongs to something else was shown in its place. The first test had no wrong value. The difference between the two tests is within chance; it does not show that the program has become better.
+
+What this test cannot show:
+
+- **The target of 8 files was not reached.** Two were refused by their site, and three had fewer than 10 pages. The three short ones were scored apart and are not in the table: 36 of 39 correct, 0 wrong,
+  2 missed, but 26 of those 36 are terms the files do not state.
+- **AI agents wrote the answer keys**, before the run. **No person has checked them yet.** Some grades are kind: a stricter reader would count 37 or 35 of 52 as correct.
+- They are **not LTA tenders** and not from GeBIZ. Only one of the four is for building work.
+
+**After the second test** the program was changed again: the wrong contract periods, payment in a table, award criteria without weights, addresses and second briefings. That version was scored once on eight more sealed tenders (31 December 2026, 239 pages): **86 of 104 answers correct, 2 wrong, 6 missed**; of the 59 terms these files state, 42 were found in full. On the same files the version before had 79, rules only, and the new one 82: the rework helped a little, the local model adds four.
+
+Every fault with its page, and the open cases, are in the [benchmark](../../test/benchmarks/english_terms/README.md).
+
+How to use it: open the page before you use a value, the contract period above all, and look for yourself where it says "not found". It reads a text layer only, so not a scan.
 
 ## 5 数据
 

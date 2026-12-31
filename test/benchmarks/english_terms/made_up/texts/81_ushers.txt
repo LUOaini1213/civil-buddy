@@ -1,0 +1,35 @@
+closing: 2 March 2029 | 12:00
+submission: tenders@dunlin.example
+period: 1 April 2029 | 31 March 2031
+validity: 30 June 2029
+tender_deposit: absent
+performance_security: S$5,000
+liquidated_damages: absent
+defects_liability: absent
+insurance: public liability | S$500,000 | work injury compensation
+payment: 30 days
+award_criteria: Tender price | 50% | Experience | 30% | Proposed roster | 20%
+briefing: 14 February 2029 | 15:00
+conditions: General Conditions of Contract
+###
+DUNLIN HERITAGE FOUNDATION
+Tender Ref. DHF 2029/01
+Tender for Receptionist and Ushering Services
+Part A: Notice to Tenderers
+A1. The Dunlin Heritage Foundation (DHF) wishes to engage a service provider for receptionist and ushering services at the Dunlin House from 1 April 2029 to 31 March 2031 (“Service Period”).
+A2. DHF will hold a tender briefing with site tour on Wednesday, 14 February 2029 at 15:00 at Dunlin House, 4 Lapwing Street.
+A3. Tenders are due at 12:00 on Friday, 2 March 2029 and are to be sent as one PDF document to tenders@dunlin.example. DHF's server records the time of receipt.
+A4. The validity of tenders runs to 30 June 2029.
+A5. In case of doubt write to ask@dunlin.example before 21 February 2029.
+Part B: Selection
+B1. Tenders are assessed by a committee of three. The weights are: Tender price 50%; Experience with museums 30%; Proposed roster and training 20%.
+B2. DHF may invite the two best tenderers for an interview.
+====
+Part C: Main terms
+C1. DHF's General Conditions of Contract (Part E) are part of the contract.
+C2. The service provider places S$5,000 with DHF as security deposit before the service begins; DHF returns it within 60 days after the Service Period.
+C3. The service provider bills DHF at the end of each month. DHF pays within 30 days.
+C4. The service provider is insured for public liability (at least S$500,000 per event) and for work injury compensation.
+C5. Opening hours: Tuesday to Sunday, 10:00 to 18:00.
+C6. If an usher does not turn up, a replacement comes within 90 minutes; otherwise DHF reduces the fee for the shift by 50%.
+C7. Either side may end the contract with three months' notice.

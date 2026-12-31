@@ -1,0 +1,43 @@
+closing: 2 February 2028 | 4.00 PM
+submission: corpsvcs@egretsociety.example
+period: 1 April 2028 | 31 March 2030
+validity: 90 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: 10% | per week
+defects_liability: absent
+insurance: Group Personal Accident | Public Liability
+payment: 14 working days
+award_criteria: quality of meals | price | track record | hygiene grading
+briefing: 19 January 2028 | 3.00 PM
+conditions: Conditions of Contract
+###
+Egret Society for the Elderly
+(Registered under the Societies Act and the Charities Act)
+TENDER FOR SUPPLY OF CATERED MEALS TO DAY CARE CENTRES (1 APRIL 2028 – 31 MARCH 2030)
+Tender No.: ESE/T/2028/01
+IMPORTANT DATES
+| Description | Date / Time |
+| Issue of Tender | 10 January 2028 |
+| Tender Briefing (compulsory) | 19 January 2028, 3.00 PM @ Egret Day Care, Blk 77 Heron Avenue #01-10 |
+| Last date for enquiries | 24 January 2028, 12.00 PM |
+| Closing of Tender | 2 February 2028, 4.00 PM |
+| Food Tasting for shortlisted tenderers | 14 to 18 February 2028 |
+1.0 GENERAL INSTRUCTIONS
+1.1 Please submit your tender in softcopy to corpsvcs@egretsociety.example. The e-mail (with attachments) should not exceed 20MB.
+1.2 Tender proposals shall be valid for a period of 90 days from the closing date of the tender.
+1.3 The Society reserves the right to accept any tender in whole or in part.
+1.4 Criteria for selection include:
+- Quality of meals
+- Price per meal
+- Track record in serving the elderly
+- Hygiene grading of the kitchen
+====
+2.0 CONDITIONS OF CONTRACT
+2.1 These Conditions of Contract shall govern the supply of meals to the Society.
+2.2 The Caterer shall deliver lunch between 11.30am and 12.00pm daily. Late deliveries will be subject to liquidated damages equivalent to 10% of the order value per week.
+2.3 The Caterer shall carry Group Personal Accident insurance for its staff and Public Liability insurance.
+2.4 The Society will make payment 14 working days after receiving the monthly statement of account.
+2.5 The Caterer shall keep food samples for 72 hours.
+2.6 Prices are fixed for the first 12 months.
+2.7 This contract may be terminated by either party with 60 days' written notice.

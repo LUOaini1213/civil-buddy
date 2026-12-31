@@ -1,0 +1,43 @@
+closing: 18 June 2027 | 2359 hrs
+submission: https://supply.merlionpoly.example
+period: 2 years
+validity: 180 days
+tender_deposit: absent
+performance_security: 5%
+liquidated_damages: 2% | per week
+defects_liability: 12 months
+insurance: public liability | work injury compensation
+payment: 30 days
+award_criteria: 60:40
+briefing: 1 June 2027 | 10:00
+conditions: Standard Terms and Conditions
+###
+MERLION POLYTECHNIC
+INVITATION TO TENDER (ITT) MP/27/118
+FOR THE SUPPLY, DELIVERY AND INSTALLATION OF LABORATORY STOOLS (2-YEAR PERIOD CONTRACT)
+KEY INFORMATION
+| Tender Reference | MP/27/118 |
+| Publication Date | 24 May 2027 |
+| Tender Briefing | 1 June 2027, 10:00 hrs, Blk 12 #03-01 (compulsory) |
+| Deadline for Clarifications | 8 June 2027, 17:00 hrs |
+| Tender Closing Date & Time | 18 June 2027, 2359 hrs |
+| Validity Period of Offer | 180 days from Tender Closing Date |
+| Mode of Submission | Online via the Polytechnic's supplier site at https://supply.merlionpoly.example |
+1 INTRODUCTION
+1.1 The Polytechnic intends to establish a period contract for two (2) years, with an option to extend for another one (1) year, for the supply of laboratory stools.
+1.2 The estimated quantity is 1,200 stools over the contract period.
+====
+2 EVALUATION
+2.1 Tender offers that meet all critical criteria will be assessed using the Price-Quality Method (PQM) with a price:quality ratio of 60:40.
+2.2 Quality attributes include track record, warranty terms and sample quality.
+3 DELIVERY
+3.1 Delivery shall be made within eight (8) weeks from the date of each Purchase Order.
+3.2 The Contractor shall replace any rejected stool within five (5) working days.
+4 WARRANTY
+4.1 The Contractor warrants the stools against defects for twelve (12) months from the date of acceptance.
+5 STANDARD TERMS AND CONDITIONS
+5.1 The Polytechnic's Standard Terms and Conditions for the Purchase of Goods (Annex A) apply to the Contract.
+5.2 The Contractor shall provide a banker's guarantee of 5% of the Contract Value within 21 days of the Letter of Acceptance. The guarantee must be valid until three (3) months after the expiry of the Contract.
+5.3 For late delivery, liquidated damages at 2% of the value of the late goods per week or part thereof will be imposed, up to 10%.
+5.4 The Contractor shall maintain public liability insurance and work injury compensation insurance throughout the Contract.
+5.5 The Polytechnic shall pay the Contractor within 30 days from receipt of e-invoice.

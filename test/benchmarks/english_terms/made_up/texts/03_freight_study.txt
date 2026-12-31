@@ -1,0 +1,45 @@
+closing: 30 July 2027 | 17:00
+submission: procurement@quayfund.example
+period: 8 months
+validity: 90 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: inception report | 20% | 40% | final report
+award_criteria: technical | 70 | financial | 30
+briefing: 15 July 2027 | 3 pm
+conditions: General Conditions of Contract
+###
+REQUEST FOR PROPOSALS
+CONSULTANCY FOR A STUDY OF COASTAL FREIGHT
+Issued by the Quay Fund Secretariat
+RFP No. QF-27-11
+Issue date: 1 July 2027
+1. Background
+The Fund supports studies of coastal freight in its member states.
+2. Scope of the assignment
+The consultant will review the literature, interview at least 20 shippers and present the findings.
+3. Duration
+The assignment is expected to last eight (8) months from contract signature. The consultant should be ready to start in September 2027.
+4. Pre-proposal conference
+A virtual pre-proposal conference will take place on 15 July 2027 at 3 pm (Singapore time). The link will be sent on request.
+5. Deliverables and payment
+| Deliverable | Timeline | Payment |
+| Inception report | 1 month after signature | 20% |
+| Interim report | 4 months after signature | 40% |
+| Final report and slides | 8 months after signature | 40% |
+====
+6. Submission of proposals
+Technical and financial proposals shall be sent as two separate PDF files to procurement@quayfund.example no later than 30 July 2027, 17:00 (Singapore time). Questions may be sent to the same address until 20 July 2027.
+Proposals must be valid for 90 days.
+7. Evaluation
+Proposals will be evaluated using quality and cost based selection. The weight of the technical proposal is 70 and that of the financial proposal is 30.
+| Technical criteria | Points |
+| Experience of the firm | 20 |
+| Methodology | 40 |
+| Key staff | 40 |
+8. Contract
+The contract will be subject to the Fund's General Conditions of Contract for Consultancy Services, available on its website.
+The consultant shall keep all records of the assignment for five (5) years after completion.

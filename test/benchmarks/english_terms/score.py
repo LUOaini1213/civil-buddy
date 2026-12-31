@@ -11,6 +11,7 @@ list does not know is a file nobody may look at twice, so it is scored with --fi
 every file has the sha256 of the key (and of the seal list, when given), that the key holds all 13 terms, and that these files have
 not been scored before. Then it writes down that the run has begun - in final_run.json beside this script and in the git folder,
 where a reset or a clean does not reach it - and only then reads the first file. A run that breaks off has been used up too.
+A later run on other files is added to that record; the earlier ones stay as they are.
 The headline is the reader's default setting; with a local model at hand the other setting is scored second, in the same run.
 
 This file compares values with its own code and shares none with the reader.
@@ -272,6 +273,14 @@ def ledgers(root: Path, here: Path) -> List[Path]:
     return [here / LEDGER, (common if common.is_absolute() else root / common) / "english-terms-final-run.json"]
 
 
+def records(ledger: Path) -> List[Dict[str, Any]]:
+    """The final runs a ledger holds: the first one is the file itself, every later one (on other files) stands in its "later"."""
+    if not ledger.is_file():
+        return []
+    first = json.loads(ledger.read_text(encoding="utf-8"))
+    return [first, *first.get("later", [])]
+
+
 def seal_list(text: str) -> Set[str]:
     return set(re.findall(r"\b[0-9a-f]{64}\b", text.lower()))
 
@@ -300,8 +309,7 @@ def refuse_reasons(key: Dict[str, Any], folder: Path, commit: str, seal: Optiona
         if digest in known:
             reasons.append(f"{item.get('id')}: a development file cannot be a final file")
     for ledger in ledgers(root, here):
-        if ledger.is_file():
-            done = json.loads(ledger.read_text(encoding="utf-8"))
+        for done in records(ledger):
             if wanted & set(done.get("sha256") or []):
                 reasons.append(f"these files were scored once already, on {done.get('begun')} at commit {str(done.get('commit'))[:10]} ({ledger.name})")
     return reasons
@@ -319,9 +327,12 @@ def final_run(key: Dict[str, Any], folder: Path, commit: str, seal: Optional[str
                               "key_sha256": hashlib.sha256(json.dumps(key, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
                               "files": [{k: f.get(k) for k in ("id", "owner", "link", "pages", "sha256") if f.get(k)} for f in key["files"]], "runs": []}
 
+    before = {ledger: records(ledger) for ledger in ledgers(root, here)}
+
     def save() -> None:
-        for ledger in ledgers(root, here):
-            ledger.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+        for ledger, runs in before.items():
+            held = {**runs[0], "later": [*runs[1:], record]} if runs else record
+            ledger.write_text(json.dumps(held, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
 
     save()                                                      # used up from here on, whatever happens next
     for name, reader in settings():

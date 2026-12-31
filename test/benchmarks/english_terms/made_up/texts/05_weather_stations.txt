@@ -1,0 +1,32 @@
+closing: 5 August 2027 | 1600 hrs
+submission: GeBIZ
+period: 1 October 2027 | 30 September 2029
+validity: 4 months
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: 1% | per day
+defects_liability: 12 months
+insurance: absent
+payment: 30 days
+award_criteria: absent
+briefing: No briefing
+conditions: Standard Conditions of Contract
+###
+FERN NATIONAL GARDENS AUTHORITY
+INVITATION TO QUOTATION (ITQ)
+SUPPLY, DELIVERY, INSTALLATION, TESTING AND COMMISSIONING OF WEATHER STATIONS WITH MAINTENANCE FROM 1 OCTOBER 2027 TO 30 SEPTEMBER 2029
+SECTION A - INSTRUCTIONS TO SUPPLIERS
+1. The Supplier shall submit its Quotation Proposal through GeBIZ before the closing date and time of 5 August 2027, 1600 hrs.
+2. The Quotation Proposal shall remain valid for acceptance by the Authority for a period of four (4) months from the closing date of the ITQ.
+3. The Authority may shortlist Suppliers for clarification and may request samples within 3 working days.
+4. No briefing will be held.
+====
+SECTION B - REQUIREMENT SPECIFICATIONS
+1. The Supplier shall deliver the weather stations within six (6) weeks from the date of the Purchase Order.
+2. The Supplier shall provide preventive maintenance once every 3 months.
+3. The Supplier shall respond to a fault call within 4 hours and restore the service within 1 day.
+4. The equipment shall carry a warranty of twelve (12) months from the date of acceptance.
+SECTION C - CONDITIONS
+1. The Standard Conditions of Contract for Goods and Services, annexed, shall govern the Contract.
+2. For any delay in delivery the Supplier shall pay liquidated damages of 1% of the price of the delayed goods per day, subject to a cap of 10%.
+3. Invoices shall be submitted through the e-invoicing portal. The Authority shall pay within 30 days of receiving the invoice.

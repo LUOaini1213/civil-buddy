@@ -1,0 +1,39 @@
+closing: 12 Sept 2028 | 2pm
+submission: Procurement Office | #03-15
+period: 10 weeks
+validity: 90 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: 0.2% | per day
+defects_liability: 24 months
+insurance: absent
+payment: 80% | delivery || 20% | acceptance || 30 days
+award_criteria: technical merit | cost of ownership | delivery | after-sales support
+briefing: absent
+conditions: General Terms and Conditions of Purchase
+###
+KITE UNIVERSITY - FACULTY OF SCIENCE
+TENDER SPECIFICATION
+SUPPLY, DELIVERY, INSTALLATION AND TRAINING OF ONE (1) UNIT OF MASS SPECTROMETER
+Tender No. KU-SCI-28-044
+Closing: 12 Sept 2028, 2pm
+Deliver to: Procurement Office, Kite University, 20 Kite Drive, #03-15, Singapore 119000
+Please note
+- The instrument is needed for a project that ends on 31 March 2030.
+- Vendors may be asked to run test samples free of charge within 2 weeks of the request.
+Specification
+| No. | Requirement | Comply? Y/N |
+| 1 | Mass range 50 to 6,000 m/z | |
+| 2 | Resolution 240,000 | |
+| 3 | On-site training for at least 6 users over 3 days | |
+| 4 | Warranty of 24 months from the date of commissioning, parts and labour | |
+| 5 | Delivery within 10 weeks of the Purchase Order | |
+| 6 | Annual maintenance price for years 3 to 5 | |
+====
+Commercial
+a) Quoted prices are firm for 90 days after the closing date.
+b) Terms of payment: 80% upon delivery and 20% upon final acceptance, each within 30 days of the invoice.
+c) A late delivery is charged at 0.2% of the order value per day, at most 10%.
+d) The University's General Terms and Conditions of Purchase shall apply to the Purchase Order.
+e) Offers are compared on technical merit, cost of ownership, delivery and after-sales support.
+f) The University may cancel this tender at any time.

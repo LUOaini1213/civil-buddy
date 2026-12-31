@@ -1,0 +1,43 @@
+closing: absent
+submission: absent
+period: absent
+validity: absent
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: absent
+payment: absent
+award_criteria: absent
+briefing: absent
+conditions: absent
+###
+ANNEX E - WORK RULES AND SERVICE REQUIREMENTS
+1. The building was completed in the third quarter of 2015 and extended between March 2019 and June 2020. It was refurbished for two years from 1 January 2021.
+2. The present contractor was appointed in April 2026; its contract ends on 31 March 2029.
+3. If a cleaner reports for work late, the Contractor is charged $20 by way of an administrative fee.
+4. If a payment by the Owner is late, the amount due is increased by 1% per month.
+5. Each lift is serviced every four weeks. A service visit takes no longer than 2 days. Every task on the list is to be done within the week.
+6. The Contractor shall finish the clearing of each work area within 3 hours.
+7. Spare parts are delivered to the store at 5 Dotterel Road, Singapore 510005 within 5 days of an order.
+8. The Contractor shall submit the monthly report by the 7th day of the following month and the yearly plan by the end of the first quarter of each year.
+9. The Contractor's team is led by a manager who has held a similar post for at least 5 years and is assisted by a supervisor with a minimum of 3 years of experience.
+10. The Contractor shall keep a record of all visits for a period of 24 months from the date of each visit.
+11. The Owner gives a deposit of S$200 for the keys to the plant room, which is to be returned on the last day.
+12. Training: the Contractor trains the Owner's staff for 2 days before the hand-over and again after 6 months.
+13. The test run lasts 14 days. During the test run the Contractor corrects any fault within 24 hours.
+14. The fees of the Contractor are fixed for 2 years from 1 April 2029.
+15. The performance of the Contractor is reviewed twice a year on quality, cost and safety.
+16. Fire drill: the next fire drill is on 5 May 2029 at 10 am. All workers have to attend.
+17. The following are kept on site:
+(a) the price list of spare parts;
+(b) the maintenance manual;
+(c) the insurance certificates.
+18. The room is open for work from 1 June 2029 to 14 June 2029 while the school is closed.
+19. A site meeting is held every month. The Contractor writes the minutes and sends them to the Owner within 3 days.
+20. The Contractor may store 10 pallets free of charge for 30 days.
+21. The equipment must reach an uptime of 99.5% in each month; below that the monthly fee is reviewed.
+22. Complaints from the public are answered within 5 working days at care@dotterel.example.
+23. The Contractor shall draw up a plan for energy savings that takes into account cost, comfort and safety.
+24. The water tank is cleaned once a year; the certificate is valid for 12 months from the date of cleaning.
+25. The Owner evaluates new products on price, safety and ease of use before they are used.

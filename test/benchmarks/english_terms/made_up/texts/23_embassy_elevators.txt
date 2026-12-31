@@ -1,0 +1,36 @@
+closing: 3 November 2027 | 2:00 PM
+submission: contracts@embassy.example
+period: one year
+validity: 60 days
+tender_deposit: absent
+performance_security: absent
+liquidated_damages: absent
+defects_liability: absent
+insurance: general liability | $1,000,000 | workers' compensation
+payment: 30 days
+award_criteria: lowest price
+briefing: October 19, 2027 | 10:00 a.m.
+conditions: FAR 52.212-4
+###
+EMBASSY OF THE REPUBLIC OF NORTHLAND, SINGAPORE
+REQUEST FOR QUOTATIONS NUMBER 19NL-27-Q-0042
+SUBJECT: Elevator Maintenance Services
+Dear Prospective Quoter:
+The Embassy has a requirement for preventive maintenance of four elevators.
+The Embassy intends to conduct a site visit on October 19, 2027 at 10:00 a.m. at the Chancery. Send the names of participants by October 15, 2027.
+Your quotation must be submitted by email to contracts@embassy.example on or before November 3, 2027, 2:00 PM local time. No quotation will be accepted after this time.
+The Embassy intends to award to the responsible company submitting an acceptable quotation at the lowest price.
+====
+SECTION 1 - THE SCHEDULE
+B.1 PERFORMANCE PERIOD
+The contract will be for a one-year period from the date of the contract award, with four one-year optional periods of performance.
+B.2 PRICES
+| CLIN | Description | Quantity | Unit price | Total |
+| 0001 | Preventive maintenance | 12 months | | |
+| 0002 | Repair labour | 40 hours | | |
+SECTION 2 - CONTRACT CLAUSES
+FAR 52.212-4 Contract Terms and Conditions - Commercial Products applies to this contract.
+2.1 Invoices will be paid within 30 days after receipt of a proper invoice.
+2.2 The Contractor shall carry general liability insurance of $1,000,000 per occurrence and workers' compensation insurance.
+2.3 The quoter shall hold the prices firm for 60 days.
+2.4 The Contractor shall respond to emergency calls within two hours.
