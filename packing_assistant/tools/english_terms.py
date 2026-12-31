@@ -1156,24 +1156,39 @@ class Finder:
 
     _PAY = _rx(r"\b(?:pay(?:ment|ments|s|able)?|paid|invoices?|settled?|remit(?:s|ted|tance)?)\b")
     _PAYS = _rx(r"(?:schedule\s+of\s+payments?|payments?\s+(?:for|of|shall|will|is|are|terms|period|due)|(?:period|time)\s+(?:for|of)\s+payment|(?:council|owner|employer|client|university|government|museum|centre|institute|authority|board|company|purchaser|buyer|corporation|mcst|city|we)\s+(?:shall\s+|will\s+)?(?:make\s+\w*\s*payments?|pays?)\b|"
-                r"invoices?\b[^.|]{0,60}\b(?:are|is|shall|will)[^.|]{0,40}\b(?:paid|settled)|(?:shall|will)\s+(?:remit|settle)\b|(?:shall|will)\s+pay\s+(?:the\s+)?(?:contractor|supplier|vendor|consultant|tenderer|provider|operator)\b|(?:shall|will|be|are|is)\s+paid|progress\s+payments?|payments?\s+(?:is|are)\s+made|within\s+which\s+payments?|each\s+payment|credit\s+terms?|\bnet\s+\d+|^\W*(?:[\d.]+\s+)?(?:terms\s+of\s+payment|payment(?:\s+terms?)?)\b[^.|]{0,40}?\d)")
-    _NOT_PAY = _rx(r"\b(?:tenderer|contractor|bidder|supplier|he)\s+(?:shall|must|will)\s+pay\b|\b(?:premium|penalt\w*|liquidated|damages|deposit|(?:document|tender|administrat\w+|admin|processing|application)\s+fees?|interest|refund\w*|guarantee|guarantor|bond|wages|subcontract\w*|levy|goods\s+and\s+services\s+tax)\b")
+                r"invoices?\b[^.|]{0,60}\b(?:are|is|shall|will)[^.|]{0,40}\b(?:paid|settled)|(?:shall|will)\s+(?:remit|settle)\b|(?:shall|will)\s+pay\s+(?:the\s+)?(?:\w+\s+)?(?:contractor|supplier|vendor|consultant|tenderer|provider|operator|agency|company)\b|(?<!contractor\s)(?<!supplier\s)(?<!vendor\s)(?<!tenderer\s)(?<!consultant\s)(?:shall|will)\s+make\s+(?:\w+\s+){0,2}payments?\b|(?:shall|will|be|are|is)\s+paid|progress\s+payments?|payments?\s+(?:is|are)\s+made|within\s+which\s+payments?|\bpayments?\b[^.;|]{0,90}\b(?:shall|will)\s+be\s+(?:made|effected|released|processed|due)\b|\b(?:settle|pay)s?\s+(?:(?:any|all|each|every|the|outstanding|approved|undisputed|valid)\s+){0,3}(?:payments?|invoices?|bills?)\b|each\s+payment|credit\s+terms?|\bnet\s+\d+|^\W*(?:[\d.]+\s+)?(?:terms\s+of\s+payment|payment(?:\s+terms?)?)\b[^.|]{0,40}?\d)")
+    _NOT_PAY = _rx(r"\b(?:tenderer|contractor|bidder|supplier|he)\s+(?:shall|must|will)\s+(?:pay|settle)\b|\b(?:premium|penalt\w*|liquidated|damages|deposit|(?:document|tender|administrat\w+|admin|processing|application)\s+fees?|interest|refund\w*|guarantee|guarantor|bond|wages|subcontract\w*|levy|goods\s+and\s+services\s+tax)\b|"
+                   r"\bpaid\s+by\s+the\s+(?:successful\s+)?(?:contractor|tenderer|bidder|supplier|vendor|consultant)\b|^\W*(?:[\w.()]+\s+){0,2}?(?:gst|vat|tax(?:es)?|stamp\s+dut(?:y|ies))\b(?!\s+(?:invoice|registered))[^.;]{0,50}\b(?:paid|payable|pay|borne)\b")
+    #: what a sentence about paying says in passing: "exclusive of Goods and Services Tax", "less any liquidated damages due"
+    _ASIDE = _rx(r"\b(?:exclusive\s+of|inclusive\s+of|excluding|excludes?|including|includes?|plus|less|minus|net\s+of|before|together\s+with|subject\s+to|without)\s+(?:(?:the|any|all|such|a|deductions?|deducting|set-?off|of|for|prevailing|applicable|relevant|payable)\s+)*"
+                 r"(?:goods\s+and\s+services\s+tax|gst|vat|tax(?:es)?|liquidated(?:\s+and\s+ascertained)?\s+damages|damages|penalt(?:y|ies)|interest|levy)\b(?:\s*\((?:the\s+)?[\"“]?gst[\"”]?\))?(?:\s+(?:payable|due|chargeable|if\s+any|thereon))*")
+    #: an event instead of a number of days: "upon completion of the works and receipt of the invoice", "monthly in arrears"
+    _EVENT = _rx(r"(?:(?:as\s+soon\s+as\s+(?:reasonably\s+)?(?:practicable|possible)|promptly|only|in\s+full)\s+)*\b(?:upon|on|after|following|against|once)\s+(?:(?:the|its|their|our|a|full|due|proper|satisfactory|successful|final|formal|written|each|such|all|goods|works?|services?)\s+)*"
+                 r"(?:complet\w+|deliver\w*|accept\w*|receipt|receiving|approv\w+|submission|presentation|certif\w+|installation|hand(?:ing)?[\s-]?over|commissioning|signing|award|confirmation)\b|"
+                 r"\b(?:monthly|quarterly|weekly|yearly|annually)\s+in\s+(?:arrears?|advance)\b|\bin\s+(?:\w+\s+){0,2}(?:equal\s+)?(?:monthly|quarterly)\s+(?:instal?ments|payments)\b")
+    _NO_PAY = _rx(r"\bno\s+(?:\w+\s+){0,2}payments?\b|\bnot\s+(?:be\s+)?(?:paid|pay|payable|made|entitled)\b|\bwithh(?:o|e)ld\w*|\bunless\b|\bif\s+the\s+(?:contractor|supplier|vendor|consultant)\b|\bretention\b")
+    #: a table or a list whose shares are stages of the payment, and the words that say they are something else
+    _PAID_BY_STAGE = _rx(r"\bpayments?\b|\bpaid\b|\bpayable\b|\bmilestones?\b|\binstal?ments?\b|\bfees?\b")
+    _STAGE_NAME = _rx(r"\b(?:upon|on|after|complet\w*|submi\w+|deliver\w*|approv\w*|accept\w*|sign(?:ing|ed|ature)|award|commenc\w*|start|stage|phase|milestones?|final|drafts?|interim|reports?|hand(?:ing)?[\s-]?over|install\w*|commission\w*|dates?|due|launch|opening|end)\b")
+    _OTHER_SHARES = _rx(r"evaluat\w*|criteri\w*|weight\w*|scor(?:e|es|ing)\b|\bmarks?\b|\bpoints\b|discount|breakdown|progress\s+of|deposit|damages|penalt\w*|refund|cancel\w*|\bgst\b")
 
     #: one stage of the payment to a clause: "20% of the Contract Value upon the order", "the remaining 10% final payment ..."
     _STAGE = _rx(rf"(?:{PERCENT.pattern})\s+(?:of\s+(?:the\s+|its\s+)?(?:[\w'’-]+\s+){{0,3}}?(?:value|sum|price|amount|fees?|cost)\b|(?:(?:final|first|second|interim|progress|advance|down)\s+)?payment\b)")
 
     def payment(self) -> List[Found]:
         out: List[Found] = []
+        events: List[Found] = []
         monthly = None
         for s in self.sentences:
-            anchor = self._PAYS.search(s.text)
+            plain = re.sub(r"\s*,\s*,\s*", " ", self._ASIDE.sub("", s.text))
+            anchor = self._PAYS.search(plain)
             by_place = bool(re.search(r"\bpayments?\b", s.label, re.I) or (s.block.above and re.search(r"\bpayments?\b", s.block.above[0], re.I)))
             if not anchor and not (by_place and (self._PAY.search(s.text) or s.block.cells or len(PERCENT.findall(s.text)) >= 2 or self._STAGE.search(s.text))):
                 if by_place or self._PAY.search(s.text):
                     monthly = monthly or self._month(s)
                 continue
             monthly = monthly or self._month(s)
-            if self._NOT_PAY.search(s.text) and not re.search(r"payments?\s+(?:for|of)\s+the|schedule\s+of\s+payments", s.text, re.I):
+            if self._NOT_PAY.search(plain) and not re.search(r"payments?\s+(?:for|of)\s+the|schedule\s+of\s+payments", s.text, re.I):
                 continue
             shares = [m for m in PERCENT.finditer(s.text) if re.match(r"\s*(?:of\s+[\w\s]{3,30}?\s+)?(?:with|upon|on|after|at|in|when|before|within)\b", s.text[m.end():], re.I)]
             if len(shares) >= 2:
@@ -1187,6 +1202,7 @@ class Finder:
                 if len(value) <= 260:
                     out.append(self._found(s, [value], ("stage", _fold(value))))
                     continue
+            before = len(out)
             net = re.search(r"\bnet\s+(\d{2})\b(?!\s*(?:calendar\s+)?days?\b)", s.text, re.I)
             if net and (by_place or re.search(r"payment|invoice|terms", s.text, re.I)):
                 out.append(self._found(s, [net.group(0)], (("day", float(net.group(1))), "")))
@@ -1204,13 +1220,69 @@ class Finder:
                     continue
                 if not self._PAY.search(lead + " " + s.label) and not self._PAY.search(after[:80]):
                     continue
-                value = _phrase(s.text, m.start(), m.end()) if re.match(r"\s*(?:after|from|of|following|upon)\b", after, re.I) else s.text[m.start():m.end()]
+                value = _phrase(s.text, m.start(), m.end()) if re.match(r"\s*(?:after|from|of|following|upon|on)\b", after, re.I) else s.text[m.start():m.end()]
                 if len(DURATION.findall(value)) > 1:
                     value = s.text[m.start():m.end()]
                 out.append(self._found(s, [value], (_length_key(m), _fold(re.sub(r"\b(?:the|of|after|from|a|an)\b", " ", value[m.end() - m.start():], flags=re.I))[:40]), bool(anchor or (by_place and re.match(r"\s*(?:after|from|of|following|upon)\b[^.;]{0,60}\b(?:invoices?|claims?|certificates?)\b", after, re.I)))))
+            event = self._EVENT.search(s.text) if anchor and len(out) == before and not shares and not s.block.cells else None
+            if event and not self._NO_PAY.search(s.text) and re.search(r"\b(?:payments?|invoices?|fees?|contractor|supplier|vendor|consultant|tenderer|provider|agency|contract\s+(?:sum|price|value))\b", s.text, re.I) and not DURATION.search(s.text) and self._PAY.search(s.text):
+                value = _phrase(s.text, event.start(), event.end(), 160)
+                events.append(self._found(s, [value], ("event", _fold(value))))
+        stages = self._stages_in_tables() or (None if any(isinstance(f.key[0], str) for f in out) else self._lines_adding_up(self._PAID_BY_STAGE, self._OTHER_SHARES, 160, True))
+        if stages:
+            stages.key = ("stages",)
+            out = [f for f in out if f.words[0][0] not in {w[0] for w in stages.words}] + [stages]
+        if not any(not isinstance(f.key[0], str) for f in out):         # no number of days anywhere: then the event it waits for
+            out += events
         if out and monthly:
             out[0].notes.append("claims or payments run by the month: " + monthly)
         return out
+
+    def _tables(self) -> List[Tuple[List[Sentence], str]]:
+        """The rows of every table and the text before it. A table cut by a page break may come as two: neighbours of the same shape are taken together."""
+        tables: Dict[int, List[Sentence]] = {}
+        for s in self.sentences:
+            if s.block.cells is not None and s.text == s.block.text:
+                tables.setdefault(s.block.table, []).append(s)
+        numbers, out = sorted(tables), []
+        for at, number in enumerate(numbers):
+            rows = list(tables[number])
+            if at + 1 < len(numbers) and len(tables[numbers[at + 1]][0].block.cells or []) == len(rows[0].block.cells or []) and \
+                    tables[numbers[at + 1]][0].block.order - rows[-1].block.order <= 1:
+                rows += tables[numbers[at + 1]]
+            out.append((rows, self._text_before(rows[0].block)))
+        return out
+
+    def _stages_in_tables(self) -> Optional[Found]:
+        """The payment by stages in a table: each row names a stage and its share, and the shares add up to the whole price."""
+        for rows, text in self._tables():
+            head = " ".join(rows[0].block.header or [])
+            # the nearest words that say what the shares are: the names of the columns, the text over the table, the headings above
+            said = next((words for words in (head, text, *rows[0].block.above) if self._PAID_BY_STAGE.search(words) or self._OTHER_SHARES.search(words)), "")
+            if not said or self._OTHER_SHARES.search(" ".join([said, head, *rows[0].block.above[:1]])):
+                continue
+            pairs: List[Tuple[Sentence, str, str]] = []
+            total = 0.0
+            for s in rows:
+                cells = [c for c in s.block.cells or [] if c]
+                share = next((c for c in reversed(cells) if re.fullmatch(rf"\(?\s*(?:{PERCENT.pattern})\s*\)?(?:\s+(?:of|upon|on)\b[^|]{{0,60}})?", c, re.I) or (
+                    re.search(r"%|per\s?cent|share", head, re.I) and re.fullmatch(r"\d{1,3}(?:\.\d+)?", c) and c != cells[0])), None)
+                names = [c for c in cells if c != share and re.search(r"[A-Za-z]{3}", c) and not DATE.fullmatch(c.strip())]
+                if share and names and not re.fullmatch(r"\W*(?:sub-?|grand\s+)?total\b.*", names[0], re.I):
+                    figure = PERCENT.search(share)
+                    pairs.append((s, self._cut_name(names[0], 160), share))
+                    total += _amount_key(figure.group(0))[1] if figure else float(share)
+            if not re.search(r"\b(?:payments?|paid|payable|milestones?|instal?ments?)\b", said, re.I) and not self._STAGE_NAME.search(head) and 2 * sum(bool(self._STAGE_NAME.search(name)) for _s, name, _w in pairs) < len(pairs):
+                continue                                # "fees" alone may be shared among the members of a team
+            if 2 <= len(pairs) <= 20 and 99 <= total <= 101:
+                return self._found(pairs[0][0], [p for _s, name, share in pairs for p in (name, share)], ("stages",), True, [p[0] for p in pairs[1:]])
+        return None
+
+    @staticmethod
+    def _cut_name(name: str, limit: int) -> str:
+        """The first line of a cell, without the letter or number of the item, no longer than ``limit`` and not cut within a word."""
+        name = re.sub(r"^\(?[a-z0-9]{1,2}[.)]\s*", "", re.split(r"；|(?<=[a-z])\.\s", name)[0])
+        return name if len(name) <= limit else name[:limit].rsplit(" ", 1)[0].rstrip(" ,;")
 
     def _month(self, s: Sentence) -> Optional[str]:
         """Claims or payments by the month: the word of paying has to stand in the same breath as the month."""
@@ -1287,19 +1359,9 @@ class Finder:
 
     def _weights_in_tables(self) -> Optional[Found]:
         best: Optional[Tuple[float, Found]] = None
-        tables: Dict[int, List[Sentence]] = {}
-        for s in self.sentences:
-            if s.block.cells is not None and s.text == s.block.text:
-                tables.setdefault(s.block.table, []).append(s)
-        # a table cut by a page break may come as two; take neighbours with the same shape together
-        numbers = sorted(tables)
-        for at, number in enumerate(numbers):
-            rows = list(tables[number])
-            if at + 1 < len(numbers) and len(tables[numbers[at + 1]][0].block.cells or []) == len(rows[0].block.cells or []) and \
-                    tables[numbers[at + 1]][0].block.order - rows[-1].block.order <= 1:
-                rows += tables[numbers[at + 1]]
+        for rows, text in self._tables():
             head = rows[0].block.header or []
-            context = " ".join([*head, *rows[0].block.above[:1], self._text_before(rows[0].block)])
+            context = " ".join([*head, *rows[0].block.above[:1], text])
             named = bool(self._AWARD.search(context))
             if re.search(r"\bpayments?\b|milestone|instal?ment", context, re.I) and not re.search(r"evaluat|criteri|weight", context, re.I):
                 continue                            # shares of the price paid at each stage also add up to 100
@@ -1313,8 +1375,7 @@ class Finder:
                     name = names[0]
                     if len(names) > 1 and len(name.split()) <= 4 and re.search(r"(?:\bof|\band|\bto|\bfor|&)$", name) and len(names[1].split()) <= 4:
                         name = f"{name} {names[1]}"          # a name the drawn column line cuts in two: "Quality of" | "Design"
-                    name = re.split(r"；|(?<=[a-z])\.\s", name)[0]
-                    name = re.sub(r"^\(?[a-z0-9]{1,2}[.)]\s*", "", name)
+                    name = re.sub(r"^\(?[a-z0-9]{1,2}[.)]\s*", "", re.split(r"；|(?<=[a-z])\.\s", name)[0])
                     figure = re.search(r"\d+(?:\.\d+)?", weight)
                     pairs.append((s, name[:90], weight))
                     total += float(figure.group(0)) if figure else 0
@@ -1371,19 +1432,23 @@ class Finder:
         return [(name, m.group(0)) for name, m in zip(names, marks)]
 
     def _weights_in_lines(self) -> Optional[Found]:
-        """One criterion to a line or a paragraph: "(a) Price: 60%" ... "(b) Quality: 40%", under words that speak of evaluation."""
+        return self._lines_adding_up(self._AWARD, _rx(r"\b(?:deposit|bond|guarantee|damages|retention|payment|per\s+(?:day|week)|gst)\b"), 90)
+
+    def _lines_adding_up(self, about: "re.Pattern[str]", other: "re.Pattern[str]", limit: int, whole: bool = False) -> Optional[Found]:
+        """One share to a line or a paragraph, together the whole: "(a) Price: 60%" ... "(b) Quality: 40%" under words that speak of evaluation,
+        "Upon delivery: 60%" ... "Upon acceptance: 40%" under words that speak of payment. ``whole``: the line as it stands is the value."""
         run: List[Tuple[Sentence, str, str]] = []
         begun = -9
         for s in [*self.sentences, None]:
             single = None
             if s is not None and not s.block.cells and len(s.text) <= 260:
                 marks = list(self._WEIGHT.finditer(s.text))
-                if len(marks) == 1 and (run or self._AWARD.search(" ".join([*s.block.above[:1], *(b.text for b in self.doc.blocks[max(0, s.block.order - 5):s.block.order])]))):
+                if len(marks) == 1 and (run or about.search(" ".join([*s.block.above[:1], *(b.text for b in self.doc.blocks[max(0, s.block.order - 5):s.block.order])]))):
                     lead = _NUMBERED.sub("", re.sub(r"^[•●▪\uf0b7\s-]+", "", s.text[:marks[0].start()])).strip(" :=(-–,")
                     follow = s.text[marks[0].end():].strip(" :=)-–,.")
                     name = lead if re.search(r"[A-Za-z]{3}", lead) else follow
                     name = re.split(r"[.;:]\s", re.sub(r"\s*(?:weight\w*|points|marks)?\s*(?:of|is)?\s*$", "", name, flags=re.I))[0]
-                    if re.search(r"[A-Za-z]{3}", name) and len(name) <= 90 and not re.search(r"\b(?:deposit|bond|guarantee|damages|retention|payment|per\s+(?:day|week)|gst)\b", s.text, re.I):
+                    if re.search(r"[A-Za-z]{3}", name) and len(name) <= limit and not other.search(s.text):
                         single = (s, name, marks[0].group(0))
             if single and (not run or s.block.order - begun <= 4):      # type: ignore[union-attr]
                 run.append(single)
@@ -1392,7 +1457,7 @@ class Finder:
             if s is None or (run and s.block.order - begun > 4) or single:
                 total = sum(float((re.findall(r"\d+(?:\.\d+)?", w) or ["0"])[-1]) for _s, _n, w in run)
                 if len(run) >= 2 and 99 <= total <= 101:
-                    return self._found(run[0][0], [p for _s, n, w in run for p in (n, w)], ("weights",), True, [r[0] for r in run[1:]])
+                    return self._found(run[0][0], [p for line, n, w in run for p in ([_NUMBERED.sub("", line.text).strip(" •-–;.")] if whole else (n, w))], ("weights",), True, [r[0] for r in run[1:]])
                 run = [single] if single else []
                 begun = s.block.order if single and s else -9
         return None

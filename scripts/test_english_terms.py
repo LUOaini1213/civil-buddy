@@ -473,6 +473,50 @@ class AfterTheSecondRun(unittest.TestCase):
                    ("| Contract Start Date | 1 April 2027 |\n| Contract End Date | 31 March 2029 |", "1 April 2027; 31 March 2029"))
         self.check("period", ("Tender for the supply of 40 laptops with 3 years on-site support",), ("The Contractor shall take out insurance for a period of 18 months.",))
 
+    def test_payment_by_stages_in_a_table_or_a_list(self):
+        self.check("payment",
+                   ("9. PAYMENT SCHEDULE\n| Stage | Work done | Share of the price |\n| 1 | Delivery of the lift car | 30% |\n| 2 | Installation | 50% |\n| 3 | Testing and handing over | 20% |",
+                    "Delivery of the lift car; 30%; Installation; 50%; Testing and handing over; 20%"),
+                   ("| Deliverable | Due | Fee |\n| Opening workshop | 5 May 2027 | 15% |\n| Interim findings | 5 July 2027 | 35% |\n| Final study | 5 September 2027 | 50% |", "Opening workshop; 15%; Interim findings; 35%; Final study; 50%"),
+                   ("Fees are paid by milestone:\n| No. | Milestone | Percentage of Contract Sum |\n| 1 | Upon signing of the contract | 10 |\n| 2 | Upon approval of the design | 40 |\n| 3 | Upon opening of the bridge | 50 |",
+                    "Upon signing of the contract; 10; Upon approval of the design; 40; Upon opening of the bridge; 50"),
+                   ("Progress payments\nStage\nPercentage\nRoof covering removed\n25%\nNew roof laid\n60%\nSite cleared\n15%", "Roof covering removed; 25%; New roof laid; 60%; Site cleared; 15%"),
+                   ("Terms of payment\nUpon confirmation of the order: 40%\nUpon delivery: 50%\nUpon acceptance: 10%", "Upon confirmation of the order: 40%; Upon delivery: 50%; Upon acceptance: 10%"),
+                   ("Instalments:\n1st payment (30%): on award\n2nd payment (70%): on delivery of the furniture", "1st payment (30%): on award; 2nd payment (70%): on delivery of the furniture"),
+                   (("8. PAYMENT\n| Stage | Share |\n| Design approved | 25% |\n| Panels delivered | 25% |", "| Panels mounted | 40% |\n| Snags cleared | 10% |"),
+                    "Design approved; 25%; Panels delivered; 25%; Panels mounted; 40%; Snags cleared; 10%"))
+        got = terms("PAYMENT\n| Stage | Share |\n| Mast erected and all the guy ropes, anchors, lamps, cables, junction boxes, ladders, platforms, signs, fences and gates belonging to it made ready for the first inspection by the engineer | 60% |\n| Hand-over | 40% |")
+        self.assertTrue(shown(got, "payment")[0].startswith("Mast erected") and shown(got, "payment")[0].endswith("; 60%; Hand-over; 40%"))
+        self.assertLess(len(shown(got, "payment")[0]), 200)
+        self.check("payment", *((text,) for text in (
+            "| Item | Discount |\n| Paint | 10% |\n| Labour | 90% |",
+            "The price breakdown is as follows:\n| Trade | Share of cost |\n| Structure | 60% |\n| Finishes | 40% |",
+            "4. FEES\n| Member of the team | Share of the fee |\n| Architect | 40% |\n| Engineer | 60% |",
+            "CANCELLATION\n| Notice given | Payable |\n| 30 days before | 40% |\n| 7 days before | 60% |",
+            "Milestones\n| Milestone | Weightage |\n| Design | 40% |\n| Build | 60% |",
+            "PAYMENT\n| Stage | Share |\n| Order | 40% |\n| Delivery | 30% |")))                 # the shares do not make up the whole: something was not read
+
+    def test_a_tax_or_a_deduction_said_in_passing_does_not_hide_the_payment(self):
+        self.check("payment",
+                   ("The Contract Price excludes Goods and Services Tax and will be paid to the Supplier 28 days after delivery.", "28 days after delivery"),
+                   ("Payment, less any liquidated damages due, is made within 30 days from the date of the certificate.", "30 days from the date of the certificate"),
+                   ("Invoices, together with the goods and services tax payable, shall be settled within 60 days of receipt.", "60 days of receipt"),
+                   ("The fee will be paid within 21 days on completion of each phase.", "21 days on completion of each phase"),
+                   ("Any GST payable shall be paid by the Contractor within 30 days of the assessment.",),
+                   ("The Contractor shall pay liquidated damages within 14 days of demand.",),
+                   ("The Contractor shall settle all bills of his sub-contractors within 14 days.",))
+
+    def test_payment_upon_an_event_when_no_days_are_given(self):
+        self.check("payment",
+                   ("Payment shall be made upon completion of the repairs and receipt of the invoice.", "upon completion of the repairs and receipt of the invoice"),
+                   ("The Trust shall pay the Consultant promptly after accepting each study.", "promptly after accepting each study"),
+                   ("PAYMENT\nThe Consultant shall be paid in four equal quarterly instalments.", "in four equal quarterly instalments"),
+                   ("Payment shall be made monthly in arrears. Each invoice is settled within 45 days.", "45 days"),            # the number of days says more than the event
+                   ("No payment shall be made after completion of the contract for goods nobody ordered.",),
+                   ("The Contractor shall not be paid upon completion unless the site is clean.",),
+                   ("The allowance is paid to volunteers upon completion of the event.",),
+                   ("The tender deposit is to be paid upon submission of the tender.",))
+
 
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""
