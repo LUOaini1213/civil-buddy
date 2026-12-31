@@ -552,6 +552,39 @@ class AfterTheSecondRun(unittest.TestCase):
             "The price is based on labour, material and transport.")))
         self.check("award_criteria", ("Tenders are scored:\n| Criterion | Weight |\n| Price | 60% |\n| Safety | 40% |\n| Total | 100% |", "Price; 60%; Safety; 40%"))
 
+    def test_the_address_below_beside_or_within_the_sentence(self):
+        self.check("submission",
+                   ("Tenders are to be delivered by hand in a plain cover to: The Fern Institute\n12 Fern Road\nSingapore 100000\nThe cover must bear the tender number.", "The Fern Institute; 12 Fern Road; Singapore 100000"),
+                   ("Quotations shall be sent by courier to the following address on working days between 9 am and 5 pm:\nHill Museum\n3 Hill Street #02-01\nAttention: Mr Lim\nQuotation Box No. 2", "Hill Museum; 3 Hill Street #02-01; Quotation Box No. 2"),
+                   ("SUBMISSION ADDRESS\nProcurement Department\nFern Hospital\n88 Mill Lane, Level 3\nMenu of the week", "Procurement Department; Fern Hospital; 88 Mill Lane, Level 3"),
+                   ("3.1 Tenders shall be submitted by hand to:\nFERN HOUSING LTD\nBLK 20 JALAN MERAH #01-05\n3.2 Late tenders are rejected.", "FERN HOUSING LTD; BLK 20 JALAN MERAH #01-05"),
+                   ("The tender must be submitted via email to the following addresses:\nann@fern.example\nben@fern.example\nTel: 6123 4567", "ann@fern.example; ben@fern.example"),
+                   ("Tenders must be delivered to Fern Hall, 7 Fern Walk, Singapore 100000 by 3 pm on 4 May 2027.", "Fern Hall, 7 Fern Walk, Singapore 100000"),
+                   ("Tender offers shall be posted to P.O. Box 220, Port Alder, before 4 May 2027.", "P.O. Box 220, Port Alder"),
+                   ("The bids should reach the Purchasing Section, Fern Council, 14-16 High Street, Fernton, on or before 4 May 2027.", "Purchasing Section, Fern Council, 14-16 High Street, Fernton"),
+                   ("Softcopy of the tender shall be emailed to bids@fern.example and the hardcopy delivered to 12 Fern Road, Singapore 100000.", "12 Fern Road, Singapore 100000", "bids@fern.example"))
+
+    def test_where_the_box_stands(self):
+        self.check("submission",
+                   ("Please drop your sealed tender into our Quotation Drop Box A at Level 1, next to the lift lobby at 9 Mill Road, before 4 May 2027, 3 pm.", "Quotation Drop Box A at Level 1, next to the lift lobby at 9 Mill Road"),
+                   ("Tenders are deposited in the Tender Deposit Box 3, Basement 1, opposite the post room, 9 Mill Road by 4 May 2027.", "the Tender Deposit Box 3, Basement 1, opposite the post room, 9 Mill Road"),
+                   ("The tender is placed in Tender Box 4.\nGround floor, behind the lifts", "Tender Box 4; Ground floor, behind the lifts"),
+                   ("Submit to : Tender Box B\nLevel 4, beside the Reception\nClosing date : 4 May 2027, 3 pm", "Tender Box B; Level 4, beside the Reception"),
+                   ("Tender submissions are to be deposited at the Security Counter (Level 1) of 9 Mill Road.", "the Security Counter (Level 1) of 9 Mill Road"),
+                   (("Tenders shall be delivered to:\nFern Hall\n7 Fern Walk", "Tenders shall be placed in the Tender Box No. 1, Fern Hall, 7 Fern Walk."), "the Tender Box No. 1, Fern Hall, 7 Fern Walk"))
+
+    def test_an_address_of_something_else_is_not_the_way_in(self):
+        self.check("submission", *((text,) for text in (
+            "All enquiries are to be sent to:\nFern Institute\n12 Fern Road\nSingapore 100000",
+            "The Contractor shall deliver the goods to:\nFern Store\n12 Fern Road\nSingapore 100000",
+            "Tenders are to be submitted with the following:\n2 copies of the price schedule\n1 thumb drive",
+            "The Fern Institute invites tenders for the painting of its hall at 12 Fern Road, Singapore 100000.",
+            "We submit our tender to carry out the works at 12 Fern Road, Singapore 100000.",
+            "Tenderers are invited to submit quotations to supply lunch boxes to Fern School, 12 Fern Road, Singapore 100000.",
+            "The tenderer shall deliver the samples to 12 Fern Road, Singapore 100000.",
+            "To: Fern Institute, 12 Fern Road, Singapore 100000\nDear Sirs,\nWe hereby submit our tender for the works.",
+            "The tender is submitted with reference to:\nDrawing 12 Upper Hall\nDrawing 13 Lower Hall")))
+
 
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""

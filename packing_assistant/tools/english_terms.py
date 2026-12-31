@@ -684,29 +684,87 @@ class Finder:
 
     _PORTALS = r"sesami|ariba|tenderboard|sam\.gov|piee|planetbids|bonfire|bidnet|demandstar|merx|austender|proactis|in-tend|procontract|jaggaer|bravosolution"
     _HAND_IN = _rx(rf"(?:submi(?:t|tted|ssions?)|deposit(?:ed)?|deliver(?:ed)?|upload(?:ed)?|hand(?:ed)?\s+in(?:to)?|return(?:ed)?|sen[dt]|lodg(?:e|ed)|plac(?:e|ed)|forward(?:ed)?|address(?!\s*\(es\))(?:ed)?|receiv(?:e|ed)|reach|drop(?:ped)?|email(?:ed)?|e-mailed)\b")
-    _PLACE = _rx(r"(?:the\s+)?(?-i:(?:[A-Z][\w'’&-]*\s+){0,3})(?:tender|quotation|bid|proposal)s?\s+box(?:\s+no\.?\s*\d+)?(?:\s+(?:is|are|which\s+is)\s+(?:located|situated|placed))?|"
+    _PLACE = _rx(r"(?:the\s+)?(?-i:(?:[A-Z][\w'’&-]*\s+){0,3})(?:tender|quotation|bid|proposal)s?\s+(?:(?:submission|deposit|collection|drop(?:[\s-]?(?:in|off))?)\s+)?box(?:\s+(?:no\.?\s*)?(?:\d+|(?-i:[A-Z]))\b)?(?:\s+(?:is|are|which\s+is)\s+(?:located|situated|placed))?|"
                  r"(?:the\s+)?(?-i:(?:[A-Z][\w'’&.-]*\s+){0,4})(?:(?:online|electronic|web|vendor|supplier|tender(?:ing)?|procurement|bidding|e-?\w+)\s+){0,3}portal\b|gebiz\b|"
                  rf"\b(?:{_PORTALS})\b|"
-                 r"https?://\S+|www\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|"
+                 r"https?://[^\s；|]+|www\.[^\s；|]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|"
                  r"\be-?(?:tender(?:s|ing)?|procurement|sourcing|bidding)\s+(?:system|site|platform|website)|(?:the\s+)?(?-i:(?:[A-Z][\w'’]*\s+){0,4})(?:office|room|counter|registry|reception|clerk)\b(?=[^.]{0,80}\d)|"
                  r"(?<=address is: )[^.|]+|(?<=following address: )[^.|]+")
     _NOT_IN = _rx(r"\b(?:available|inspected|samples?|notice|claims?|invoices?|drawings?|reports?|obtain(?:ed)?|download(?:ed)?|purchase[ds]?|bought|collect(?:ed)?|opened|programme|not\s+be\s+(?:accepted|entertained|looked)|payment\s+(?:claim|application))\b")
+
+    _ROAD = "|".join(w for x in ("Road Rd Street St Avenue Ave Drive Dr Lane Ln Way Crescent Cres Close Walk Boulevard Blvd Place Terrace Link Loop Quay View Hill Park Square Circle Rise Grove Garden Gardens Green Heights Highway Parkway Plaza "
+                                 "Promenade Court Row Central North South East West Junction Vale").split() for w in (x, x.upper()))
+    #: a street with its number, a unit, a post code: what makes a line or a stretch of a sentence an address
+    _STREET = re.compile(rf"\b(?:No\.?\s*|Blk\.?\s*|Block\s+)?\d{{1,5}}[A-Za-z]?(?:\s*[-/&]\s*\d+[A-Za-z]?)?,?\s+(?:[A-Z][\w'’.-]*\s+){{0,5}}?(?:{_ROAD})\b(?:\s+\d{{1,3}}\b(?!\s*[:.]?\d))?|\b\d{{1,5}}[A-Za-z]?,?\s+(?:Jalan|JALAN|Jln|Lorong|LORONG|Kampong|Bukit|Rue|Via|Calle)\s+[A-Z]\w+|"
+                         r"\b(?:Singapore|SINGAPORE)\s*\(?\d{6}\b|\bP\.?\s?O\.?\s+Box\s+\d+|#\s?[A-Z]?\d+-\d+")
+    _SPOT = _rx(r"^\W*(?:at\s+(?:the\s+)?|located\s+at\s+|situated\s+at\s+)?(?:level|floor|\d+(?:st|nd|rd|th)\s+(?:floor|storey|level)|ground\s+floor|basement|block|blk|unit|room|lobby|main\s+(?:lobby|entrance|gate)|beside|next\s+to|opposite|near|outside|inside|#)\b")
+    _ADDRESS_HEAD = _rx(r"^\W*(?:[\w.()]{1,7}\s+)?(?:(?:tender\s+)?(?:submission|delivery|return)\s+address|(?:address|place)\s+(?:for|of)\s+(?:the\s+)?(?:tender\s+)?(?:submission|delivery|return)(?:\s+of\s+(?:the\s+)?(?:tenders?|bids?|quotations?|proposals?|offers?))?|(?:submit|deliver|return)\s+(?:tenders?\s+|bids?\s+|quotations?\s+)?to)\W*$")
+    _CONTACT = _rx(r"^\W*(?:attn|attention|tel|telephone|phone|mobile|fax|contact|hotline|(?:opening|office|operating)\s+hours|c/o)\b")
+    #: where a place ends in its sentence
+    _PLACE_ENDS = _rx(r"\.(?:\s+[A-Z]|\s*$)|;|\s\|\s|\s+(?:not|no)\s+later\s+than|\s+on\s+or\s+before|,?\s+before\b|,?\s+by\s+(?=\d|the\b|no\b|not\b|noon|hand\b|post\b|courier)|,?\s+until\b|\s+with\s+the\b|\s+in\s+(?:a|one)\b|"
+                      r",\s+and\b|\s+at\s+or\s+before|\s*\((?!\s*(?:\d{6}|level|floor|basement|ground|\d+(?:st|nd|rd|th))\b[^)]*\))|\s+(?:are|is|must|shall|will)\b|,\s+(?:quot|mark|endors)|\s+(?:during|between|from|on)\s+(?=\d|\w+days?\b|office|working|week)|,?\s+(?:attention|attn)\b")
+
+    def _address_below(self, at: int, s: Sentence) -> Optional[Found]:
+        """"... to the following address:" and the address on the lines below; it may begin on the line of the colon. Opening hours before the
+        colon, the person's name and telephone among the lines do not matter; a box named under the address belongs to it."""
+        text = _without_subject(s.text)
+        opens = re.search(r"\b(?:to|at|into|address|via|by)\b[^:]{0,130}:\s*[-–]?\s*(?P<first>[^:]{0,100})$", text, re.I)
+        head = bool(self._ADDRESS_HEAD.search(s.text))
+        about = _rx(rf"\b{_OFFER}\b|\benvelopes?\b|tender\s+document")
+        if s.block.cells or not (head or opens) or _ASK.search(s.text) or self._NOT_IN.search(s.text) or not (head or (self._HAND_IN.search(s.text) and (about.search(s.text) or about.search(s.before)))):
+            return None
+        first = opens.group("first").strip(" ,") if opens else ""
+        if first and (re.search(r"\b(?:shall|must|will|is|are)\b", first, re.I) or moments(first) or not re.match(r"[A-Z0-9#\"“]", first) and "@" not in first and "http" not in first):
+            return None
+        lines: List[Sentence] = []
+        for other in self.sentences[at + 1:at + 10]:
+            marks, _rest = _markers(other.text)
+            if other.block.cells or len(other.text) > 100 or (marks and marks[0][0] != "dot") or re.search(r"\b(?:shall|must|will|please|closing|deadline)\b", other.text, re.I) or moments(other.text):
+                break
+            if not self._CONTACT.search(other.text):
+                lines.append(other)
+        place = _rx(self._SPOT.pattern + r"|\bbox\b|@|www\.|https?:")
+        while lines and not (self._STREET.search(lines[-1].text) or place.search(lines[-1].text)):
+            lines.pop()
+        whole = [x for x in [first, *(x.text.strip(" ,") for x in lines)] if x]
+        if not (self._STREET.search(" ".join(whole)) or re.search(r"@|www\.|https?:", " ".join(whole)) or (lines and any(self._SPOT.search(x) for x in whole))):
+            return None
+        return self._found(s, whole, ("address", _fold("".join(whole))), True, lines)
+
+    def _address_said(self, s: Sentence, about: "re.Pattern[str]") -> List[Found]:
+        """"Tenders must be delivered to Fern Hall, 7 Fern Walk, Singapore 100000 by 3 pm": an address in the sentence, without a box or an office."""
+        text = _without_subject(s.text)
+        out: List[Found] = []
+        if _ASK.search(text) or not (about.search(text) or about.search(s.before)):
+            return out
+        verbs = [m.end() for m in re.finditer(self._HAND_IN.pattern + r"|\b(?:posted|mailed|couriered)\b", text, re.I)]
+        leads = list(re.finditer(r"\b(?:to|at|(?<=reach))(?:\s+(?:the|our))?\s+(?=[A-Z0-9#\"“])|:\s+", text))
+        taken = 0
+        for m in self._STREET.finditer(text):
+            if m.start() < taken:
+                continue
+            into = next((x for x in reversed(leads) if x.end() <= m.start() and not re.search(r"\b(?:shall|must|will|for|of\s+the)\b", text[x.end():m.start()])), None)
+            verb = next((v for v in reversed(verbs) if into and v <= into.end()), None)
+            if into is None or verb is None or m.start() - into.end() > 110 or into.start() - verb > 90:
+                continue
+            between = text[verb:max(verb, into.start())]
+            if re.search(r"\bfor\s+(?!the\s+attention|submission)|\b(?:works?|project|located|situated|premises|site)\b|\bto\s+(?:supply|provide|carry|design|install|build|construct|repair|repaint|paint|undertake|operate|maintain|clean|perform|execute|deliver)\b", between, re.I) or self._NOT_IN.search(text[max(0, verb - 60):into.start()]):
+                continue
+            stop = self._PLACE_ENDS.search(text[m.end():])
+            taken = m.end() + (stop.start() if stop else min(140, len(text) - m.end()))
+            value = text[into.end():taken].strip(" ,;:|-\"”")
+            out.append(self._found(s, [value], ("address", _fold(value))))
+        return out
 
     def submission(self) -> List[Found]:
         out: List[Found] = []
         about = _rx(rf"\b{_OFFER}\b|\benvelope\b|tender\s+document")
         for at, s in enumerate(self.sentences):
             text = s.text
-            if (not s.block.cells and re.search(r"(?:address|to|at|into|via|by)\s*(?:the\s+following\s*)?(?:address\s*)?:\s*[-–]?\s*$", text, re.I) and self._HAND_IN.search(text) and not _ASK.search(text)
-                    and (about.search(text) or about.search(s.before)) and not self._NOT_IN.search(text)):
-                lines = []
-                for other in self.sentences[at + 1:at + 7]:
-                    if other.block.cells or len(other.text) > 90 or re.match(r"^\(?(?:\d+(?:\.\d+)+|\d+[.)]|[a-z][.)])\s", other.text) or re.search(r"\b(?:shall|must|will|tel|fax|attn)\b", other.text, re.I) or moments(other.text):
-                        break
-                    lines.append(other)
-                if lines and re.search(r"\d|@|www", " ".join(x.text for x in lines)):
-                    out.append(self._found(s, [x.text.strip(" ,") for x in lines], ("address", _fold("".join(x.text for x in lines))), True, lines))
-                    continue
+            below = self._address_below(at, s)
+            if below:
+                out.append(below)
+                continue
             row = bool(s.block.cells) and bool(re.search(rf"submission|return\s+method|{_OFFER}\s+(?:sent|to\s+be\s+sent|submitted|returned|delivered)|address\s+for|place\s+of", s.label, re.I))
             if s.block.cells and re.search(rf"\b{_OFFER}\s+box\b", s.label, re.I):         # "Tender Box No. :" | "5 Fern Road, #01-02": the row's name is not the place
                 where = next((c for c in s.block.cells if c != s.label and re.search(r"\d", c) and not DATE.search(c) and not TIME.search(c)), "")
@@ -734,8 +792,7 @@ class Finder:
                 if kind == "address" and not re.search(r"\b\d+[A-Za-z]?,?\s+(?-i:[A-Z])|#\s?\d|\b(?:room|level|floor|block|blk|suite|unit|gate|building|counter)\s+(?:no\.?\s*)?\w*\d|\b\d{5,6}\b", text[m.start():m.end() + 100], re.I):
                     continue
                 rest = text[m.end():]
-                stop = re.search(r"\.(?:\s+[A-Z]|\s*$)|;|\s\|\s|\s+(?:not|no)\s+later\s+than|\s+on\s+or\s+before|,?\s+before\b|,?\s+by\s+(?=\d|the\b|no\b|not\b|noon)|,?\s+until\b|\s+with\s+the\b|\s+in\s+(?:a|one)\b|"
-                                 r",\s+and\b|\s+at\s+or\s+before|\s*\(|\s+(?:are|is|must|shall|will)\b|,\s+(?:quot|mark|endors)", rest)
+                stop = self._PLACE_ENDS.search(rest)
                 tail = rest[:stop.start()] if stop else rest[:140]
                 if kind in ("mail",):
                     tail = ""
@@ -745,17 +802,24 @@ class Finder:
                     tail = re.match(r"\s*\([^)]*\)", rest).group(0) if re.match(r"\s*\([^)]*\)", rest) else ""
                 value = (place + tail).strip(" ,;:|-")
                 value = re.sub(r"^(?:only\s+|electronically\s+)", "", value, flags=re.I)
-                value = value.rstrip(".") if kind in ("web", "mail") else value
-                out.append(self._found(s, [value], (kind, _fold(value))))
+                value = re.sub(r"\s+(?:and|or)$", "", value.rstrip(".")) if kind in ("web", "mail") else value
+                parts, extra = [value], []
+                after = self.sentences[at + 1] if at + 1 < len(self.sentences) else None
+                if kind in ("box", "address") and not rest.strip(" .") and after is not None and not s.block.cells and not after.block.cells and len(after.text) <= 90 and self._SPOT.search(after.text) and not moments(after.text):
+                    parts, extra = [value, after.text.strip(" ,.")], [after]            # "Submit to: Tender Box B" and on the next line "Level 4, beside the Reception"
+                out.append(self._found(s, parts, (kind, _fold("".join(parts))), True, extra))
+            if not s.block.cells and not any(f.key[0] in ("box", "address") and f.words[0][0] == s.text for f in out):
+                out += self._address_said(s, about)
         if any(f.key[0] in ("box", "web", "mail") for f in out):
             boxes = [f for f in out if f.key[0] == "box"]
-            whole = [f for f in boxes if re.search(r"\d", f.parts[0])]
+            whole = [f for f in boxes if re.search(r"\d", " ".join(f.parts))]
             if whole:                               # "the Tender Box at our office" beside "Tender Box at 5 Fern Road, Level 1"
                 out = [f for f in out if f.key[0] != "box" or f in whole]
         kept: List[Found] = []
         again: List[Found] = []
         for f in sorted(out, key=lambda f: -len(f.key[1])):         # the longest wording of each place
-            same = next((k for k in kept if f.key[1] in k.key[1] or (f.key[0] == k.key[0] and f.key[0] in ("web", "box"))), None)
+            words = set(re.findall(r"[a-z0-9]+", " ".join(f.parts).lower())) if f.key[0] in ("box", "address") else {""}
+            same = next((k for k in kept if f.key[1] in k.key[1] or words <= set(re.findall(r"[a-z0-9]+", " ".join(k.parts).lower())) or (f.key[0] == k.key[0] and f.key[0] in ("web", "box"))), None)
             if same is None:
                 kept.append(f)
             elif f.key == same.key:
