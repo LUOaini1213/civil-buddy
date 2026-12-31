@@ -628,6 +628,33 @@ class AfterTheSecondRun(unittest.TestCase):
             "The insurance policy is subject to its terms and conditions.",
             "The definitions of the Conditions of Contract are listed here.")))
 
+    def test_wordings_met_in_whole_made_up_tenders(self):
+        """Found by writing complete tenders of other owners and reading them: each line was missed or misread before."""
+        for term, text, *values in (
+                ("closing", "Please let us have your quotation in a sealed envelope addressed to the Bursar by 31 March 2027, 5.00pm.", "31 March 2027, 5.00pm"),
+                ("closing", "Shortlisted tenderers will be invited to present to the panel in the week of 19 July 2027."),
+                ("period", "The study is expected to last eight (8) months from contract signature.", "eight (8) months"),
+                ("period", "We wish to appoint a security agency to guard our premises from 1 May 2027 to 30 April 2030.", "1 May 2027 to 30 April 2030"),
+                ("period", "The College intends to set up a period contract for two (2) years for the supply of stools.", "two (2) years"),
+                ("period", "The painting of each flat is estimated to take no more than 8 working days."),
+                ("performance_security", "The agency shall place a deposit of S$10,000 with the Society as security for its performance.", "S$10,000"),
+                ("payment", "The Society pays the agency's monthly fee by the 14th day of the following month.", "by the 14th day of the following month"),
+                ("payment", "Northmoor pays valid invoices within 30 days.", "30 days"),
+                ("payment", "The Agent will certify the claim within 14 days and the Owner will pay within 21 days of the certificate.", "21 days of the certificate"),
+                ("payment", "Payment: 40% upon confirmation of the order, 50% upon completion, 10% twelve months later.", "40% upon confirmation of the order, 50% upon completion, 10% twelve months later"),
+                ("defects_liability", "All defects appearing within 12 months of handover shall be made good free of charge.", "12 months"),
+                ("defects_liability", "The vendor gives a warranty period of 12 months.\nOptional: yearly servicing for 3 years after the warranty period.", "12 months"),
+                ("defects_liability", "Any defect found within 14 days is repaired at once."),
+                ("award_criteria", "The weight of the technical proposal is 70 and that of the financial proposal is 30.", "technical proposal; 70; financial proposal; 30"),
+                ("award_criteria", "Offers are scored out of 100 points:\n• Fit: 40 points\n• Cost: 35 points\n• Support: 25 points", "Fit; 40 points; Cost; 35 points; Support; 25 points"),
+                ("award_criteria", "The price has a weight of 60 and the quality a weight of 45."),
+                ("briefing", "| Site briefing | 27 May 2027, 2.30pm. Please assemble at the guardhouse. |", "27 May 2027, 2.30pm; Please assemble at the guardhouse"),
+                ("briefing", "Online information session: 20 August 2027, 3 pm", "20 August 2027, 3 pm"),
+                ("briefing", "Interested firms may view the premises on 9 February 2027 at 3pm.", "9 February 2027 at 3pm")):
+            self.check(term, (text, *values))
+        got = terms("The weight of the technical proposal is 70 and that of the financial proposal is 30.\n| Technical criteria | Points |\n| Method | 60 |\n| Key staff | 40 |")
+        self.assertEqual(["technical proposal; 70; financial proposal; 30"], shown(got, "award_criteria"))          # the points within one part are not the whole
+
 
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""
