@@ -661,6 +661,15 @@ class AfterTheSecondRun(unittest.TestCase):
                  "90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP"),
                 ("conditions", "The General Terms and Conditions at Annex 1 apply to the appointment.", "General Terms and Conditions"),
                 ("conditions", "PART III CONDITIONS OF CONTRACT\nThe following conditions shall apply to this contract:\n1. Period", "CONDITIONS OF CONTRACT"),
+                ("briefing", "A tender briefing will be held as follows:\nDate: 11 January 2028\nTime: 1030 hours\nAnother session will be held on 12 January 2028 at 1430 hours in the hall.", "Date: 11 January 2028; Time: 1030 hours", "12 January 2028 at 1430 hours in the hall"),
+                ("briefing", "| Vendor conference | 10 May 2028, 2:00pm |", "10 May 2028, 2:00pm"),
+                ("validity", "Our tender remains open for your acceptance for 90 days.", "90 days"),
+                ("submission", "HOW TO RESPOND\nSend one PDF to rfp@heron.example.", "rfp@heron.example"),
+                ("submission", "QUESTIONS\nSend one PDF to rfp@heron.example."),
+                ("payment", "Charges are invoiced every quarter and paid within 30 days of the invoice date.", "30 days of the invoice date"),
+                ("conditions", "The tender documents comprise the Instructions, the REDAS Design and Build Conditions of Contract and the Form of Tender.", "REDAS Design and Build Conditions of Contract"),
+                ("conditions", "The vendor signs our Master Services Agreement, which governs the contract.", "Master Services Agreement"),
+                ("conditions", "Tenders are subject to the following documents:\n(i) Instructions to Tenderers\n(ii) Conditions of Contract", "Conditions of Contract"),
                 ("award_criteria", "The Tenderer shall submit the following drawings as part of the evaluation process:\n1. Floor plans\n2. Detailed plans\n3. Perspective views"),
                 ("award_criteria", "The Trust may award only selected parts of a proposal, subject to commercial value and approval.")):
             self.check(term, (text, *values))

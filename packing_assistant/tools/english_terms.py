@@ -782,7 +782,7 @@ class Finder:
                 if re.search(r"\bby\s+GeBIZ|calls?\s+this\s+tender", lead[-40:], re.I) and not row:
                     continue
                 acts = self._HAND_IN.search(lead) or (kind == "box" and self._HAND_IN.search(text)) or (kind == "web" and re.search(r"\b(?:through|via|on|to|using)\s*$", lead, re.I) and self._HAND_IN.search(text))
-                spoken = about.search(text) or about.search(s.before) or about.search(s.label)
+                spoken = about.search(text) or about.search(s.before) or about.search(s.label) or (kind == "mail" and s.block.above and re.search(r"\bhow\s+to\s+(?:respond|submit|apply|enter|quote|tender|bid)\b|\bsubmission\b", s.block.above[0], re.I))
                 by_name = re.search(rf"(?:for\s+{_OFFER}\s+submission|{_OFFER}\s+submission\s+purposes?|for\s+(?:the\s+)?submission)", lead, re.I)
                 by_name = by_name or (kind == "box" and re.search(r"(?:located|situated|placed)$", place, re.I))
                 if not (row or by_name or (acts and spoken)) or self._NOT_IN.search(lead[-60:]) or (self._NOT_IN.search(text) and kind == "web" and not row and not acts):
@@ -1024,7 +1024,7 @@ class Finder:
 
     # . . 4 validity
 
-    _VALID = _rx(rf"(?:{_OFFER}|prices?|rates)\b[^.|]{{0,140}}\b(?:valid(?:ity)?|remain\s+open|open\s+for\s+(?:acceptance|consideration)|hold\s+good|held\s+firm|firm\b|binding|irrevocable|binds|withdrawn|withdraw)|"
+    _VALID = _rx(rf"(?:{_OFFER}|prices?|rates)\b[^.|]{{0,140}}\b(?:valid(?:ity)?|(?:remain|stay)s?\s+open|open\s+for\s+(?:acceptance|consideration)|hold\s+good|held\s+firm|firm\b|binding|irrevocable|binds|withdrawn|withdraw)|"
                  rf"valid(?:ity)?\s*(?:period)?\s*(?:of|for)?\s*(?:the\s+)?{_OFFER}|{_OFFER}\s+validity|validity\s+of\s+(?:\w+\s+){{0,2}}{_OFFER}|period\s+of\s+validity|validity\s+period|acceptance\s+period|hold\s+the\s+prices|withdraw[^.|]{{0,80}}{_OFFER}|"
                  rf"open\s+for\s+(?:acceptance|consideration)")
     _NOT_VALID = _rx(r"\b(?:guarantee|bond|insurance|polic(?:y|ies)|certificat\w*|licen[cs]e\w*|permit\w*|registration|warranty|security|bizsafe|optional\s+items?)\b")
@@ -1267,7 +1267,7 @@ class Finder:
 
     _PAY = _rx(r"\b(?:pay(?:ment|ments|s|able)?|paid|invoices?|settled?|remit(?:s|ted|tance)?)\b")
     _PAYS = _rx(r"(?:schedule\s+of\s+payments?|payments?\s+(?:for|of|shall|will|is|are|terms|period|due)|(?:period|time)\s+(?:for|of)\s+payment|(?:council|owner|employer|client|university|government|museum|centre|institute|authority|board|company|purchaser|buyer|corporation|mcst|city|we)\s+(?:shall\s+|will\s+)?(?:make\s+\w*\s*payments?|pays?)\b|"
-                r"invoices?\b[^.|]{0,60}\b(?:are|is|shall|will)[^.|]{0,40}\b(?:paid|settled)|(?:shall|will)\s+(?:remit|settle)\b|(?:shall|will)\s+pay\s+(?:the\s+)?(?:\w+\s+)?(?:contractor|supplier|vendor|consultant|tenderer|provider|operator|agency|company)\b|(?<!contractor\s)(?<!supplier\s)(?<!vendor\s)(?<!tenderer\s)(?<!consultant\s)(?:shall|will)\s+make\s+(?:\w+\s+){0,2}payments?\b|(?:shall|will|be|are|is)\s+paid|progress\s+payments?|payments?\s+(?:is|are)\s+made|within\s+which\s+payments?|(?<!who\s)\bpays\s+(?:the|each|every|its|a)\b|\bpayments?\b[^.;|]{0,90}\b(?:shall|will)\s+be\s+(?:made|effected|released|processed|due)\b|\b(?:settle|pay)s?\s+(?:(?:any|all|each|every|the|outstanding|approved|undisputed|valid)\s+){0,3}(?:payments?|invoices?|bills?)\b|each\s+payment|credit\s+terms?|\bnet\s+\d+|^\W*(?:(?:S/?\s?No\.?\s*|Item\s+|Clause\s+)?[\d.]+[.)]?\s+)?(?:terms\s+of\s+payment|payment(?:\s+terms?)?)\b[^.|]{0,40}?\d)")
+                r"invoices?\b[^.|]{0,60}\b(?:are|is|shall|will)[^.|]{0,40}\b(?:paid|settled)|(?:shall|will)\s+(?:remit|settle)\b|(?:shall|will)\s+pay\s+(?:the\s+)?(?:\w+\s+)?(?:contractor|supplier|vendor|consultant|tenderer|provider|operator|agency|company)\b|(?<!contractor\s)(?<!supplier\s)(?<!vendor\s)(?<!tenderer\s)(?<!consultant\s)(?:shall|will)\s+make\s+(?:\w+\s+){0,2}payments?\b|(?:shall|will|be|are|is)\s+paid|\bpaid\s+within\b|progress\s+payments?|payments?\s+(?:is|are)\s+made|within\s+which\s+payments?|(?<!who\s)\bpays\s+(?:the|each|every|its|a)\b|\bpayments?\b[^.;|]{0,90}\b(?:shall|will)\s+be\s+(?:made|effected|released|processed|due)\b|\b(?:settle|pay)s?\s+(?:(?:any|all|each|every|the|outstanding|approved|undisputed|valid)\s+){0,3}(?:payments?|invoices?|bills?)\b|each\s+payment|credit\s+terms?|\bnet\s+\d+|^\W*(?:(?:S/?\s?No\.?\s*|Item\s+|Clause\s+)?[\d.]+[.)]?\s+)?(?:terms\s+of\s+payment|payment(?:\s+terms?)?)\b[^.|]{0,40}?\d)")
     _NOT_PAY = _rx(r"\b(?:tenderer|contractor|bidder|supplier|vendor|operator|licensee|tenant|he)\s+(?:(?:shall|must|will)\s+(?:pay|settle)|pays)\b|\b(?:premium|penalt\w*|liquidated|damages|deposit|(?:document|tender|administrat\w+|admin|processing|application)\s+fees?|interest|refund\w*|guarantee|guarantor|bond|wages|subcontract\w*|levy|goods\s+and\s+services\s+tax)\b|"
                    r"\bpaid\s+by\s+the\s+(?:successful\s+)?(?:contractor|tenderer|bidder|supplier|vendor|consultant)\b|^\W*(?:[\w.()]+\s+){0,2}?(?:gst|vat|tax(?:es)?|stamp\s+dut(?:y|ies))\b(?!\s+(?:invoice|registered))[^.;]{0,50}\b(?:paid|payable|pay|borne)\b")
     #: what a sentence about paying says in passing: "exclusive of Goods and Services Tax", "less any liquidated damages due"
@@ -1677,7 +1677,7 @@ class Finder:
     # . . 12 briefing
 
     _MEET = _rx(r"(?:tender|site|project|compulsory|mandatory|joint|virtual|online)\s+(?:site\s+)?(?:briefing|meeting|visits?|inspection|walk(?:-?(?:through|about))?|show[\s-]?round|survey)|(?:pre-?|\bpre\s)(?:bid|tender|proposal|submittal)\s+(?:meeting|conference|briefing|site)|"
-                r"\bbriefing\b|show[\s-]?rounds?\b|\bsite[\s-]+(?:visit|show|walk|tour|recce|reconn|view|inspect|famili|orientation)\w*|\bviewing\s+day\b|\b(?:information|info|q\s?&\s?a)\s+session\b|\bopen\s+for\s+(?:inspection|viewing)\b|\b(?:visit|view|inspect|tour)\s+(?:the|both|our|its)\s+(?:\w+\s+){0,3}(?:site|offices?|premises|buildings?|school|venue|units?|stalls?|shops?|facilit(?:y|ies))\b|\bjoint\s+(?:site\s+)?inspection")
+                r"\bbriefing\b|show[\s-]?rounds?\b|\bsite[\s-]+(?:visit|show|walk|tour|recce|reconn|view|inspect|famili|orientation)\w*|\bviewing\s+day\b|\b(?:information|info|q\s?&\s?a)\s+session\b|\b(?:vendors?|suppliers?|bidders?|tenderers?)['’]?\s+(?:conference|meeting|day)\b|\bopen\s+for\s+(?:inspection|viewing)\b|\b(?:visit|view|inspect|tour)\s+(?:the|both|our|its)\s+(?:\w+\s+){0,3}(?:site|offices?|premises|buildings?|school|venue|units?|stalls?|shops?|facilit(?:y|ies))\b|\bjoint\s+(?:site\s+)?inspection")
 
     #: a second event told after the first: "Another session will be held on ..."
     _AGAIN = _rx(r"\b(?:second|2nd|third|3rd|another|further|additional|alternative|repeat(?:ed)?|other)\s+(?:\w+\s+){0,2}?(?:session|meeting|visit|briefing|walk\w*|tour|slot|date|round)\b(?!\s+of\s+the\s+tender)")
@@ -1698,6 +1698,7 @@ class Finder:
                 continue
             listed = self._briefing_lines(at, s)
             if listed:
+                told = at + len(listed.words) - 1
                 out.append(listed)
                 continue
             for m in moments(s.text):
@@ -1777,6 +1778,7 @@ class Finder:
     _OWN = _rx(r"(?-i:(?:General|Standard|Special|Particular|Supplementary)\s+)?(?:Terms\s+and\s+)?Conditions\s+of\s+(?:the\s+)?(?:Contract|Purchase|Services?|Engagement|Sale)(?:\s+for\s+(?:the\s+)?(?-i:[A-Z]\w+(?:\s+(?:and\s+|of\s+)?[A-Z]\w+){0,6}))?|"
                r"(?-i:(?:General|Standard|Special|Particular|Supplementary)\s+)?(?:Terms\s+and\s+)?Conditions\s+for\s+(?:the\s+)?(?-i:[A-Z]\w+(?:\s+(?:and\s+|of\s+)?[A-Z]\w+){0,6})|"
                r"General\s+Conditions(?:\s+(?:contained\s+in|in|of)\s+the\s+(?-i:[A-Z][\w-]*(?:\s+(?:for\s+|of\s+|and\s+)?[A-Z][\w-]*){0,6})(?:\s+20\d\d)?)?|(?-i:(?:General|Standard|Special|Model)\s+Terms(?:\s+(?:and|&)\s+Conditions)?)|(?-i:Standard\s+Terms)(?:\s+and\s+Conditions)?|"
+               r"(?-i:(?:Master|Framework|Standard|Model)\s+(?:[A-Z]\w+\s+){0,3}Agreement)\b|"
                r"(?-i:(?:(?:General|Standard|Special|Particular|Supplementary|Model)\s+)?(?:(?:Contract|Agreement)\s+(?:Terms(?:\s+(?:and|&)\s+Conditions)?|Conditions)|Terms\s+(?:(?:and|&)\s+Conditions\s+)?of\s+(?:the\s+)?(?:Contract|Agreement|Appointment|Engagement|Trade|Supply))\b)")
     #: "the Terms and Conditions set out in Part C shall govern the contract": the bare words are a name only when they are said to govern the contract
     _BARE = re.compile(r"\bTerms\s+(?:and|&)\s+Conditions\b(?!\s+of\s+(?:[Tt]ender|[Bb]id|[Qq]uot|[Pp]articip|[Ee]mploy|[Uu]se|this\s+(?:web)?site))")
@@ -1787,10 +1789,14 @@ class Finder:
         out: List[Found] = []
         for s in self.sentences:
             for m in self._FORMS.finditer(s.text):
-                name = re.sub(r"^(?:the\s+)", "", m.group(0).strip(" ,;("), flags=re.I)
+                name = m.group(0)
+                if name[-1:].isalnum() and s.text[m.end():m.end() + 1].isalnum():       # the pattern ended within a word
+                    name = name.rsplit(None, 1)[0]
+                name = re.split(r",?\s+(?:which|that|together|and\s+(?:the|its|all|any)|as\s+(?:amended|modified)|with\s+(?:the|its|all|any)|shall|will|is|are|may)\b", name)[0]
+                name = re.sub(r"^(?:the\s+)", "", name.strip(" ,;("), flags=re.I)
                 if name.count("(") > name.count(")"):
                     name = name + ")" if s.text[m.end():m.end() + 1] == ")" else name.rsplit("(", 1)[0].strip()
-                if self._RULES.search(s.text) or re.search(r"condition|contract", s.label + " ".join(s.block.above[:1]), re.I):
+                if self._RULES.search(s.text) or re.search(r"\bdocuments?\b[^.;]{0,60}\b(?:compris|consist|includ)", s.text, re.I) or re.search(r"condition|contract", s.label + " ".join(s.block.above[:1]), re.I):
                     out.append(self._found(s, [name], ("form", _fold(name))))
         if not out:             # "The form of contract is the Public Works Department Form 203A (Rev. 1/2010)": whatever its name
             for s in self.sentences:
@@ -1808,7 +1814,7 @@ class Finder:
                 after = s.text[m.end():m.end() + 230]
                 binds = re.search(r"\b(?:contract|agreement)\b[^.;]{0,60}\b(?:governed\s+by|subject\s+to|(?:is|are)\s+(?:on|made|based|let)|made\s+on|in\s+accordance\s+with|incorporat\w*|in\s+the\s+form\s+of|embod\w*|under)\b[^.;]{0,60}$", around, re.I) or \
                     re.search(r"\b(?:accepts?|agrees?\s+(?:to|with)|compl(?:y|ies)\s+with|abides?\s+by|bound\s+by)\s+(?:(?:the|all|be\s+bound\s+by|its|our|your|terms\s+(?:of|and\s+conditions\s+of)|and)\s+)*(?:[A-Z]{2,8}\s+)?(?:(?-i:[A-Z])[\w\s,]{0,90}?(?:,|\band)\s+(?:the\s+)?(?:[A-Z]{2,8}\s+)?)?$", around, re.I) or \
-                    re.search(r"^[^.;]{0,170}\b(?:shall\s+)?(?:govern|appl(?:y|ies)|form\s+(?:part|the))\b(?:[^.;]{0,40}\b(?:contract|agreement|purchase|order|services?|engagement|appointment|tender|works|project|acquisition)\b|\W*$)", after, re.I) or \
+                    re.search(r"^[^.;]{0,170}\b(?:shall\s+)?(?:governs?|appl(?:y|ies)|form\s+(?:part|the))\b(?:[^.;]{0,40}\b(?:contract|agreement|purchase|order|services?|engagement|appointment|tender|works|project|acquisition)\b|\W*$)", after, re.I) or \
                     re.search(r"^\s+(?:that|which)\s+(?:are|is|shall\s+be)\s+applicable\s+to\s+(?:the|a|any)\s+(?:successful|contract)", after, re.I) or \
                     re.search(r"\b(?:shall\s+be\s+governed\s+by|subject\s+to|be\s+bound\s+by|on\s+the\s+(?:terms|basis)\s+of)\s+(?:the\s+)?$", around, re.I)
                 if not binds:
@@ -1837,7 +1843,7 @@ class Finder:
                     if re.match(r"\W*(?:[\w.]{1,5}\s+)?(?:these|the\s+(?:said|above|following))\s+(?:terms(?:\s+and\s+conditions)?|conditions)\b[^.;]{0,60}\b(?:govern|apply|applies|form)\b", other.text, re.I):
                         return [self._found(s, [m.group(0)], ("own", _fold(m.group(0))), True, [other])]
         for at, s in enumerate(self.sentences):
-            if re.search(r"\bdocuments?\b[^.;]{0,80}\b(?:form\w*\s+(?:an?\s+\w+\s+)?part|compris\w*|consist\w*|constitut\w*|make\s+up)", s.text, re.I):
+            if re.search(r"\bdocuments?\b[^.;]{0,80}\b(?:form\w*\s+(?:an?\s+\w+\s+)?part|compris\w*|consist\w*|constitut\w*|make\s+up|includ\w*)|\bfollowing\s+(?:\w+\s+){0,2}documents?\b[^.;:]{0,40}:", s.text, re.I):
                 for other in self.sentences[at:at + 14]:
                     m = self._OWN.search(other.text)
                     if m and re.search(r"contract|purchase|service|sale|supply", m.group(0), re.I) and len(other.text) < 120:
