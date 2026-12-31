@@ -31,7 +31,7 @@ These are the rules alone. Group B says little: one person wrote the tenders and
 first sight 45 of the 261 terms they state were missed and five were wrong. Each time the faults were then fixed by class, and the next group
 still found new ones. **A tender in a style the rules have not met will lose some terms again.** C to F are also short, clean and not real.
 
-**After the fixes** groups A to E are at their full score, F misses two terms, and the three real build files have 36 right and 3 right "not
+**After the fixes** groups A to E are at their full score, F misses one term, and the three real build files have 36 right and 3 right "not
 found". That is development, not a result; `floors.json` holds the made-up groups so that a later change cannot lose them unseen.
 
 The build files are one owner's and one template: Singapore Chinese Cultural Centre, EST/2026/001 to 003, 47, 38 and 55 pages, published at
@@ -42,7 +42,7 @@ sha256. The general tender reading of this project found 0 of 13 fields in the f
 ## The result: three sealed real tenders, scored once
 
 Run on 2026-12-25 at commit 6628ded by `score.py --final`; the record is [final_run.json](final_run.json). This was the first independent score of this
-tool: 27 of 39. The reader was changed afterwards (see below): the numbers here are those of 6628ded, not of the present version. The present version was scored on other files:
+tool: 27 of 39. The reader was changed afterwards (see below): the numbers here are those of 6628ded, not of the present version. The version after those changes was scored on other files:
 41 of 52, with 3 wrong ([the second result](#the-second-result-four-more-sealed-real-tenders-scored-once)).
 
 - **Three files, chosen by hand**, after a word search for six of the terms (closing date, contract period, security, damages, insurance, award criteria) had hits for at least five
@@ -115,7 +115,7 @@ The faults were fixed by class, with tests in invented words: a subject line in 
 of the briefing one to a line; criteria in a list without weights; payment stages one to a clause; a part of the period and an option taken for the period; an extension on
 request taken for a second validity; a figure cut from its unit; a date without spaces. Each page now has its own words, notes give their page, and "not found" names the pages to look at.
 
-**The three files are known now, so a later score on them is no longer independent.** The present version gets 30 right and 9 right "not found" of 39 on them, and 36 and 3
+**The three files are known now, so a later score on them is no longer independent.** The version of the second test gets 30 right and 9 right "not found" of 39 on them, and 36 and 3
 of 39 on the build files. That says only that these faults are gone. In every group so far new wordings lost some terms at first sight, and the next tender will probably do the same. A new claim needs new files that
 nobody has looked at, better chosen by a rule than by hand, and a key checked by a person. The second test, next, has the new files and the rule; its key still waits for the person.
 
@@ -216,6 +216,27 @@ The grades stay as the scorer gave them. These are the cases a person should dec
 - The keys wait for a person's check. If one is found wrong, the score stays and the mistake is written here.
 - The seven files are used up now: a later score on them is development, and the scorer refuses a second final run on them.
 
+## After the second test
+
+The reader was changed again, by class, with tests in invented words. **There is no independent score of this version yet.** The seven files are in `known_files.json` now.
+
+| Class | The rule now |
+| --- | --- |
+| A wrong contract period | A length of time is not the period when it is the time to begin, is counted from the end of the contract, belongs to a duty of its own (records, secrets), recurs with every order, or is what a person must have done before. The same guard stands before the local model |
+| Completion without a day | Quarters, half-years, months and year ends count as dates; also start and end in two rows, phases in one sentence, the period in the title of the tender |
+| Two lengths | "1 + 2 years" is one length; "a two-year contract" is a period; a first period beside the whole one is a value of its own |
+| Payment | A table or a list whose rows name a stage and a share is one value when the shares make up the whole; a tax or a deduction said in passing hides nothing; without a number of days, the event the payment waits for |
+| Award criteria without weights | A sentence or a heading opens the list, and the marks of its items (letters, 8.1, ticks) say where it goes on and ends; one sentence; one row each. A stated basis is told beside the list |
+| Place of submission | An address is known by its street and number, unit or post code, on the lines below, in the sentence or on the cover; a box keeps the words that say where it stands |
+| Briefing | A second event is a value of its own; date, time and place under a heading, in rows, or in a table of sessions |
+| Conditions | Also when an agreement takes them in or the tenderer accepts them, and under other names ("Standard Contract Conditions"); an owner's acronym belongs to the title |
+
+- **Development scores, not results.** Rules only: all 13 real files at their full score (112 right and 57 right "not found" of 169 terms), groups A to E too, F misses one term. The rules were made while looking at these files.
+- **A check for wrong values that does not need the right ones:** each real file was read again without the pages its key names for a term, so that whatever is still shown is wrong or a page the key left out.
+  Of 169 terms 4 still showed a value (before the changes 6, among them the two wrong periods): three times the conditions in a list of the tender documents, once a longer warranty for one item.
+- **43 whole made-up tenders** as plain text (`made_up/texts/`), 559 terms, two of them general provisions or work rules that state no term at all. They were written to find what the rules lose, and the rules were mended with them.
+  The last nine tenders had 94 of 117 terms right when they were read for the first time, with one wrong value. They have the same author as the rules, so a real tender may well do worse.
+
 ## The local model
 
 The rules come first. Terms they do not find are put to a small model on this computer (Ollama, 127.0.0.1 only; no other host can be set).
@@ -247,12 +268,12 @@ llama3.2:3b added 2 on C. gemma3:4b had worded two files each of C, D, E and F i
 | --- | --- |
 | `DEFINITIONS.md` | the 13 terms, the answer key, the grades, the rules of the final run |
 | `score.py` | scores a key; `--final` scores sealed files once and refuses a second time |
-| `known_files.json` | the development files, now with the three of the final run: only these are scored without `--final` |
-| `made_up/` | sources, built files and keys of groups A to F; `build.py` builds them (reportlab, python-docx) |
+| `known_files.json` | the development files, now with those of the two final tests: only these are scored without `--final` |
+| `made_up/` | sources, built files and keys of groups A to F; `build.py` builds them (reportlab, python-docx). `texts/`: 43 whole tenders as plain text, the key in the first lines |
 | `floors.json` | what `scripts/test_english_terms.py` holds the reader to |
 
 `python scripts/test_english_terms.py` needs no model and no network and takes 10 to 20 seconds; it is the `english-terms` check of
-`npm run check`, with no new package and no new job in CI. `python scripts/mutate_english_terms.py` plants 79 bugs in the reader and the scorer, one at a time, and
+`npm run check`, with no new package and no new job in CI. `python scripts/mutate_english_terms.py` plants 142 bugs in the reader and the scorer, one at a time, and
 runs the tests against each; all are noticed. It is not part of CI.
 
 ## What it cannot do

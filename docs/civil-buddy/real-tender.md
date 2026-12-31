@@ -200,8 +200,8 @@ civil exec "全面检查投标响应：招标文件.pdf 投标函.docx 投标文
 
 （英文招标文件的 13 个条款。三份没见过的真实文件只测过一次：39 个条款里完整找对 18、部分对 8、错 0、正确的 not found 9、漏 4，
 漏掉的里面有一份的截止时间。文件是手工挑的，标准答案是 AI 写的，跑完后项目负责人逐条核过，另有三个 AI 不看答案重读了一遍，没有一项不同，也不是 LTA 的招标文件。
-第二次换了四份新文件，用现在的版本，也只测一次：52 个条款里完整找对 22、部分对 4、错 3、正确的 not found 19、漏 4，合计对 41 个。错的三个里有两个是合同期。
-这次文件按事先写好的规则挑，原定 8 份，两份网站拒绝下载、三份不足 10 页，只剩 4 份；答案是 AI 写的，还没有人核过。）
+第二次换了四份新文件，用改过之后的版本，也只测一次：52 个条款里完整找对 22、部分对 4、错 3、正确的 not found 19、漏 4，合计对 41 个。错的三个里有两个是合同期。
+这次文件按事先写好的规则挑，原定 8 份，两份网站拒绝下载、三份不足 10 页，只剩 4 份；答案是 AI 写的，还没有人核过。这次测完程序又改过，改后的版本还没有独立测过。）
 
 `civil terms tender.pdf` (or a .docx) looks for: closing date and time, place of submission, contract period, tender validity, tender deposit, performance
 bond, liquidated damages, defects liability period, insurance, payment, award criteria, site briefing, conditions of contract.
@@ -231,10 +231,10 @@ What this test cannot show:
 - Some grades are kind. A stricter reader would count 24 or 21 of 39 as correct; the reasons are in the
   [benchmark](../../test/benchmarks/english_terms/README.md).
 
-**Since then** the faults this test showed have been fixed. The present version finds all 30 stated terms in these three files, but it was changed while looking at them, so
-that number is **not independent** and is not a result. The independent score of the present version is the second test.
+**Since then** the faults this test showed have been fixed. The program now finds all 30 stated terms in these three files, but it was changed while looking at them, so
+that number is **not independent** and is not a result. The independent score after those changes is the second test.
 
-**The second test: four other real tenders, scored once** on the same day with the present version. The files were chosen by a rule written down before the search: the newest complete
+**The second test: four other real tenders, scored once** on the same day with the version after those changes. The files were chosen by a rule written down before the search: the newest complete
 English invitation to tender on the owner's own page, one per owner, 10 to 150 pages.
 
 | Tender | Pages | Right | Partly right | Wrong | Right "not found" | Missed |
@@ -255,6 +255,8 @@ What this test cannot show:
   2 missed, but 26 of those 36 are terms the files do not state.
 - **AI agents wrote the answer keys**, before the run. **No person has checked them yet.** Some grades are kind: a stricter reader would count 37 or 35 of 52 as correct.
 - They are **not LTA tenders** and not from GeBIZ. Only one of the four is for building work.
+
+**After the second test** the program was changed again: the wrong contract periods, payment in a table, award criteria without weights, addresses and second briefings. There is no independent score of that version yet.
 
 Every fault with its page, and the open cases, are in the [benchmark](../../test/benchmarks/english_terms/README.md).
 
