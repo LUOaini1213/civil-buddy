@@ -60,6 +60,10 @@ submission.
 **Found:** an archived 128-run evaluation (16 cargo variants of 2 public D-Wave 3D-BPP samples, 64 distinct inputs, 5 distinct outcomes)
 completes every run. Each run loads one piece per cargo row, not the listed quantities; the plan fits (`can_fit=True`) in 71 of 128 runs:
 64 of 64 on the 4-row sample and 7 of 64 on the 7-row one. The other 57 return `can_fit=False` for a person to revise.
+**English tenders:** the reader looks for 13 terms in a tender (closing date, payment, insurance and so on) and shows the exact words and the page,
+or "not found". Scored once on eight Singapore tenders it had not seen (31 December 2026, 239 pages, 104 answers): 86 correct, 2 wrong. 44 of the 86 are
+a correct "not found"; of the 59 terms the tenders state, 42 were found in full. The answer key was written and checked by AI agents, not by a person.
+[How it was tested, and every answer that is not right](test/benchmarks/english_terms/README.md#the-third-result-eight-more-sealed-real-tenders-scored-once).
 **Limits:** that is a stability check on 2 public instances, not a benchmark over real shipments; CI runs a 2×1 offline slice
 of it on every push, not the full 128. The other 65 job posts follow written procedures (SOPs), not engines: a program
 fills in the draft, and the model routes and explains. The model's own words can reach a document in three places: the
