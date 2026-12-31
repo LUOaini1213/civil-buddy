@@ -585,6 +585,28 @@ class AfterTheSecondRun(unittest.TestCase):
             "To: Fern Institute, 12 Fern Road, Singapore 100000\nDear Sirs,\nWe hereby submit our tender for the works.",
             "The tender is submitted with reference to:\nDrawing 12 Upper Hall\nDrawing 13 Lower Hall")))
 
+    def test_two_events_are_two_values(self):
+        self.check("briefing",
+                   ("4. An online briefing will be held on 3 May 2027 at 10 am via Zoom.\n5. A site walk is compulsory and takes place on 4 May 2027 at 2 pm at the loading bay of Fern Hall.",
+                    "3 May 2027 at 10 am via Zoom", "4 May 2027 at 2 pm at the loading bay of Fern Hall"),
+                   ("A pre-tender meeting takes place on 3 May 2027 at 10 am. Another meeting is planned for 10 May 2027 at 11 am in the canteen.", "3 May 2027 at 10 am", "10 May 2027 at 11 am in the canteen"),
+                   ("The tender briefing is on 3 May 2027 at 10 am.\nThe site-viewing session is on 4 May 2027, 1430 hours, at Block 5.", "3 May 2027 at 10 am", "4 May 2027, 1430 hours, at Block 5"),
+                   ("| Tender briefing | 3 May 2027, 10 am, Room 4 |\n| Site showround | 4 May 2027, 2 pm, Gate 2 |", "3 May 2027, 10 am, Room 4", "4 May 2027, 2 pm, Gate 2"),
+                   ("Site familiarisation: 4 May 2027, 9.30 am, meeting point at Gate 2", "4 May 2027, 9.30 am, meeting point at Gate 2"))
+        self.check("briefing", *((f"The tender briefing is held on 3 May 2027 at 10 am. {other}", "3 May 2027 at 10 am") for other in (
+            "The tender closes on 20 May 2027 at 4 pm.",
+            "The second stage of the tender opens on 5 May 2027 at 9 am.",
+            "Another date to note is the closing date of the tender, 20 May 2027 at 4 pm.",
+            "Register for the second session by 1 May 2027, 5 pm.",
+            "Interviews with the shortlisted firms take place on 1 June 2027 at 9 am.")))
+
+    def test_date_time_and_place_of_the_briefing_under_a_heading(self):
+        self.check("briefing",
+                   ("SITE BRIEFING\nDate: 3 May 2027\nTime: 10 am\nVenue: Fern Hall", "Date: 3 May 2027; Time: 10 am; Venue: Fern Hall"),
+                   ("SITE VISIT\n| Date | 3 May 2027 |\n| Time | 10 am |\n| Meeting point | Gate 2 |\n| Contact | Mr Lim |", "3 May 2027; 10 am; Gate 2"),
+                   ("Date and time of site briefing : 3 May 2027 (Monday), 10.00 a.m.\nVenue : Fern Hall, 7 Fern Walk", "3 May 2027 (Monday), 10.00 a.m.; Venue : Fern Hall, 7 Fern Walk"),
+                   ("SAFETY\n| Date | 3 May 2027 |\n| Time | 10 am |",))
+
 
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""

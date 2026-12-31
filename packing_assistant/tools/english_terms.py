@@ -1651,13 +1651,20 @@ class Finder:
     # . . 12 briefing
 
     _MEET = _rx(r"(?:tender|site|project|compulsory|mandatory|joint|virtual|online)\s+(?:site\s+)?(?:briefing|meeting|visits?|inspection|walk(?:-?(?:through|about))?|show-?round|survey)|(?:pre-?|\bpre\s)(?:bid|tender|proposal|submittal)\s+(?:meeting|conference|briefing|site)|"
-                r"\bbriefing\b|show-?rounds?\b|\bsite\s+visits?\b|site\s+(?:walk|reconnaissance|recce|tour|viewing)\b|\bviewing\s+day\b|\bopen\s+for\s+(?:inspection|viewing)\b|\bvisit\s+(?:the|both|our|its)\s+(?:\w+\s+){0,3}(?:site|offices?|premises|buildings?|school|venue)\b|\bjoint\s+(?:site\s+)?inspection")
+                r"\bbriefing\b|show-?rounds?\b|\bsite[\s-]+(?:visit|show|walk|tour|recce|reconn|view|inspect|famili|orientation)\w*|\bviewing\s+day\b|\bopen\s+for\s+(?:inspection|viewing)\b|\bvisit\s+(?:the|both|our|its)\s+(?:\w+\s+){0,3}(?:site|offices?|premises|buildings?|school|venue)\b|\bjoint\s+(?:site\s+)?inspection")
+
+    #: a second event told after the first: "Another session will be held on ..."
+    _AGAIN = _rx(r"\b(?:second|2nd|third|3rd|another|further|additional|alternative|repeat(?:ed)?|other)\s+(?:\w+\s+){0,2}?(?:session|meeting|visit|briefing|walk\w*|tour|slot|date|round)\b(?!\s+of\s+the\s+tender)")
 
     def briefing(self) -> List[Found]:
         out: List[Found] = []
+        told = -9               # where the last event stands
         for at, s in enumerate(self.sentences):
-            level = 2 if self._MEET.search(s.text) else 1 if self._MEET.search(s.label) else 0
+            level = 2 if self._MEET.search(s.text) else 1 if self._MEET.search(s.label) else 2 if at - told <= 3 and self._AGAIN.search(s.text) and not _ASK.search(s.text) and not self._CLOSE_NAMED.search(s.text) else 0
             if not level:
+                rows = self._briefing_rows(at, s)
+                if rows:
+                    out.append(rows)
                 continue
             window = re.search(r"\b(?:by\s+(?:prior\s+)?appointment|(?:any\s+(?:time|day)\s+)?between\s+\d[^.;|]{4,60}20\d\d)[^.;|]*", s.text, re.I)
             if window and not _ASK.search(s.text[:window.start()]):
@@ -1678,6 +1685,13 @@ class Finder:
                 if before:
                     parts.append(before.group(1))
                 extra = []
+                told = at
+                for after in self.sentences[at + 1:at + 4]:         # "Venue: ..." in the next line or the next row
+                    place = re.match(r"^\W*(?:venue|place|location|address|meeting\s+(?:point|place)|time)\b[^:|.]{0,30}[:|]\s*\S", after.text, re.I)
+                    if not place or after.block is s.block or (after.block.cells is None) != (s.block.cells is None) or DATE.search(after.text) or _ASK.search(after.text) or len(after.text) > 220 or self._CLOSE_NAMED.search(after.text):
+                        break
+                    parts.append(after.text)
+                    extra.append(after)
                 if at + 1 < len(self.sentences):
                     after = self.sentences[at + 1]
                     if after.block is s.block and re.search(r"meeting\s+point|venue|location|gather|assemble|will\s+meet|held\s+at", after.text, re.I) and not DATE.search(after.text):
@@ -1689,11 +1703,28 @@ class Finder:
         out = [f for f in out if f.key[1] is not None or f.key[0] not in timed]        # the date alone says nothing beside the date with its time
         return out or self._none_said(self._MEET, _rx(r"walk-?ins?|briefing\s+will\s+be\s+disqualified"))
 
+    def _briefing_rows(self, at: int, s: Sentence) -> Optional[Found]:
+        """A table under a heading that names the briefing: "Date | ...", "Time | ...", "Meeting point | ..."."""
+        names = r"^\W*(?:date|day|time|venue|place|location|address|where|when|meeting\s+(?:point|place))\b"
+        if not s.block.cells or not s.block.above or not self._MEET.search(s.block.above[0]) or _ASK.search(s.block.above[0]) or not re.search(names, s.label, re.I) or (at and self.sentences[at - 1].block.table == s.block.table and re.search(names, self.sentences[at - 1].label, re.I)):
+            return None
+        rows = []
+        for other in self.sentences[at:at + 6]:
+            if other.block.table != s.block.table or not re.search(names, other.label, re.I) or _ASK.search(other.text):
+                break
+            rows.append(other)
+        parts = [" ".join(c for c in (x.block.cells or []) if c and c != x.label) or x.text for x in rows]
+        whole = " ".join(parts)
+        day, clock = DATE.search(whole), TIME.search(whole)
+        return self._found(s, parts, (_date_key(day), _time_key(clock) if clock else None), True, rows[1:]) if day else None
+
     _BRIEF_LINE = _rx(r"^\W*(?:date|day|time|venue|place|location|address|where|when|meeting\s+(?:point|place))\b[^:.]{0,24}:\s*\S")
 
     def _briefing_lines(self, at: int, s: Sentence) -> Optional[Found]:
         """"A site briefing is held as follows:" and under it "Venue: ...", "Date: ...", "Time: ...", one to a line."""
         colon = re.search(r":\s*$|\bfollow(?:s|ing)\b[^:.]{0,40}:", s.text, re.I)
+        if colon is None and len(s.text) <= 70 and not re.search(r"[.;,]$|\b(?:shall|must|will|is|are)\b", s.text) and not DATE.search(s.text):
+            colon = re.search(r"$", s.text)             # a heading: "SITE BRIEFING"
         if s.block.cells or not colon:
             return None
         lines: List[Sentence] = []
