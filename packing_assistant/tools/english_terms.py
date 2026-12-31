@@ -875,6 +875,13 @@ class Finder:
     _OPTION = _rx(r"\b(?:option\w*|additional\s+(?:periods?|terms?|years?|months?)|(?<!shall\s)(?<!will\s)extend\w*|(?:shall|will)\s+extend\s+(?:it|the|this)|extension|renew\w*|further)\b")
     _WITHIN = _rx(r"\((?:inclusive|including|excluding|exclusive)\b[^)]*$")
 
+    @classmethod
+    def _other_time(cls, lead: str, tail: str) -> bool:
+        """Whether a length of time belongs to something else than the contract as a whole: the time to begin, a duty that outlives the contract or
+        recurs with every order, one piece of the work, what a person must have done before."""
+        return bool(cls._QUALIFIED.search(lead) or cls._AFTER_END.search(tail) or cls._ONCE_OVER.search(lead) or cls._TO_BEGIN.search(lead) or cls._DUTY.search(lead) or cls._EACH_TIME.search(tail)
+                    or re.search(r"\b(?:for|of|in|on)\s+(?:each|every)\b|\b(?:each|every)\s+[\w-]+(?:\s+[\w-]+)?\s+(?:shall|must|will|is|has|takes?)\b", lead[-120:], re.I))
+
     def period(self) -> List[Found]:
         out: List[Found] = []
         options: List[str] = []
@@ -915,8 +922,7 @@ class Finder:
                         continue
                 elif _EXPERIENCE.search(near) or re.match(r"\s*(?:['’]|of\s+experience|prior|before\s+the|written|notice)", tail, re.I):
                     continue
-                elif self._QUALIFIED.search(lead) or self._AFTER_END.search(tail) or self._ONCE_OVER.search(lead) or self._TO_BEGIN.search(lead) or self._DUTY.search(lead) or self._EACH_TIME.search(tail) or re.search(
-                        r"\b(?:for|of|in|on)\s+(?:each|every)\b|\b(?:each|every)\s+[\w-]+(?:\s+[\w-]+)?\s+(?:shall|must|will|is|has|takes?)\b", lead[-120:], re.I):
+                elif self._other_time(lead, tail):
                     continue
                 rank = self._period_rank(s, lead, key, s.text[start:end], tail, title, row)
                 if begins and not rank and begins.start() <= start < begins.end():
@@ -1235,7 +1241,7 @@ class Finder:
                  r"work\s+injury(?:\s+compensation)?(?:\s+(?:insurance|cover|policy|act))?|insurance\s+of\s+the\s+works|marine\s+(?:cargo\s+|hull\s+)?insurance|motor(?:\s+vehicle)?\s+(?:insurance|cover(?:age)?)|"
                  r"(?:fire|hull|cargo|machinery|equipment|plant|fidelity(?:\s+guarantee)?|burglary|money|medical|travel|cyber|builder['’]?s['’]?\s+risk|pollution(?:\s+legal)?|environmental|goods[\s-]in[\s-]transit|property|business\s+interruption|product\w*)\s+insurance|erection\s+all\s+risks?|"
                  r"personal\s+injur(?:y|ies)\s+(?:or|to\s+or|and)\s+death(?:\s+of\s+\w+)?|injury\s+to\s+(?:any\s+)?persons?|bodily\s+injury(?:\s+to\s+or\s+death\s+of\s+(?:a\s+)?\w+)?|(?:loss\s+of\s+or\s+)?damage\s+to\s+(?:any\s+|third[\s-]party\s+)?property|"
-                 r"(?-i:\bWICA\b|\bCGL\b|\b(?:WIC|CAR|PL|PI)\b(?=\s+(?:[Ii]nsurance|[Pp]olicy|[Cc]over)))|[a-z]+\s+liability\s+(?:insurance|cover|policy)|death\s+of\s+or\s+bodily\s+injury\s+to\s+employees|(?<=insure )(?:all\s+)?(?:(?:his|its|their|the)\s+)?(?:workmen|workers|employees)\b")
+                 r"(?-i:\bWICA\b|\bCGL\b|\b(?:WIC|CAR|PL|PI)\b(?=\s+(?:[Ii]nsurance|[Pp]olicy|[Cc]over)))|[a-z]+\s+liability\s+(?:insurance|cover|policy)|death\s+of\s+or\s+bodily\s+injury\s+to\s+employees|\binsur(?:e|es|ing)\s+(?:all\s+)?(?:(?:his|its|their|the)\s+)?(?:workmen|workers|employees)\b")
 
     def insurance(self) -> List[Found]:
         insure = _rx(r"\binsur(?:e|es|ed|ance|ances)\b|\bpolic(?:y|ies)\b|\bcover\b")
@@ -1925,7 +1931,7 @@ def _merge(found: Sequence[Found], doc: Document) -> List[Dict[str, Any]]:
 
 
 #: terms of which a tender has one: two different values are a conflict for the reader of the document to clear up
-_ONE_ONLY = ("closing", "validity", "tender_deposit", "performance_security", "defects_liability", "briefing")
+_ONE_ONLY = ("closing", "validity", "tender_deposit", "performance_security", "defects_liability")
 
 
 #: the plain words of a term. Where a term is "not found" but its words stand somewhere, the pages are given: a closing date the rules
@@ -1950,6 +1956,8 @@ def _conflict(term: str, found: Sequence[Dict[str, Any]], keys: Sequence[Any]) -
         return ""
     if term in _ONE_ONLY:
         return f"{len(found)} different values. The document has to be clarified: this tool does not choose."
+    if term == "briefing":
+        return f"{len(found)} dates: several events or sessions, or a date that was changed. Read them together."
     if term == "liquidated_damages":
         units = [k[1] for k in keys if isinstance(k, tuple) and len(k) == 2 and isinstance(k[0], tuple)]
         if len(units) > len(set(units)):
@@ -2219,7 +2227,11 @@ def _right_kind(term: str, value: str, words: str) -> bool:
     if term == "closing":
         return bool(DATE.search(value)) and not _ASK.search(words) and bool(Finder._CLOSE.search(words)) and not re.search(r"briefing|visit|valid", words, re.I)
     if term == "period":
-        return bool(DURATION.search(value) or DATE.search(value)) and not Finder._NOT_PERIOD.search(words)
+        at = max(words.find(value), 0)
+        said = DURATION.search(words, at)
+        if said and DURATION.search(value) and Finder._other_time(words[:said.start()], words[said.end():]):
+            return False
+        return bool(DURATION.search(value) or DATE.search(value) or SEASON.search(value)) and not Finder._NOT_PERIOD.search(words)
     if term == "validity":
         return bool(DURATION.search(value) or DATE.search(value)) and bool(Finder._VALID.search(words)) and not Finder._NOT_VALID.search(words)
     if term == "tender_deposit":

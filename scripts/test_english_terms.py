@@ -425,17 +425,21 @@ class AfterTheSecondRun(unittest.TestCase):
                    ("The Contractor shall complete the entire works in the second half of 2028.", "second half of 2028"),
                    ("Works to begin in Q2 2028, with completion targeted for Q4 2028.", "Q2 2028, with completion targeted for Q4 2028"),
                    ("PROGRAMME\n| Activity | Date |\n| Award | January 2027 |\n| Start of works | February 2027 |\n| Completion of works | June 2027 |", "June 2027"),
+                   ("| Award | 5 January 2027 |\n| Start of works | 1 February 2027 |\n| Handover | 30 June 2027 |", "1 February 2027; 30 June 2027"),
                    ("The Vendor is expected to deliver the campaign between 1 March 2028 and 30 April 2028.", "1 March 2028 and 30 April 2028"),
                    ("Duration: Jan 2027 – Dec 2028", "Jan 2027 – Dec 2028"),
-                   ("The works shall be completed in two phases: Phase 1 by 30 June 2027; Phase 2 by 31 December 2027.", "30 June 2027", "31 December 2027"))
+                   ("The works shall be completed in two phases: Phase 1 by 30 June 2027; Phase 2 by 31 December 2027.", "30 June 2027", "31 December 2027"),
+                   ("The works are to be completed for Block A by 30 June 2027; Block B follows by 31 December 2027.", "30 June 2027", "31 December 2027"))
         self.assertEqual(et.seasons("by Q3 2027")[0][2], et.seasons("the third (3rd) quarter of 2027")[0][2])           # the same time said twice is one value
-        self.assertEqual([], et.seasons("on 14 December 2027, December 14, 2027 or in the season 2027-2028"))
+        self.assertEqual([], et.seasons("on the 14th day of December 2027, 14 December 2027, December 14, 2027 or in the season 2027-2028"))
 
     def test_a_time_to_begin_and_a_duty_that_outlives_the_contract_are_no_period(self):
         self.check("period", *((text,) for text in (
             "The contract is to commence within sixty (60) days of the letter of award.",
             "Work under the Contract will begin not later than 30 days after the tender is accepted.",
             "The Contractor shall mobilise within two (2) weeks of the award.",
+            "The Contract Period shall commence within sixty (60) days of the order to begin.",
+            "After the end of the contract the licence continues for a period of 6 months.",
             "The Contractor shall keep all accounts of the project for a period of five (5) years after its completion.",
             "The Consultant's obligation to keep papers starts on the day the Contract is made and runs for a period of seven (7) years following completion of the Services.",
             "The Supplier's duty of confidence begins on the date of the Agreement and continues for a period of two (2) years.",
@@ -503,6 +507,7 @@ class AfterTheSecondRun(unittest.TestCase):
                    ("Invoices, together with the goods and services tax payable, shall be settled within 60 days of receipt.", "60 days of receipt"),
                    ("The fee will be paid within 21 days on completion of each phase.", "21 days on completion of each phase"),
                    ("Any GST payable shall be paid by the Contractor within 30 days of the assessment.",),
+                   ("GST on each order is paid within 30 days of the assessment.",),
                    ("The Contractor shall pay liquidated damages within 14 days of demand.",),
                    ("The Contractor shall settle all bills of his sub-contractors within 14 days.",))
 
@@ -520,6 +525,7 @@ class AfterTheSecondRun(unittest.TestCase):
     def test_criteria_as_headings_ticks_rows_or_one_sentence(self):
         self.check("award_criteria",
                    ("Selection will be based on cost, track record and delivery time.", "cost, track record and delivery time"),
+                   ("Offers are assessed on the following criteria:\n• Price\n• Skill\nOther matters to note\n• Parking fees\n• Meals", "Price; Skill"),
                    ("| d. | The assessment is based on price, references and after-sales service |", "price, references and after-sales service"),
                    ("In evaluating the offers, the Trust will take into account the price, the programme and the experience of the team.", "price, the programme and the experience of the team"),
                    ("The Trust will consider, among others, the price and the track record of the firm when evaluating the tenders.", "the price and the track record of the firm"),
@@ -540,10 +546,12 @@ class AfterTheSecondRun(unittest.TestCase):
     def test_other_lists_are_no_award_criteria(self):
         self.check("award_criteria", *((text,) for text in (
             "CONTENTS\n1. Instructions to Tenderers\n2. Evaluation Criteria\n3. Price Schedule\n4. Drawings",
+            "CONTENTS\n1. Instructions\n2. Evaluation Criteria\n3. forms to fill in\n4. Price Schedule\n5. Drawings\n6. Programme",
             "The documents of this tender are:\n(a) Annex A: Scope\n(b) Annex B: Evaluation Criteria\n(c) Annex C: Price Schedule\n(d) Annex D: Forms",
             "• Schedule 2: Evaluation Criteria\n• Schedule 3: Price Form\n• Schedule 4: Drawings",
             "EVALUATION CRITERIA\n1. Tenders will be evaluated on the information handed in.\n2. The Owner may interview the tenderers.\n3. The price will be compared with the estimate.",
             "EVALUATION CRITERIA\n6.1 The price will be compared with the estimate.\n6.2 The Owner may ask for samples.",
+            "EVALUATION CRITERIA\n6.1 Price comparison\n6.2 The Owner may ask for samples.\n6.3 Nothing is paid for a tender.",
             "The following documents are to be handed in for evaluation:\n(a) Company profile\n(b) Price schedule\n(c) Accounts",
             "Tenderers must meet the following criteria to take part:\n(a) A valid licence\n(b) No outstanding fees\n(c) No debarment",
             "The price shall include:\n(a) Labour\n(b) Material\n(c) Price of permits",
@@ -580,8 +588,10 @@ class AfterTheSecondRun(unittest.TestCase):
             "Tenders are to be submitted with the following:\n2 copies of the price schedule\n1 thumb drive",
             "The Fern Institute invites tenders for the painting of its hall at 12 Fern Road, Singapore 100000.",
             "We submit our tender to carry out the works at 12 Fern Road, Singapore 100000.",
+            "Tenderers shall submit the tender for the hall at 12 Fern Road, Singapore 100000.",
             "Tenderers are invited to submit quotations to supply lunch boxes to Fern School, 12 Fern Road, Singapore 100000.",
             "The tenderer shall deliver the samples to 12 Fern Road, Singapore 100000.",
+            "ORDER FORM\nDeliver to: Fern Store, 12 Fern Road, Singapore 100000",
             "To: Fern Institute, 12 Fern Road, Singapore 100000\nDear Sirs,\nWe hereby submit our tender for the works.",
             "The tender is submitted with reference to:\nDrawing 12 Upper Hall\nDrawing 13 Lower Hall")))
 
@@ -598,7 +608,13 @@ class AfterTheSecondRun(unittest.TestCase):
             "The second stage of the tender opens on 5 May 2027 at 9 am.",
             "Another date to note is the closing date of the tender, 20 May 2027 at 4 pm.",
             "Register for the second session by 1 May 2027, 5 pm.",
+            "The second slot for tenders to be submitted is 20 May 2027 at 4 pm.",
             "Interviews with the shortlisted firms take place on 1 June 2027 at 9 am.")))
+
+    def test_two_sessions_are_not_told_as_a_conflict(self):
+        note = terms("The tender briefing is on 3 May 2027 at 10 am.\nThe site walk is on 4 May 2027 at 2 pm.")["briefing"]["note"]
+        self.assertIn("several events", note)
+        self.assertNotIn("does not choose", note)
 
     def test_date_time_and_place_of_the_briefing_under_a_heading(self):
         self.check("briefing",
@@ -621,6 +637,7 @@ class AfterTheSecondRun(unittest.TestCase):
                     "Standard Contract Terms", "FERN Terms and Conditions of Trade"))
         self.check("conditions", *((text,) for text in (
             "The Terms and Conditions of this website apply to the order of tickets.",
+            "The Terms and Conditions are printed on the back of the ticket.",
             "The Terms and Conditions of Tender shall govern the submission of tenders under this contract.",
             "7. TERMS & CONDITIONS\na. The vendor must have a track record.\nb. A Purchase Order is issued upon award.",
             "The Standard Conditions of Request for Proposal apply to this RFP.",
@@ -642,11 +659,17 @@ class AfterTheSecondRun(unittest.TestCase):
                 ("payment", "Northmoor pays valid invoices within 30 days.", "30 days"),
                 ("payment", "The Agent will certify the claim within 14 days and the Owner will pay within 21 days of the certificate.", "21 days of the certificate"),
                 ("payment", "Payment: 40% upon confirmation of the order, 50% upon completion, 10% twelve months later.", "40% upon confirmation of the order, 50% upon completion, 10% twelve months later"),
+                ("liquidated_damages", "If the gallery is late, the Centre reduces the price by 1% per week.", "1% per week"),
+                ("liquidated_damages", "If an invoice is paid late, the Owner is charged 1% per month."),
+                ("period", "Kindly quote for weekly gardening for 1 year starting 1 October 2029.", "1 year starting 1 October 2029"),
+                ("period", "The hall was let for two years from 1 January 2021."),
+                ("period", "The fees are fixed for 2 years from 1 April 2029."),
                 ("defects_liability", "All defects appearing within 12 months of handover shall be made good free of charge.", "12 months"),
                 ("defects_liability", "The vendor gives a warranty period of 12 months.\nOptional: yearly servicing for 3 years after the warranty period.", "12 months"),
                 ("defects_liability", "Any defect found within 14 days is repaired at once."),
                 ("award_criteria", "The weight of the technical proposal is 70 and that of the financial proposal is 30.", "technical proposal; 70; financial proposal; 30"),
                 ("award_criteria", "Offers are scored out of 100 points:\n• Fit: 40 points\n• Cost: 35 points\n• Support: 25 points", "Fit; 40 points; Cost; 35 points; Support; 25 points"),
+                ("award_criteria", "The weightage for Price and Quality shall be 70% and 30% respectively.", "Price; 70%; Quality; 30%"),
                 ("award_criteria", "The price has a weight of 60 and the quality a weight of 45."),
                 ("briefing", "| Site briefing | 27 May 2027, 2.30pm. Please assemble at the guardhouse. |", "27 May 2027, 2.30pm; Please assemble at the guardhouse"),
                 ("briefing", "Online information session: 20 August 2027, 3 pm", "20 August 2027, 3 pm"),
@@ -656,7 +679,7 @@ class AfterTheSecondRun(unittest.TestCase):
                 ("validity", "After the closing time the tender binds the Tenderer for 120 days.", "120 days"),
                 ("period", "3.5 Contract: 1 January 2028 to 31 December 2028", "1 January 2028 to 31 December 2028"),
                 ("performance_security", "The Contractor shall pay the Association a sum equal to one (1) month's contract price as security deposit within seven (7) days of award.", "one (1) month's contract price"),
-                ("insurance", "The Contractor shall insure all his workmen and take out public liability insurance for not less than $500,000.", "all his workmen; public liability insurance; $500,000"),
+                ("insurance", "The Contractor shall insure all his workmen and take out public liability insurance for not less than $500,000.", "insure all his workmen; public liability insurance; $500,000"),
                 ("payment", "8. Payment: 90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP",
                  "90% of the work done by monthly progress claims; 5% upon issue of the completion certificate; 5% upon expiry of the DLP"),
                 ("conditions", "The General Terms and Conditions at Annex 1 apply to the appointment.", "General Terms and Conditions"),
@@ -668,6 +691,7 @@ class AfterTheSecondRun(unittest.TestCase):
                 ("submission", "QUESTIONS\nSend one PDF to rfp@heron.example."),
                 ("payment", "Charges are invoiced every quarter and paid within 30 days of the invoice date.", "30 days of the invoice date"),
                 ("conditions", "The tender documents comprise the Instructions, the REDAS Design and Build Conditions of Contract and the Form of Tender.", "REDAS Design and Build Conditions of Contract"),
+                ("conditions", "The contract is based on the JCT Intermediate Building Contract for the refurbishment of the tall dwellings.", "JCT Intermediate Building Contract for the refurbishment of the tall"),
                 ("conditions", "The vendor signs our Master Services Agreement, which governs the contract.", "Master Services Agreement"),
                 ("conditions", "Tenders are subject to the following documents:\n(i) Instructions to Tenderers\n(ii) Conditions of Contract", "Conditions of Contract"),
                 ("insurance", "The Caterer shall carry Group Personal Accident insurance for its staff.", "Group Personal Accident insurance"),
@@ -709,6 +733,14 @@ class Model(unittest.TestCase):
         got = terms("The deposit for the key is S$80.", "The winner gives security of some kind.", ask=self.ask({"found": True, "value": "S$80", "words": "The deposit for the key is S$80."}))
         self.assertEqual("not found", got["tender_deposit"]["state"])
         self.assertEqual("not found", got["performance_security"]["state"])
+
+    def test_the_model_cannot_offer_the_time_to_begin_or_a_later_duty_as_the_period(self):
+        for text, value in (("We take it that the job will commence within ninety (90) days of your call.", "ninety (90) days"),
+                            ("Our papers are open to you for a period of three (3) years following the end of the job.", "three (3) years")):
+            got = terms(text, "x", ask=self.ask({"found": True, "value": value, "words": text}))
+            self.assertEqual("not found", got["period"]["state"], text)
+        text = "Everything has to be over in twelve (12) weeks."
+        self.assertEqual(["twelve (12) weeks"], shown(terms(text, "x", ask=self.ask({"found": True, "value": "twelve (12) weeks", "words": text})), "period"))
 
     def test_the_cap_is_not_taken_for_the_rate(self):
         got = terms("The Owner keeps back for lateness 3% of the fee per week, at the most 10% of the fee.", "x", ask=self.ask({"found": True, "value": "10% of the fee", "words": "at the most 10% of the fee"}))
