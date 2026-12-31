@@ -548,8 +548,41 @@ def _pairs(blocks: Sequence[Block]) -> List[Block]:
     return out
 
 
+#: a dot, a tick, an arrow or a box before the item of a list, also as the letter some fonts leave of it ("ü" is a tick in Wingdings)
+_GLYPH = r"(?:[•●▪■□☐☑✓✔√➢➤❖‣►◦\uf000-\uf0ff]\s*|[üØ§o*–-]\s+)"
+_MARKED = re.compile(rf"^(?P<glyph>{_GLYPH})*(?:(?P<dotted>\d{{1,2}}(?:\.\d{{1,2}}){{1,3}})\.?\s+|\(?(?P<number>\d{{1,2}})[.)]\s+|\(?(?P<letter>[a-z]|[ivx]{{2,4}})[.)]\s+)?(?=\S)", re.I)
+_ROMANS = "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv".split()
+
+
+def _markers(text: str) -> Tuple[List[Tuple[str, Tuple[int, ...]]], str]:
+    """What stands before the text of an item, and the text: "(c) Price" -> letter 3, "8.2 Quality" -> dotted 8.2, a tick -> a dot. "(i)" is read as the
+    letter and as the Roman figure: the item before it decides."""
+    m = _MARKED.match(text)
+    if not m or not m.group(0):
+        return [], text
+    out: List[Tuple[str, Tuple[int, ...]]] = []
+    if m.group("dotted"):
+        out.append(("dotted", tuple(int(x) for x in m.group("dotted").split("."))))
+    elif m.group("number"):
+        out.append(("number", (int(m.group("number")),)))
+    elif m.group("letter"):
+        letter = m.group("letter").lower()
+        if letter in _ROMANS:
+            out.append(("roman", (_ROMANS.index(letter) + 1,)))
+        if len(letter) == 1:
+            out.append(("letter", (ord(letter) - 96,)))
+    elif m.group("glyph"):
+        out.append(("dot", (0,)))
+    return out, text[m.end():]
+
+
+def _follows(before: Sequence[Tuple[str, Tuple[int, ...]]], after: Sequence[Tuple[str, Tuple[int, ...]]]) -> List[Tuple[str, Tuple[int, ...]]]:
+    """The readings of the marker ``after`` in which it is the next one after ``before``."""
+    return [(kind, value) for kind, value in after for k, v in before if k == kind and (kind == "dot" or (v[:-1] == value[:-1] and v[-1] + 1 == value[-1]))]
+
+
 #: an item of a list: "a. ", "(b) ", "iv) ", a dot or a dash; not "8.2 ", which begins the next clause
-_ITEM = re.compile(r"^(?:[•●▪\uf0b7-]\s*|\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s+)(?=\S)", re.I)
+_ITEM = re.compile(rf"^(?:{_GLYPH})*(?:{_GLYPH}|\(?(?:[a-z]|[ivx]{{1,4}}|\d{{1,2}})[.)]\s+)(?=\S)", re.I)
 #: what the e-mail has to be called: with the subject title: "Tender for roof repairs" - neither a place nor a date
 _SUBJECT = _rx(r"\b(?:subject|title|heading|marked|endorsed|labelled)\b[^.;:|；<\"“]{0,30}[:|；]?\s*(?:[\"“][^\"”]{4,260}[\"”]|<[^>]{4,260}>)")
 
@@ -1302,10 +1335,10 @@ class Finder:
     _WEIGHT = _rx(rf"(?:{PERCENT.pattern}|(?<![\d.,$])\d{{1,3}}\s*(?:points?|marks?|pts)\b)")
 
     def award_criteria(self) -> List[Found]:
+        basis = next((m.group(0) + self._at(s) for s in self.sentences for m in self._BASIS.finditer(s.text)
+                      if not re.search(r"\b(?:not|no\s+obligation|nor|neither|without)\b[^.;]{0,60}$", s.text[:m.start()], re.I) and re.search(r"\baward\w*|\baccept", s.text, re.I)), "")
         table = self._weights_in_tables() or self._weights_in_lines()
         if table:
-            basis = next((m.group(0) + self._at(s) for s in self.sentences for m in self._BASIS.finditer(s.text)
-                          if not re.search(r"\b(?:not|no\s+obligation|nor|neither|without)\b[^.;]{0,60}$", s.text[:m.start()], re.I) and re.search(r"\baward\w*|\baccept", s.text, re.I)), "")
             if basis:
                 table.notes.append("basis of award: " + basis)
             return [table]
@@ -1324,38 +1357,127 @@ class Finder:
                               r"\b\d\d\s*[:/-]\s*\d\d\b[^.;]{0,30}\b(?:price\s*(?:[-/:&]|and|to)\s*quality|quality\s*(?:[-/:&]|and|to)\s*price)\b", s.text, re.I)
             if ratio:
                 return [self._found(s, [ratio.group(0)], ("weights",))]
+        listed = self._criteria_listed() or self._criteria_said()
+        if listed:
+            if basis:
+                listed.notes.append("basis of award: " + basis)
+            return [listed]
         out = []
         for s in self.sentences:
             for m in self._BASIS.finditer(s.text):
                 if re.search(r"\b(?:not|no\s+obligation|nor|neither|without)\b[^.;]{0,60}$", s.text[:m.start()], re.I) or re.search(r"^[^.;]{0,50}\b(?:or\s+any|not|never)\b", s.text[m.end():m.end() + 60], re.I):
                     continue
                 if self._AWARD.search(s.text) or re.search(r"accept|choos|select", s.text, re.I):
-                    listed = re.search(r"\b(?:looking\s+at|based\s+on|having\s+regard\s+to|considering)\s+([^.;]{8,120})", s.text[m.end():], re.I)
+                    looks = re.search(r"\b(?:looking\s+at|based\s+on|having\s+regard\s+to|considering)\s+([^.;]{8,120})", s.text[m.end():], re.I)
                     found = self._found(s, [m.group(0)], ("basis", _fold(m.group(0))))
-                    if listed:
-                        found.notes.append("looking at: " + listed.group(1).strip() + self._at(s))
+                    if looks:
+                        found.notes.append("looking at: " + looks.group(1).strip() + self._at(s))
                     out.append(found)
-        if out:
-            return out[:1] if len({f.key for f in out}) == 1 else out
-        for at, s in enumerate(self.sentences):            # criteria without weights, one to a line: "evaluated on the following criteria:" (a) ... (b) ...
-            m = re.search(r"\b(?:evaluat|assess|judg|compar|scor|select|award)\w*\b[^.;:]{0,90}\b(?:criteria|factors?|following|considerations?)\b[^.;:]{0,40}:", s.text, re.I)
-            if not m or s.block.cells:
+        return out[:1] if len({f.key for f in out}) == 1 else out
+
+    _PRICE = _rx(r"\bpric\w*|\bcosts?\b|\bcost-|\bfees?\b|\bcommercial\b|\bvalue\s+for\s+money\b|\bbudget\b|\brates\b|\bfinancial\s+(?:offer|proposal|bid)\b|\b(?:tender|quoted|total)\s+sum\b")
+    #: a heading over the criteria: "EVALUATION CRITERIA", "Schedule 5 - Criteria for selection"
+    _CRITERIA_HEAD = _rx(r"^\W*(?:(?:[\w-]+\s+)?(?:annex|appendix|schedule|section|part|clause|chapter)\s+[\w.]+\s*[:–.-]*\s*)?(?:\(?[\w.]{1,7}[.)]?\s+)?(?:(?:tender|proposal|bid|quotation|offer|rfp|vendor|contractor|supplier)s?\s+)?"
+                         r"(?:(?:evaluation|selection|award|assessment)(?:\s+(?:and|&)\s+(?:evaluation|selection|award))?\s+(?:criteria|factors|considerations)|(?:criteria|basis|factors)\s+(?:for|of)\s+(?:the\s+)?(?:evaluation|selection|award|assessment)(?:\s+of\s+[\w\s]{3,30})?)\W*$")
+    _CHOOSING = r"(?:evaluat|assess|judg|compar|scor|select|award|choos|chosen)\w*"
+    #: a sentence that opens the list: "... shall be evaluated on the following criteria:", "The following factors are considered in the selection:"
+    _CRITERIA_OPEN = _rx(rf"\b{_CHOOSING}\b[^.;:]{{0,90}}\b(?:criteria|factors?|following|considerations?|on|against|by)\b[^.;:]{{0,60}}:|\b(?:criteria|factors?|following|considerations?)\b[^.;:]{{0,90}}\b{_CHOOSING}\b[^.;:]{{0,60}}:|"
+                         rf"\b{_CHOOSING}\b[^.;:]{{0,60}}\b(?:criteria|factors?)\b[^:]{{0,120}}:\s*(?=$|\()")
+    #: evaluated, but not to choose a tenderer: the winner's work, the right to take part, papers to hand in
+    _NOT_CHOICE = _rx(r"\b(?:staff|workers|guards|cleaners|performance\s+of\s+the|monthly|quarterly|KPIs?|take\s+part|participat\w*|eligib\w*|pre-?qualif\w*|variations?|works\s+(?:is|are|shall)|must\s+(?:meet|satisfy|have))\b|\bdocuments?\b[^.:]{0,40}\b(?:handed|submitted|provided|required|furnished)\b")
+
+    def _criteria_listed(self) -> Optional[Found]:
+        """Criteria without weights, one to a line, to a heading or to a row, under a sentence or a heading that speaks of evaluation."""
+        kept: List[Tuple[int, Found]] = []
+        for at, s in enumerate(self.sentences):
+            if s.block.cells:
                 continue
-            items, lines = [s.text[m.end():].strip()] if s.text[m.end():].strip() else [], []
-            for other in self.sentences[at + 1:at + 13]:
-                if other.block.cells or not _ITEM.match(other.text) or len(other.text) > 160:
+            opened = self._CRITERIA_OPEN.search(s.text)
+            head = not opened and len(s.text) <= 110 and bool(self._CRITERIA_HEAD.search(s.text))
+            if not (opened or head) or self._NOT_CHOICE.search(s.text):
+                continue
+            items, lines = self._items_after(at, s.text[opened.end():].strip() if opened else "", head)
+            items = [re.sub(r"\s*(?:;|,)?\s*\b(?:and|or)$", "", self._cut_name(item, 160).strip(" ;.,")).strip(" ;.,:") for item in items]
+            priced = any(self._PRICE.search(item) for item in items)
+            of_offers = bool(re.search(rf"\b(?:{_OFFER}|tenderers?|tendering|bidders?|vendors?|proposers?)\b", s.text, re.I)) or head
+            if len(items) >= (2 if priced else 3) and (priced or of_offers) and all(items) and not any(DATE.search(item) for item in items):
+                kept.append((2 * priced + (len(items) >= 3), self._found(s, items, ("list",), True, lines)))
+        return max(kept, key=lambda k: k[0])[1] if kept else self._criteria_in_table()
+
+    def _items_after(self, at: int, first: str, head: bool) -> Tuple[List[str], List[Sentence]]:
+        """The items of the list that a sentence or a heading opens. In a list with letters or numbers the text under an item, its own dots and a
+        small table are passed over: "(a) THE TEAM:" ... "(b) PRICE:" gives the two names. A list with dots ends where the dots end."""
+        own, _rest = _markers(self.sentences[at].text)
+        items: List[str] = []
+        lines: List[Sentence] = []
+        last: List[Tuple[str, Tuple[int, ...]]] = []
+        if first:
+            inside = [x for x in re.split(rf"\s+(?=\(?(?:[a-z]|\d)[.)]\s)|\s+(?={_GLYPH})", first) if x.strip()]
+            marked = [_markers(x) for x in inside]
+            if not marked[0][0]:
+                return [], []
+            items, last = [rest for _m, rest in marked], marked[-1][0]
+        gap = 0
+        for other in self.sentences[at + 1:at + 70]:
+            text = other.text
+            if other.block.cells is not None:
+                gap += 1
+                if not items or gap > 12:
                     break
-                items.append(other.text)
+                continue
+            marks, rest = _markers(text)
+            if not items:
+                clause = len(rest) > 160 or bool(re.search(r"\b(?:shall|must|will|may|is|are)\b", rest))
+                if marks and not (head and _follows(own, marks)) and not clause:
+                    items, lines, last = [rest], [other], marks
+                    continue
+                gap += 1
+                if gap > 2 or (head and _follows(own, marks)) or (marks and self._CRITERIA_OPEN.search(text)) or _is_heading(rest) and not self._CRITERIA_HEAD.search(text):
+                    break
+                continue
+            nexts = _follows(last, marks)
+            if nexts and len(rest) <= 400:
+                items.append(rest)
                 lines.append(other)
-            items = [_ITEM.sub("", item).strip(" ;.") for item in items]
-            if len(items) >= 2 and any(re.search(r"\bpric|\bcosts?\b|\bfees?\b|\bcommercial\b", item, re.I) for item in items):
-                return [self._found(s, items, ("list",), True, lines)]
-        for s in self.sentences:            # criteria without weights: "evaluated on the following: price, track record, ..."
-            m = re.search(rf"(?:(?:{_OFFER}|tenderers?|bidders?)[^.;]{{0,60}}(?:evaluated|assessed|judged|compared|scored|selected)|(?:evaluat|assess|judg|compar|scor|select)\w*\s+(?:the\s+|all\s+)?(?:{_OFFER}|tenderers?|bidders?)|\baward\w*\b[^.;]{{0,90}})"
-                          r"[^.;]{0,40}?\b(?:on|against|by|considering|in\s+terms\s+of|having\s+regard\s+to)\s+(?:the\s+)?(?:basis\s+of\s+|following(?:\s+\w+)?\s*:?\s*)?([^.]{12,240})", s.text, re.I)
-            if m and re.search(r"\bprice|cost|fee\b", m.group(1), re.I) and (m.group(1).count(",") + len(re.findall(r"\band\b", m.group(1)))) >= 1:
-                return [self._found(s, [m.group(1).strip(" :")], ("list",))]
-        return []
+                last, gap = nexts, 0
+                continue
+            gap += 1
+            if last[0][0] == "dot" or _follows(own, marks) or gap > 14 or (rest.upper() == rest and _is_heading(rest) and not rest.endswith(":")):
+                break
+        if last and last[0][0] == "dotted" and any(len(x.split()) > 14 or re.search(r"\b(?:shall|must|will|may)\b", x) for x in items):
+            return [], []                               # "9.1 The Owner shall ...": clauses, not criteria
+        names = [re.match(r"([^:]{3,90}):(?:\s|$)", x) for x in items]
+        return [m.group(1) if m else x for m, x in zip(names, items)], lines
+
+    def _criteria_in_table(self) -> Optional[Found]:
+        """"| No. | Criteria |" and under it a criterion to a row, without weights."""
+        for rows, text in self._tables():
+            head = rows[0].block.header or []
+            at = next((n for n, c in enumerate(head) if re.fullmatch(r"\W*(?:(?:evaluation|selection|award|assessment)\s+)?(?:criteri(?:a|on)|factors?|attributes?)\W*", c, re.I)), None)
+            if at is None or self._NOT_CHOICE.search(text) or not re.search(rf"\b{self._CHOOSING}\b", " ".join([*head, text, *rows[0].block.above[:1]]), re.I):
+                continue
+            named = [(s, s.block.cells[at]) for s in rows if s.block.cells is not head and s.block.cells and at < len(s.block.cells) and re.search(r"[A-Za-z]{3}", s.block.cells[at]) and s.block.cells != head]
+            if len(named) >= 2 and any(self._PRICE.search(name) for _s, name in named):
+                return self._found(named[0][0], [self._cut_name(name, 160) for _s, name in named], ("list",), True, [s for s, _n in named[1:]])
+        return None
+
+    def _criteria_said(self) -> Optional[Found]:
+        """Criteria without weights in one sentence: "Selection will be based on cost, track record and delivery time"."""
+        verb = r"(?:based\s+on|made\s+on|(?:on|against|by|in\s+terms\s+of)|(?:take|taking)\s+into\s+(?:account|consideration)|consider\w*|having\s+regard\s+to|look\w*\s+at|includ\w*|are|[:|])"
+        about = rf"(?:(?:{_OFFER}|tenderers?|bidders?|vendors?)[^.;]{{0,60}}\b{self._CHOOSING}|{self._CHOOSING}\s+(?:the\s+|all\s+)?(?:{_OFFER}|tenderers?|bidders?|vendors?)|\baward\w*\b[^.;]{{0,90}}|" \
+                rf"^\W*(?:[a-z0-9.]{{1,4}}[.)]\W+)?(?:the\s+)?(?:evaluation|selection|assessment|choice)\b|\b(?:criteria|factors?)\b[^.;:]{{0,60}}\b{self._CHOOSING}\b|\b{self._CHOOSING}\s+(?:criteria|factors)\b)"
+        for s in self.sentences:
+            if self._NOT_CHOICE.search(s.text) or (s.block.cells and len(s.block.text) > 400 and s.text == s.block.text):
+                continue
+            m = re.search(rf"{about}[^.;:]{{0,60}}?(?:\b|(?=[:|])){verb}\s*(?:the\s+)?(?:basis\s+of\s+|following(?:\s+\w+)?\s*:?\s*|among\s+others,?\s+)?([^.]{{8,260}})", s.text, re.I) or re.search(
+                rf"\b(?:consider|take\s+into\s+(?:account|consideration)|look\s+at)\b,?\s*(?:among\s+others?,?\s+)?([^.;:]{{8,200}}?)\s+(?:when|in)\s+{self._CHOOSING}\s+(?:the\s+|all\s+)?(?:{_OFFER}|tenderers?|bidders?|vendors?)\b", s.text, re.I)
+            if not m or self._BASIS.search(s.text[:m.start(1)]):           # "the best value for money, looking at price, make and delivery": the basis is the value
+                continue
+            said = m.group(1).strip(" :")
+            parts = re.split(r",|;|\band\b|\|", said)
+            if self._PRICE.search(said) and sum(bool(re.search(r"[A-Za-z]{3}", x)) for x in parts) >= 2 and max(len(x.split()) for x in parts) <= 14:
+                return self._found(s, [said], ("list",))
+        return None
 
     def _weights_in_tables(self) -> Optional[Found]:
         best: Optional[Tuple[float, Found]] = None
@@ -1371,7 +1493,7 @@ class Finder:
                 cells = [c for c in s.block.cells or [] if c]
                 weight = next((c for c in reversed(cells) if re.fullmatch(rf"\(?\s*(?:{self._WEIGHT.pattern}|\d{{1,3}}(?:\.\d+)?)\s*\)?", c, re.I)), None)
                 names = [c for c in cells if c != weight and re.search(r"[A-Za-z]{3}", c)]
-                if weight and names:
+                if weight and names and not re.fullmatch(r"\W*(?:sub-?|grand\s+)?total\b[^|]{0,30}", names[0], re.I):
                     name = names[0]
                     if len(names) > 1 and len(name.split()) <= 4 and re.search(r"(?:\bof|\band|\bto|\bfor|&)$", name) and len(names[1].split()) <= 4:
                         name = f"{name} {names[1]}"          # a name the drawn column line cuts in two: "Quality of" | "Design"

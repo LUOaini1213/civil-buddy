@@ -517,6 +517,41 @@ class AfterTheSecondRun(unittest.TestCase):
                    ("The allowance is paid to volunteers upon completion of the event.",),
                    ("The tender deposit is to be paid upon submission of the tender.",))
 
+    def test_criteria_as_headings_ticks_rows_or_one_sentence(self):
+        self.check("award_criteria",
+                   ("Selection will be based on cost, track record and delivery time.", "cost, track record and delivery time"),
+                   ("| d. | The assessment is based on price, references and after-sales service |", "price, references and after-sales service"),
+                   ("In evaluating the offers, the Trust will take into account the price, the programme and the experience of the team.", "price, the programme and the experience of the team"),
+                   ("The Trust will consider, among others, the price and the track record of the firm when evaluating the tenders.", "the price and the track record of the firm"),
+                   ("Factors considered in the evaluation include price, safety record and financial standing.", "price, safety record and financial standing"),
+                   ("| Evaluation criteria | Price, quality of materials and delivery time |", "Price, quality of materials and delivery time"),
+                   ("SELECTION CRITERIA\n(i) Cost of the nursing\n(ii) Relevant experience of the nurses\n(iii) Quality management", "Cost of the nursing; Relevant experience of the nurses; Quality management"),
+                   ("Quotations shall be compared on the following criteria:\nü  a) Match with the drawings\nü  b) Quoted price\nc) Skill of the site team\n| Grade | Limit |\n| L3 | S$4 million |\nd) Safety record",
+                    "Match with the drawings; Quoted price; Skill of the site team; Safety record"),
+                   ("7. SELECTION CRITERIA\nOffers are judged against the points of this clause:\n(a) THE CREW:\n• Proven work in similar museums.\n• Ability to lead the job.\n(b) GRASP OF THE BRIEF:\n• A clear view of the risks.\n(c) PRICE:\nThe total sum and what it is made of.\n8. NOTICES",
+                    "THE CREW; GRASP OF THE BRIEF; PRICE"),
+                   ("8. SELECTION CRITERIA\n8.1 Proposed method\nBidders are assessed on:\n• clarity of the plan\n8.2 Experience\nBidders are assessed on:\n• jobs of the last five years\n8.3 Fee proposal\n9. NOTICES", "Proposed method; Experience; Fee proposal"),
+                   ("Evaluation Criteria\n| No. | Criteria |\n| 1 | Price |\n| 2 | Track record |\n| 3 | Service |", "Price; Track record; Service"),
+                   ("Offers are assessed on the following:\na. Price;\nb. Lead time; and\nc. Warranty.\n9. INVOICES", "Price; Lead time; Warranty"))
+        got = terms("6. The panel evaluates proposals to award to the best value for money.", "SCHEDULE 4 - EVALUATION CRITERIA\n(a) Proposed method\n(b) Skill of the team\n(c) Total price")
+        self.assertEqual((["Proposed method; Skill of the team; Total price"], ["basis of award: best value for money (page 1)"]), (shown(got, "award_criteria"), got["award_criteria"]["values"][0]["notes"]))
+        self.check("award_criteria", ("We accept the offer with the best value for money, looking at price, make and delivery time.", "best value for money"))
+
+    def test_other_lists_are_no_award_criteria(self):
+        self.check("award_criteria", *((text,) for text in (
+            "CONTENTS\n1. Instructions to Tenderers\n2. Evaluation Criteria\n3. Price Schedule\n4. Drawings",
+            "The documents of this tender are:\n(a) Annex A: Scope\n(b) Annex B: Evaluation Criteria\n(c) Annex C: Price Schedule\n(d) Annex D: Forms",
+            "• Schedule 2: Evaluation Criteria\n• Schedule 3: Price Form\n• Schedule 4: Drawings",
+            "EVALUATION CRITERIA\n1. Tenders will be evaluated on the information handed in.\n2. The Owner may interview the tenderers.\n3. The price will be compared with the estimate.",
+            "EVALUATION CRITERIA\n6.1 The price will be compared with the estimate.\n6.2 The Owner may ask for samples.",
+            "The following documents are to be handed in for evaluation:\n(a) Company profile\n(b) Price schedule\n(c) Accounts",
+            "Tenderers must meet the following criteria to take part:\n(a) A valid licence\n(b) No outstanding fees\n(c) No debarment",
+            "The price shall include:\n(a) Labour\n(b) Material\n(c) Price of permits",
+            "The guard's performance is evaluated on punctuality, dress, and cost of damage.",
+            "The Owner will evaluate variations on the basis of the rates in the schedule, cost of labour and profit.",
+            "The price is based on labour, material and transport.")))
+        self.check("award_criteria", ("Tenders are scored:\n| Criterion | Weight |\n| Price | 60% |\n| Safety | 40% |\n| Total | 100% |", "Price; 60%; Safety; 40%"))
+
 
 class Model(unittest.TestCase):
     """The model proposes; the program decides. The model here is a script."""
